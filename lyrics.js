@@ -1,0 +1,140 @@
+/* 멜로디공방 — 한국어 가사 인식: Whisper (transformers.js, 이 기기 안에서 실행), 단어 시각 포함
+   2단계: (1) 분리된 보컬에서 소리 나는 곳만 골라 쉼표 자리에서 끊어 듣기 (30초 기계적 자르기 대신)
+          (2) 큰 모델: 그래픽카드(WebGPU)가 되면 large-v3-turbo, 안 되면 small (PC) / base (태블릿) */
+'use strict';
+const Lyrics = (() => {
+  const TF_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1/+esm';
+  const MODELS = {
+    turbo: { id: 'onnx-community/whisper-large-v3-turbo_timestamped', mb: 760, label: '가장 정확 (large-v3-turbo · 약 760MB · PC용 · 그래픽카드 없으면 오래 걸림)', dtype: { encoder_model: 'q4', decoder_model_merged: 'q4' } },
+    small: { id: 'onnx-community/whisper-small_timestamped', mb: 249, label: '정확 (small · 약 249MB · PC용)', dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, gpuDtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' } },
+    base: { id: 'onnx-community/whisper-base_timestamped', mb: 77, label: '보통 (base · 약 77MB · 태블릿용)', dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' } },
+    tiny: { id: 'onnx-community/whisper-tiny_timestamped', mb: 41, label: '빠름 (tiny · 약 41MB · 정확도 낮음)', dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' } },
+  };
+  let tf = null; const pipes = {};
+  let gpuOK = null;
+  async function hasGPU() {
+    if (gpuOK != null) return gpuOK;
+    try {
+      const a = navigator.gpu && await navigator.gpu.requestAdapter();
+      const info = (a && a.info) ? (a.info.vendor + ' ' + a.info.architecture + ' ' + a.info.description) : '';
+      gpuOK = !!a && !a.isFallbackAdapter && !/swiftshader|llvmpipe|software/i.test(info) && !self.__forceWasm;
+    } catch { gpuOK = false; }
+    return gpuOK;
+  }
+  async function load(size, onp, device) {
+    const key = size + '|' + device;
+    if (pipes[key]) return pipes[key];
+    tf = tf || await import(TF_URL);
+    tf.env.allowLocalModels = false;
+    tf.env.useBrowserCache = true;
+    try { await caches.keys(); } catch { tf.env.useBrowserCache = false; }
+    if (tf.env.backends && tf.env.backends.onnx && tf.env.backends.onnx.wasm) {
+      tf.env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 4) : 1;
+    }
+    const M = MODELS[size], files = {};
+    const dtype = device === 'webgpu' ? (M.gpuDtype || M.dtype) : M.dtype;
+    const p = await tf.pipeline('automatic-speech-recognition', M.id, {
+      dtype, device,
+      progress_callback: (e) => {
+        if (e.status === 'progress' && e.total) { files[e.file] = [e.loaded, e.total]; let a = 0, b = 0; for (const k in files) { a += files[k][0]; b += files[k][1]; } onp && onp(a / b, a, b); }
+      }
+    });
+    return (pipes[key] = p);
+  }
+  /** 소리 나는 구간을 찾아 28초 이하 덩어리로 묶음 (쉼표 자리에서 자름). x: 16 kHz */
+  function vocalChunks(x, sr = 16000, opt = {}) {
+    const hop = Math.round(sr * 0.05), nf = Math.floor(x.length / hop);
+    const db = new Float32Array(nf);
+    for (let f = 0; f < nf; f++) { let s = 0; for (let i = f * hop; i < (f + 1) * hop; i++) s += x[i] * x[i]; db[f] = 10 * Math.log10(s / hop + 1e-12); }
+    const sorted = Array.from(db).sort((a, b) => a - b), top = sorted[Math.floor(nf * 0.95)] || -20;
+    const thr = Math.max(top - (opt.range || 30), -60);
+    // voiced regions, small gaps merged
+    const reg = []; let a = -1;
+    for (let f = 0; f <= nf; f++) {
+      const on = f < nf && db[f] > thr;
+      if (on && a < 0) a = f;
+      if (!on && a >= 0) { reg.push([a, f]); a = -1; }
+    }
+    const merged = [];
+    for (const r of reg) { const l = merged[merged.length - 1]; if (l && (r[0] - l[1]) * 0.05 < 0.35) l[1] = r[1]; else merged.push(r.slice()); }
+    const voiced = merged.filter(r => (r[1] - r[0]) * 0.05 >= 0.25).map(r => [Math.max(0, r[0] * 0.05 - 0.2), Math.min(x.length / sr, r[1] * 0.05 + 0.25)]);
+    // pack into chunks ≤ maxLen; split inside a long region only if needed (at the quietest frame)
+    const maxLen = opt.maxLen || 28, chunks = [];
+    let cur = null;
+    for (let [s, e] of voiced) {
+      while (e - s > maxLen) { // very long region: cut at quietest point in the last third
+        const lo = Math.floor((s + maxLen * 0.6) / 0.05), hi = Math.floor((s + maxLen) / 0.05);
+        let q = lo; for (let f = lo; f < hi && f < nf; f++) if (db[f] < db[q]) q = f;
+        const cut = q * 0.05;
+        if (cur) { chunks.push(cur); cur = null; }
+        chunks.push([s, cut]); s = cut;
+      }
+      if (cur && e - cur[0] <= maxLen && s - cur[1] < 3.0) cur[1] = e;
+      else { if (cur) chunks.push(cur); cur = [s, e]; }
+    }
+    if (cur) chunks.push(cur);
+    return chunks;
+  }
+  /** audio16k Float32Array -> {words:[{text,t0,t1}], text, model, device} */
+  async function transcribe(audio16k, size, onp, opt = {}) {
+    if (size === 'auto') size = await suggestAsync();
+    let device = 'wasm';
+    if (await hasGPU() && size !== 'tiny' && opt.device !== 'wasm') device = 'webgpu';
+    if (size === 'turbo' && device !== 'webgpu' && mobile() && !opt.allowTurboCPU) size = 'small'; // 태블릿 CPU에선 메모리 부족 위험
+    let asr;
+    try { asr = await load(size, (f, a, b) => onp && onp('가사 인식 모델 내려받기 (처음 한 번만)', f, `${(a / 1e6).toFixed(0)} / ${(b / 1e6).toFixed(0)} MB`), device); }
+    catch (e) {
+      if (device !== 'webgpu') throw e;
+      console.log('[cham] whisper webgpu fail → wasm', e.message); device = 'wasm'; if (size === 'turbo' && mobile() && !opt.allowTurboCPU) size = 'small';
+      asr = await load(size, (f, a, b) => onp && onp('가사 인식 모델 내려받기', f, `${(a / 1e6).toFixed(0)} / ${(b / 1e6).toFixed(0)} MB`), device);
+    }
+    const sr = 16000, words = []; let text = '';
+    const chunks = opt.fixed ? Array.from({ length: Math.ceil(audio16k.length / sr / 30) }, (_, i) => [i * 30, Math.min(audio16k.length / sr, (i + 1) * 30)]) : vocalChunks(audio16k, sr);
+    const total = chunks.reduce((s, c) => s + c[1] - c[0], 0); let done = 0; const t0 = performance.now();
+    for (let i = 0; i < chunks.length; i++) {
+      const [cs, ce] = chunks[i];
+      const el = (performance.now() - t0) / 1000, eta = done > 0 ? el / done * (total - done) : 0;
+      onp && onp(`가사 듣는 중 (${size}${device === 'webgpu' ? ' · 그래픽카드' : ''})`, done / total, `${Math.round(cs)}초 / ${Math.round(audio16k.length / sr)}초` + (eta ? ` · 남은 시간 약 ${eta >= 60 ? Math.floor(eta / 60) + '분 ' : ''}${Math.round(eta % 60)}초` : ''));
+      const seg = audio16k.slice(Math.floor(cs * sr), Math.min(audio16k.length, Math.floor(ce * sr)));
+      if (seg.length < sr * 0.5) { done += ce - cs; continue; }
+      let out;
+      try { out = await asr(seg, { language: 'korean', task: 'transcribe', return_timestamps: 'word', no_repeat_ngram_size: 3 }); }
+      catch (e) { console.log('[cham] asr chunk fail', e.message); done += ce - cs; continue; }
+      let skip = 0; // Whisper 가 지어낸 [설명]·(설명)·♪ 같은 것은 버림
+      for (const c of (out.chunks || [])) {
+        const raw = c.text;
+        const opens = (raw.match(/[\[(（【]/g) || []).length, closes = (raw.match(/[\])）】]/g) || []).length;
+        if (skip > 0 || opens > 0) { skip += opens - closes; if (skip < 0) skip = 0; continue; }
+        if (/[♪♫]/.test(raw)) continue;
+        const a = (c.timestamp[0] ?? 0) + cs, b = (c.timestamp[1] ?? (c.timestamp[0] ?? 0) + 0.3) + cs;
+        const w = c.text.trim(); if (!w) continue;
+        if (words.length >= 3 && words.slice(-3).every(x => x.text === w)) continue; // hallucination loop guard
+        words.push({ text: w, t0: a, t1: Math.max(b, a + 0.05) });
+      }
+      done += ce - cs;
+    }
+    onp && onp('가사 듣는 중', 1, '');
+    if (!opt.keep) release(); // 큰 모델은 메모리를 많이 써서 끝나면 내려놓음 (다음엔 캐시에서 다시 불러옴)
+    // "음 음 음" 같은 허밍 받아쓰기(2개 이상 이어진 것)는 버림
+    const filler = w => /^(음+|um+|hm+|mm+|흠+|으음)[.,!?~]*$/i.test(w.text);
+    for (let i = words.length - 1; i >= 0; i--) if (filler(words[i]) && ((i > 0 && filler(words[i - 1])) || (i + 1 < words.length && filler(words[i + 1])))) words[i]._f = 1;
+    for (let i = words.length - 1; i >= 0; i--) if (words[i]._f) words.splice(i, 1);
+    text = words.map(w => w.text).join(' ');
+    return { words, text, model: size, device, chunks: chunks.length, secs: (performance.now() - t0) / 1000 };
+  }
+  // lines for karaoke: split at pauses > 0.8 s or 16 syllables
+  function lines(words) {
+    const L = []; let cur = null;
+    for (const w of words) {
+      const syl = (w.text.match(/[\uAC00-\uD7A3]/g) || []).length;
+      if (!cur || w.t0 - cur.t1 > 0.8 || cur.syl + syl > 16) { cur = { t0: w.t0, t1: w.t1, words: [], syl: 0 }; L.push(cur); }
+      cur.words.push(w); cur.t1 = w.t1; cur.syl += syl;
+    }
+    return L;
+  }
+  function release() { for (const k of Object.keys(pipes)) { try { pipes[k].dispose && pipes[k].dispose(); } catch { } delete pipes[k]; } }
+  const mobile = () => /Android|iPad|Mobile/i.test(navigator.userAgent);
+  function suggest() { return mobile() ? 'base' : 'small'; } // sync fallback
+  async function suggestAsync() { return mobile() ? 'base' : 'turbo'; } // PC는 그래픽카드가 없어도 turbo (시험: CER 0.10, small 0.25 — 대신 2코어 CPU에서 약 9분)
+  return { MODELS, release, transcribe, lines, suggest, suggestAsync, vocalChunks, hasGPU };
+})();

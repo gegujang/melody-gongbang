@@ -1,0 +1,372 @@
+/* 악보 데이터: 음표 양자화, 가사 배치(한 음절 = 한 음표), MusicXML/MIDI 쓰기·읽기 */
+'use strict';
+const Score = (() => {
+  const isHangul = c => c >= 0xAC00 && c <= 0xD7A3;
+
+  // words [{text, t0, t1}] -> syllables [{s, t0, t1, w}]
+  function toSyllables(words) {
+    const out = [];
+    words.forEach((w, wi) => {
+      const units = [];
+      const txt = (w.text || '').trim();
+      let latin = '';
+      for (const ch of txt) {
+        const c = ch.codePointAt(0);
+        if (isHangul(c)) { if (latin) { units.push(latin); latin = ''; } units.push(ch); }
+        else if (/[A-Za-z0-9]/.test(ch)) latin += ch;
+        else if (latin) { units.push(latin); latin = ''; }
+      }
+      if (latin) units.push(latin);
+      if (!units.length) return;
+      const t0 = w.t0, t1 = Math.max(w.t1, w.t0 + 0.05 * units.length), d = (t1 - t0) / units.length;
+      units.forEach((u, i) => out.push({ s: u, t0: t0 + i * d, t1: t0 + (i + 1) * d, w: wi }));
+    });
+    return out;
+  }
+
+  // split notes so every syllable onset inside a long note starts a new note
+  function splitForSyllables(notes, syl) {
+    const out = [];
+    for (const n of notes) {
+      const cuts = syl.map(s => s.t0).filter(t => t > n.on + 0.09 && t < n.off - 0.09);
+      let a = n.on;
+      for (const c of cuts) { out.push({ ...n, on: a, off: c }); a = c; }
+      out.push({ ...n, on: a, off: n.off });
+    }
+    return out;
+  }
+
+  // monotonic DP: each syllable -> a distinct note, increasing; notes may stay without lyric
+  function alignSyllables(notes, syl) {
+    const S = syl.length, N = notes.length;
+    if (!S || !N) return 0;
+    const INF = 1e9, SKIP_SYL = 1.2;
+    const dp = Array.from({ length: S + 1 }, () => new Float32Array(N + 1).fill(INF));
+    const bk = Array.from({ length: S + 1 }, () => new Uint8Array(N + 1));
+    for (let j = 0; j <= N; j++) dp[0][j] = 0;
+    for (let i = 1; i <= S; i++) {
+      dp[i][0] = dp[i - 1][0] + SKIP_SYL; bk[i][0] = 2;
+      for (let j = 1; j <= N; j++) {
+        const c = Math.min(1.0, Math.abs(syl[i - 1].t0 - notes[j - 1].on) / 0.6);
+        let best = dp[i - 1][j - 1] + c, b = 1;           // match
+        if (dp[i][j - 1] < best) { best = dp[i][j - 1]; b = 0; }   // note without lyric
+        if (dp[i - 1][j] + SKIP_SYL < best) { best = dp[i - 1][j] + SKIP_SYL; b = 2; } // drop syllable
+        dp[i][j] = best; bk[i][j] = b;
+      }
+    }
+    let i = S, j = N, placed = 0;
+    notes.forEach(n => delete n.lyric);
+    while (i > 0 && j > 0) {
+      const b = bk[i][j];
+      if (b === 1) { notes[j - 1].lyric = syl[i - 1].s; placed++; i--; j--; }
+      else if (b === 0) j--; else i--;
+    }
+    return placed;
+  }
+
+  // natural octave: one global shift so the median sits near B4 (desktop app rule), plus octave blips
+  function fixOctaves(notes, target = 71) {
+    if (!notes.length) return 0;
+    for (let i = 0; i < notes.length; i++) {
+      const nb = [notes[i - 1], notes[i + 1]].filter(Boolean).map(n => n.pitch);
+      if (!nb.length) continue;
+      const ref = nb.reduce((a, b) => a + b, 0) / nb.length;
+      for (const sh of [-12, 12]) if (Math.abs(notes[i].pitch - ref) >= 9 && Math.abs(notes[i].pitch + sh - ref) <= 5) { notes[i].pitch += sh; break; }
+    }
+    // phrase-level: split at gaps > 0.6 s, move phrases that sit an octave away from the song median
+    const gmed = DSP.median(notes.map(n => n.pitch)); let ph = [[notes[0]]];
+    for (let i = 1; i < notes.length; i++) { if (notes[i].on - notes[i - 1].off > 0.6) ph.push([notes[i]]); else ph[ph.length - 1].push(notes[i]); }
+    for (const p of ph) { const m = DSP.median(p.map(n => n.pitch)); if (Math.abs(m - gmed) >= 9) { const sh = m > gmed ? -12 : 12; if (Math.abs(m + sh - gmed) < Math.abs(m - gmed)) p.forEach(n => n.pitch += sh); } }
+    // 옥타브 통째 옮기기: 가운데 레(62)보다 낮게 부르면(남자 목소리) 한 옥타브 올려 높은음자리표에 맞춤,
+    // 너무 높으면 내림. 그 사이면 원래 높이 그대로 (그리운 이름: 원래 높이가 사용자 악보와 같음, 2026-12-07)
+    const med = DSP.median(notes.map(n => n.pitch));
+    let g = 0; while (med + g < 62) g += 12; while (med + g > 83) g -= 12;
+    notes.forEach(n => n.pitch += g);
+    return g;
+  }
+
+  // snap out-of-key pitches that are probably intonation errors (only when raw pitch was close to a scale tone)
+  // strict (기본): 사용자 규칙 '조표 정확, 임시표 금지' — 남은 반음 밖 음도 가장 가까운 음계음으로 옮김 (단조는 자연단음계)
+  function snapToKey(notes, key, strict = true) {
+    const scale = key.mode === 'major' ? [0, 2, 4, 5, 7, 9, 11] : strict ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 3, 5, 7, 8, 10, 11];
+    let snapped = 0;
+    for (const n of notes) {
+      const rel = ((n.pitch - key.tonic) % 12 + 12) % 12;
+      if (scale.includes(rel)) continue;
+      const r = n.raw ?? n.pitch, up = n.pitch + 1, dn = n.pitch - 1;
+      const inU = scale.includes(((up - key.tonic) % 12 + 12) % 12), inD = scale.includes(((dn - key.tonic) % 12 + 12) % 12);
+      const p0 = n.pitch;
+      if (inU && (!inD || r - n.pitch > 0)) { if (Math.abs(r - up) < 0.75) n.pitch = up; }
+      else if (inD && Math.abs(r - dn) < 0.75) n.pitch = dn;
+      if (n.pitch === p0 && strict) n.pitch = inU && (!inD || r >= p0) ? up : dn;
+      if (n.pitch !== p0) snapped++;
+    }
+    return snapped;
+  }
+
+  // quantize notes (seconds) to sixteenth grid on tracked beats; returns [{p0,p1,pitch,lyric}] in 16ths
+  function quantize(notes, grid, sub = 4) {
+    let q = notes.map(n => ({ ...n, u0: Math.round(grid.pos(n.on) * sub), u1: Math.round(grid.pos(n.off) * sub) }));
+    q.sort((a, b) => a.u0 - b.u0);
+    const out = [];
+    for (const n of q) {
+      if (n.u1 <= n.u0) n.u1 = n.u0 + 1;
+      const last = out[out.length - 1];
+      if (last && n.u0 <= last.u0) { // same slot: keep the one with lyric or longer
+        if (!last.lyric && (n.lyric || n.u1 - n.u0 > last.u1 - last.u0)) out[out.length - 1] = n;
+        continue;
+      }
+      if (last && last.u1 > n.u0) last.u1 = n.u0;
+      out.push(n);
+    }
+    // legato: close small gaps (< 1 beat) so the score reads cleanly
+    for (let i = 0; i + 1 < out.length; i++) { const g = out[i + 1].u0 - out[i].u1; if (g > 0 && g < sub) out[i].u1 = out[i + 1].u0; }
+    // merge same-pitch fragments without lyric into previous note
+    const m = [];
+    for (const n of out) { const l = m[m.length - 1]; if (l && !n.lyric && l.pitch === n.pitch && l.u1 === n.u0 && l.lyric !== undefined) { l.u1 = n.u1; continue; } m.push(n); }
+    return m;
+  }
+
+  // ---------------- spelling in key
+  const STEPS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'], STEP_PC = [0, 2, 4, 5, 7, 9, 11];
+  const SHARP_ORDER = ['F', 'C', 'G', 'D', 'A', 'E', 'B'];
+  function keyAlters(fifths) { const a = { C: 0, D: 0, E: 0, F: 0, G: 0, A: 0, B: 0 }; if (fifths > 0) SHARP_ORDER.slice(0, fifths).forEach(s => a[s] = 1); if (fifths < 0) SHARP_ORDER.slice().reverse().slice(0, -fifths).forEach(s => a[s] = -1); return a; }
+  function spell(midi, fifths) {
+    const ka = keyAlters(fifths), pc = ((midi % 12) + 12) % 12;
+    for (let i = 0; i < 7; i++) { const s = STEPS[i]; if ((STEP_PC[i] + ka[s] + 12) % 12 === pc) return mk(s, ka[s]); }
+    // chromatic: prefer sharps in sharp keys/C, flats in flat keys
+    const pref = fifths < 0 ? [0, -1, 1] : [0, 1, -1];
+    for (const alt of pref) for (let i = 0; i < 7; i++) if ((STEP_PC[i] + alt + 12) % 12 === pc) return mk(STEPS[i], alt);
+    function mk(step, alter) { const oct = Math.floor((midi - alter) / 12) - 1; return { step, alter, octave: oct }; }
+  }
+  const TYPES = { 1: ['16th', 0], 2: ['eighth', 0], 3: ['eighth', 1], 4: ['quarter', 0], 6: ['quarter', 1], 8: ['half', 0], 12: ['half', 1], 16: ['whole', 0] };
+  // split a span [a,b) inside one bar into representable, beat-friendly pieces
+  function pieces(a, b, barLen) {
+    const out = []; let p = a;
+    while (p < b) {
+      let best = 1;
+      for (const d of [16, 12, 8, 6, 4, 3, 2, 1]) {
+        if (p + d > b || !TYPES[d]) continue;
+        if (d === 16 && (p % 16 !== 0 || barLen !== 16)) continue;
+        if ((d === 8 || d === 12) && p % 4 !== 0) continue;
+        if (d === 12 && p % 8 !== 0 && barLen === 16) continue;
+        if ((d === 4 || d === 6) && p % 2 !== 0) continue;
+        if (d === 8 && barLen === 16 && p % 8 === 4) continue; // avoid half note across bar middle
+        best = d; break;
+      }
+      out.push([p, p + best]); p += best;
+    }
+    return out;
+  }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  const KIND = { '': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh' };
+
+  /** song: {title, fifths, mode, meter, bpm, notes:[{u0,u1,pitch,lyric}], chords:[{u, root, q}] } (16ths from bar 1 start) */
+  function toMusicXML(song) {
+    const M = song.meter || 4, barLen = M * 4, fifths = song.fifths;
+    const lastU = Math.max(barLen, ...song.notes.map(n => n.u1), ...(song.chords || []).map(c => c.u + 1));
+    const nBars = Math.ceil(lastU / barLen);
+    let x = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0">\n<work><work-title>${esc(song.title || '제목 없음')}</work-title></work>\n<identification><encoding><software>참아찌뮤직스튜디오 Web (데모)</software></encoding></identification>\n<defaults><word-font font-family="Noto Sans KR" font-weight="bold" font-size="13"/><lyric-font font-family="Noto Sans KR" font-weight="bold" font-size="13"/></defaults>\n<part-list><score-part id="P1"><part-name print-object="no">멜로디</part-name></score-part></part-list>\n<part id="P1">\n`;
+    const notes = song.notes.slice().sort((a, b) => a.u0 - b.u0), chords = (song.chords || []).slice().sort((a, b) => a.u - b.u);
+    for (let m = 0; m < nBars; m++) {
+      const s = m * barLen, e = s + barLen;
+      x += `<measure number="${m + 1}">\n`;
+      if (m === 0) x += `<attributes><divisions>4</divisions><key><fifths>${fifths}</fifths><mode>${song.mode || 'major'}</mode></key><time><beats>${M}</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>\n<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${Math.round(song.bpm)}</per-minute></metronome></direction-type><sound tempo="${Math.round(song.bpm)}"/></direction>\n`;
+      if (m > 0 && m % 4 === 0) x += `<print new-system="yes"/>\n`;
+      // events inside bar
+      const ev = [];
+      for (const n of notes) { const a = Math.max(n.u0, s), b = Math.min(n.u1, e); if (b > a) ev.push({ a, b, n, first: a === n.u0, last: b === n.u1 }); }
+      const els = []; let p = s;
+      const curAlt = {};
+      for (const v of ev) {
+        if (v.a > p) pieces(p - s, v.a - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true }));
+        const ps = pieces(v.a - s, v.b - s, barLen);
+        ps.forEach(([a, b], i) => els.push({ a: a + s, b: b + s, n: v.n, tieStart: !(v.last && i === ps.length - 1), tieStop: !(v.first && i === 0), lyric: v.first && i === 0 ? v.n.lyric : null }));
+        p = v.b;
+      }
+      if (p < e) { if (p === s) els.push({ a: s, b: e, rest: true, whole: true }); else pieces(p - s, e - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true })); }
+      // harmony placement
+      const hs = chords.filter(c => c.u >= s && c.u < e);
+      let hi = 0;
+      for (const el of els) {
+        while (hi < hs.length && hs[hi].u < el.b) {
+          const c = hs[hi], off = c.u - el.a, sp = spell(60 + c.root, fifths);
+          x += `<harmony print-frame="no"><root><root-step>${sp.step}</root-step>${sp.alter ? `<root-alter>${sp.alter}</root-alter>` : ''}</root><kind text="${esc(c.q)}">${KIND[c.q] || 'major'}</kind>${off > 0 ? `<offset>${off}</offset>` : ''}</harmony>\n`;
+          hi++;
+        }
+        const d = el.b - el.a;
+        if (el.rest) {
+          if (el.whole) x += `<note><rest measure="yes"/><duration>${d}</duration></note>\n`;
+          else { const [t, dot] = TYPES[d]; x += `<note><rest/><duration>${d}</duration><type>${t}</type>${dot ? '<dot/>' : ''}</note>\n`; }
+          continue;
+        }
+        const sp = spell(el.n.pitch, fifths), ka = keyAlters(fifths)[sp.step], k = sp.step + sp.octave;
+        const cur = k in curAlt ? curAlt[k] : ka;
+        const acc = sp.alter !== cur ? `<accidental>${sp.alter === 1 ? 'sharp' : sp.alter === -1 ? 'flat' : 'natural'}</accidental>` : '';
+        curAlt[k] = sp.alter;
+        const [t, dot] = TYPES[d];
+        x += `<note><pitch><step>${sp.step}</step>${sp.alter ? `<alter>${sp.alter}</alter>` : ''}<octave>${sp.octave}</octave></pitch><duration>${d}</duration>${el.tieStop ? '<tie type="stop"/>' : ''}${el.tieStart ? '<tie type="start"/>' : ''}<type>${t}</type>${dot ? '<dot/>' : ''}${acc}`;
+        if (el.tieStop || el.tieStart) x += `<notations>${el.tieStop ? '<tied type="stop"/>' : ''}${el.tieStart ? '<tied type="start"/>' : ''}</notations>`;
+        if (el.lyric) x += `<lyric number="1"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric)}</text></lyric>`;
+        x += `</note>\n`;
+      }
+      if (m === nBars - 1) x += `<barline location="right"><bar-style>light-heavy</bar-style></barline>\n`;
+      x += `</measure>\n`;
+    }
+    return x + `</part>\n</score-partwise>\n`;
+  }
+
+  // ---------------- MIDI writer (format 1: tempo / melody+lyrics / chords)
+  function vlq(n) { const b = [n & 0x7f]; while ((n >>= 7)) b.unshift((n & 0x7f) | 0x80); return b; }
+  function u32(n) { return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]; }
+  function track(events) { // events [{t, bytes}]
+    events.sort((a, b) => a.t - b.t || (a.o || 0) - (b.o || 0));
+    const d = []; let last = 0;
+    for (const e of events) { d.push(...vlq(Math.max(0, e.t - last)), ...e.bytes); last = e.t; }
+    d.push(0, 0xff, 0x2f, 0);
+    return [0x4d, 0x54, 0x72, 0x6b, ...u32(d.length), ...d];
+  }
+  function meta(type, bytes) { return [0xff, type, ...vlq(bytes.length), ...bytes]; }
+  function toMIDI(song, opts = {}) {
+    const TPQ = 480, tpu = TPQ / 4, enc = new TextEncoder();
+    const tempo = Math.round(60000000 / song.bpm), M = song.meter || 4;
+    const t0 = [{ t: 0, bytes: meta(0x51, [(tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255]) }, { t: 0, bytes: meta(0x58, [M, 2, 24, 8]) }, { t: 0, bytes: meta(0x59, [(song.fifths + 256) & 255, song.mode === 'minor' ? 1 : 0]) }, { t: 0, bytes: meta(0x03, Array.from(enc.encode(song.title || '곡'))) }];
+    const mel = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('멜로디'))) }, { t: 0, bytes: [0xc0, opts.melodyProgram ?? 0] }];
+    for (const n of song.notes) {
+      const a = n.u0 * tpu, b = n.u1 * tpu;
+      if (n.lyric) mel.push({ t: a, o: 0, bytes: meta(0x05, Array.from(enc.encode(n.lyric))) });
+      mel.push({ t: a, o: 1, bytes: [0x90, n.pitch, 90] }, { t: b, o: -1, bytes: [0x80, n.pitch, 0] });
+    }
+    const ch = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('코드'))) }, { t: 0, bytes: [0xc1, 0] }];
+    const cs = (song.chords || []).slice().sort((a, b) => a.u - b.u);
+    cs.forEach((c, i) => {
+      const a = c.u * tpu, b = (i + 1 < cs.length ? cs[i + 1].u : c.u + 16) * tpu;
+      const iv = c.q === 'm' ? [0, 3, 7] : c.q === '7' ? [0, 4, 7, 10] : [0, 4, 7];
+      ch.push({ t: a, o: 0, bytes: meta(0x01, Array.from(enc.encode(DSP.pcName(c.root, song.fifths) + c.q))) });
+      for (const x of iv) { const p = 48 + ((c.root + x) % 12); ch.push({ t: a, o: 1, bytes: [0x91, p, 60] }, { t: b, o: -1, bytes: [0x81, p, 0] }); }
+    });
+    const tracks = [track(t0), track(mel), track(ch)];
+    const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, (TPQ >> 8) & 255, TPQ & 255];
+    return new Uint8Array([...head, ...tracks.flat()]);
+  }
+
+  // ---------------- readers (feature 4)
+  function parseMusicXML(text) {
+    const doc = new DOMParser().parseFromString(text, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('MusicXML 해석 실패');
+    const title = doc.querySelector('work-title')?.textContent || doc.querySelector('movement-title')?.textContent || '';
+    const part = doc.querySelector('part'); if (!part) throw new Error('파트 없음');
+    let div = 1, fifths = 0, mode = 'major', beats = 4, beatType = 4, bpm = 0, pos = 0; // pos in quarters
+    const notes = [], chords = []; let barStart = 0, lastStart = 0;
+    const measureStarts = [];
+    for (const meas of part.querySelectorAll(':scope > measure')) {
+      barStart = pos; measureStarts.push(pos); let mpos = pos, maxPos = pos;
+      for (const el of meas.children) {
+        const tn = el.tagName;
+        if (tn === 'attributes') {
+          const d = el.querySelector('divisions'); if (d) div = +d.textContent;
+          const f = el.querySelector('key fifths'); if (f) fifths = +f.textContent;
+          const mo = el.querySelector('key mode'); if (mo) mode = mo.textContent.trim();
+          const b = el.querySelector('time beats'); if (b) beats = +b.textContent;
+          const bt = el.querySelector('time beat-type'); if (bt) beatType = +bt.textContent;
+        } else if (tn === 'direction' || tn === 'sound') {
+          const s = tn === 'sound' ? el : el.querySelector('sound'); if (s && s.getAttribute('tempo') && !bpm) bpm = +s.getAttribute('tempo');
+          const pm = el.querySelector('per-minute'); if (pm && !bpm) bpm = +pm.textContent;
+        } else if (tn === 'harmony') {
+          const step = el.querySelector('root-step')?.textContent, alt = +(el.querySelector('root-alter')?.textContent || 0);
+          if (step) {
+            const kind = el.querySelector('kind'); const k = kind?.textContent || 'major', kt = kind?.getAttribute('text');
+            const q = /minor/.test(k) ? (/seventh/.test(k) ? 'm7' : 'm') : k === 'dominant' ? '7' : k === 'major-seventh' ? 'maj7' : '';
+            const off = +(el.querySelector('offset')?.textContent || 0) / div;
+            chords.push({ q4: mpos + off, root: (STEP_PC[STEPS.indexOf(step)] + alt + 12) % 12, q, text: kt });
+          }
+        } else if (tn === 'backup') { mpos -= +el.querySelector('duration').textContent / div; }
+        else if (tn === 'forward') { mpos += +el.querySelector('duration').textContent / div; }
+        else if (tn === 'note') {
+          const dur = +(el.querySelector('duration')?.textContent || 0) / div;
+          const isChord = !!el.querySelector('chord'), voice = el.querySelector('voice')?.textContent || '1', staff = el.querySelector('staff')?.textContent || '1';
+          const start = isChord ? lastStart : mpos;
+          if (!isChord) { lastStart = mpos; mpos += dur; }
+          if (el.querySelector('grace')) continue;
+          if (voice !== '1' || staff !== '1' || isChord) { maxPos = Math.max(maxPos, mpos); continue; }
+          const p = el.querySelector('pitch');
+          if (p) {
+            const step = p.querySelector('step').textContent, alt = +(p.querySelector('alter')?.textContent || 0), oct = +p.querySelector('octave').textContent;
+            const midi = (oct + 1) * 12 + STEP_PC[STEPS.indexOf(step)] + alt;
+            const ties = [...el.querySelectorAll('tie')].map(t => t.getAttribute('type'));
+            const ly = el.querySelector('lyric text')?.textContent || '';
+            const prev = notes[notes.length - 1];
+            if (ties.includes('stop') && prev && prev.pitch === midi && Math.abs(prev.q1 - start) < 1e-6) { prev.q1 = start + dur; }
+            else notes.push({ q0: start, q1: start + dur, pitch: midi, lyric: ly });
+          }
+        }
+        maxPos = Math.max(maxPos, mpos);
+      }
+      pos = maxPos > barStart ? maxPos : barStart + beats * 4 / beatType;
+    }
+    return { title, fifths, mode, meter: beats, beatType, bpm: bpm || 90, notes, chords: chords.map(c => ({ q4: c.q4, root: c.root, q: c.q })), lengthQ: pos, measureStarts };
+  }
+
+  function parseMIDI(buf) {
+    const d = new DataView(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength); let p = 0;
+    const str = n => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(d.getUint8(p + i)); return s; };
+    if (str(4) !== 'MThd') throw new Error('MIDI 아님');
+    const tpq = d.getUint16(12); p = 8 + d.getUint32(4);
+    const ntr = d.getUint16(10);
+    const tracks = []; let tempo = 500000, beats = 4, fifths = 0, mode = 'major', title = '';
+    const decode = bytes => { const u = new Uint8Array(bytes); try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch { try { return new TextDecoder('euc-kr').decode(u); } catch { return ''; } } };
+    for (let t = 0; t < ntr && p < d.byteLength; t++) {
+      if (str(4) !== 'MTrk') break;
+      const len = d.getUint32(p + 4); let q = p + 8; const end = q + len; p = end;
+      let tick = 0, run = 0; const on = {}, notes = [], lyr = []; let name = '', prog = 0, chn = 0;
+      const rv = () => { let v = 0, b; do { b = d.getUint8(q++); v = (v << 7) | (b & 0x7f); } while (b & 0x80); return v; };
+      while (q < end) {
+        tick += rv(); let st = d.getUint8(q);
+        if (st & 0x80) q++; else st = run;
+        if (st === 0xff) {
+          const ty = d.getUint8(q++), l = rv(); const bytes = []; for (let i = 0; i < l; i++) bytes.push(d.getUint8(q + i)); q += l;
+          if (ty === 0x51 && t <= 1 && tempo === 500000) tempo = (bytes[0] << 16) | (bytes[1] << 8) | bytes[2];
+          else if (ty === 0x58) beats = bytes[0];
+          else if (ty === 0x59) { fifths = bytes[0] > 127 ? bytes[0] - 256 : bytes[0]; mode = bytes[1] ? 'minor' : 'major'; }
+          else if (ty === 0x03) { name = decode(bytes); if (t === 0) title = name; }
+          else if (ty === 0x05 || (ty === 0x01 && /[\uAC00-\uD7A3]/.test(decode(bytes)))) { const s = decode(bytes).replace(/[\r\n\/\\]/g, '').trim(); if (s) lyr.push({ tick, s }); }
+        } else if (st === 0xf0 || st === 0xf7) { q += rv(); }
+        else {
+          run = st; const type = st & 0xf0, c = st & 15; chn = c;
+          const a = d.getUint8(q++), b = (type === 0xc0 || type === 0xd0) ? 0 : d.getUint8(q++);
+          if (type === 0xc0) prog = a;
+          if (type === 0x90 && b > 0) on[c * 128 + a] = tick;
+          else if (type === 0x80 || (type === 0x90 && b === 0)) { const k = c * 128 + a; if (k in on) { notes.push({ t0: on[k], t1: tick, pitch: a, ch: c }); delete on[k]; } }
+        }
+      }
+      tracks.push({ name, notes, lyr, prog, ch: chn });
+    }
+    // melody: track with lyrics, else highest-mean monophonic non-drum track
+    let mel = tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
+    function avg(t) { return t.notes.reduce((s, n) => s + n.pitch, 0) / t.notes.length; }
+    if (!mel) throw new Error('음표 없음');
+    let lyrTrack = mel.lyr.length ? mel : tracks.find(t => t.lyr.length);
+    const ns = mel.notes.slice().sort((a, b) => a.t0 - b.t0 || b.pitch - a.pitch).filter((n, i, A) => i === 0 || n.t0 !== A[i - 1].t0);
+    const notes = ns.map(n => ({ q0: n.t0 / tpq, q1: n.t1 / tpq, pitch: n.pitch, lyric: '' }));
+    if (lyrTrack) for (const l of lyrTrack.lyr) { const n = notes.find(n => Math.abs(n.q0 - l.tick / tpq) < 0.05); if (n && !n.lyric) n.lyric = l.s; }
+    return { title, fifths, mode, meter: beats, beatType: 4, bpm: 60000000 / tempo, notes, chords: [], lengthQ: Math.max(...notes.map(n => n.q1)) };
+  }
+
+  // chords from melody when the score has none: best diatonic triad per bar
+  function chordsFromMelody(sc) {
+    const tonic = sc.mode === 'minor' ? ((([0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12]) + 9) % 12) : [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12];
+    const majTon = sc.mode === 'minor' ? (tonic + 3) % 12 : tonic;
+    const cands = [[0, ''], [5, ''], [7, ''], [9, 'm'], [2, 'm'], [4, 'm'], [7, '7']].map(([r, q]) => ({ root: (majTon + r) % 12, q }));
+    const out = [], barQ = sc.meter * 4 / (sc.beatType || 4);
+    for (let b = 0; b * barQ < sc.lengthQ; b++) {
+      const a = b * barQ, e = a + barQ, w = new Float32Array(12);
+      for (const n of sc.notes) { const o = Math.min(e, n.q1) - Math.max(a, n.q0); if (o > 0) w[n.pitch % 12] += o * (n.q0 >= a && (n.q0 - a) % 1 === 0 ? 1.5 : 1); }
+      let best = out.length ? out[out.length - 1] : cands[0], bs = -1;
+      for (const c of cands) { const iv = c.q === '7' ? [0, 4, 7, 10] : c.q === 'm' ? [0, 3, 7] : [0, 4, 7]; let s = 0; for (const x of iv) s += w[(c.root + x) % 12]; s -= 0.1 * w.reduce((p, v) => p + v, 0) * (c.q === '7' ? 1 : 0); if (out.length && out[out.length - 1].root === c.root && out[out.length - 1].q === c.q) s += 0.05; if (s > bs) { bs = s; best = c; } }
+      out.push({ q4: a, root: best.root, q: best.q });
+    }
+    return out;
+  }
+
+  return { toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell };
+})();

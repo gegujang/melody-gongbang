@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>멜로디공방</title>
+<meta name="description" content="노래 파일로 악보 만들기, 보컬·반주 나누기, 믹스·마스터링, 반주기 — 모두 내 컴퓨터 안에서">
+<script>window.coi={coepCredentialless:()=>!!(window.chrome||window.netscape),quiet:true};</script>
+<script src="coi-serviceworker.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header><h1>🎼 멜로디공방</h1><span class="sub">노래 파일로 악보·반주·믹스를 만드는 작업실</span><span class="env" id="envBadge">확인 중…</span></header>
+<nav id="tabs">
+  <button data-tab="t1" class="on">① 노래 → 악보</button>
+  <button data-tab="t2">② 믹스·마스터링</button>
+  <button data-tab="t3">③ 반주기</button>
+  <button data-tab="t4">④ 악보 → 노래</button>
+</nav>
+<main>
+<div id="envNote"></div>
+
+<!-- ① 악보 자동 제작 -->
+<section class="tab on" id="t1">
+  <h2>① 노래 파일 → 악보 자동 제작</h2>
+  <p class="lead noprint">MP3·WAV 노래를 올리면 <b>AI가 목소리와 반주를 나눈 뒤</b> 템포·조성·멜로디·코드·가사를 찾아 악보를 그려요. 모든 처리는 <b>이 컴퓨터 안에서</b> 해요 (파일이 밖으로 나가지 않아요).</p>
+  <div class="noprint">
+  <label class="drop" id="d1"><input type="file" id="f1" accept="audio/*,.mp3,.wav,.m4a"><b>🎵 노래 파일 고르기 (MP3·WAV)</b><br>또는 여기로 끌어다 놓기<span class="fname" id="f1n"></span></label>
+  <div class="row">
+    <div class="field"><span>올린 파일은</span><select id="o1kind"><option value="full">전체 곡 (노래 + 반주)</option><option value="vocal">목소리만 있는 파일</option></select></div>
+    <div class="field" id="o1sepf"><span>목소리·반주 나누기</span><select id="o1sep"><option value="ai">AI 분리 (권장 · 정확)</option><option value="simple">간이 방식 (빠름)</option></select></div>
+  </div>
+  <div class="row">
+    <div class="field"><span>가사 받아쓰기 (Whisper)</span><select id="o1lyr"></select></div>
+    <div class="field"><span>제목</span><input type="text" id="o1title" placeholder="곡 제목"></div>
+  </div>
+  <div class="note info" id="sepNote">처음 한 번은 AI 모델(음원 분리 약 170MB, 가사 모델 250~760MB)을 내려받아요. 다음부터는 저장된 것을 써서 바로 시작해요. <b>그래픽카드(WebGPU)가 있으면 빠르고, 없으면 CPU로 천천히</b> 해요. 3~4분 노래 기준 그래픽카드 약 1~3분, CPU 약 5~15분.</div>
+  <div class="row"><button class="big huge" id="b1go" disabled>악보 만들기</button></div>
+  <div class="prog" id="p1"><div class="bar"><i></i></div><div class="txt"></div></div>
+  </div>
+  <div id="r1" style="display:none">
+    <div class="stats noprint" id="s1"></div>
+    <div class="stembox noprint" id="stems1" style="display:none">
+      <h3>🎤 AI가 나눈 목소리 / 반주</h3>
+      <div class="row"><button class="btn" id="b1vocplay">▶ 보컬 듣기</button><button class="big" id="b1voc">보컬만 저장 (WAV)</button><button class="btn" id="b1mrplay">▶ 반주 듣기</button><button class="big" id="b1mr">반주(MR)만 저장 (WAV)</button></div>
+      <div class="hint" id="stemInfo"></div>
+    </div>
+    <div class="row noprint">
+      <label class="chk"><input type="checkbox" id="o1chd" checked>악보에 코드 표시</label>
+      <span class="note" id="chdNote" style="display:none;margin:0">보컬만 올린 파일은 반주가 없어서 코드가 잘 맞지 않아요. 그래서 <b>코드를 숨겼어요</b>. 보고 싶으면 왼쪽 칸을 누르세요.</span>
+    </div>
+    <div class="row noprint">
+      <span style="font-weight:700">템포가 두 배/절반으로 잡혔으면:</span>
+      <button class="btn" id="b1half">템포 ÷2</button><button class="btn" id="b1dbl">템포 ×2</button>
+    </div>
+    <div class="row noprint">
+      <button class="big" id="b1xml">MusicXML 저장</button>
+      <button class="big" id="b1mid">MIDI 저장</button>
+      <button class="big" id="b1pdf">PDF로 저장 / 인쇄</button>
+      <button class="btn" id="b1to3">③ 반주기로 열기</button>
+      <button class="btn" id="b1to4">④ 노래 만들기로 보내기</button>
+    </div>
+    <div class="fallback noprint" id="fb1"></div>
+    <div class="printarea"><div id="scoreBox"></div></div>
+  </div>
+</section>
+
+<!-- ② 믹스·마스터링 -->
+<section class="tab" id="t2">
+  <h2>② 믹스·마스터링</h2>
+  <p class="lead">보컬과 반주(MR)를 섞고 음량을 맞춰요. 기본값: 보컬 +3 dB · 반주 −2 dB · −15 LUFS · 트루피크 −1 dBTP (클리핑 없음).</p>
+  <div class="row">
+    <label class="drop field" id="d2a"><input type="file" id="f2a" accept="audio/*,.mp3,.wav"><b>🎤 보컬 파일</b><span class="fname" id="f2an"></span></label>
+    <label class="drop field" id="d2b"><input type="file" id="f2b" accept="audio/*,.mp3,.wav"><b>🎹 반주(MR) 파일</b><span class="fname" id="f2bn"></span></label>
+  </div>
+  <p style="margin:0;color:var(--sub)">한 파일만 올리면 그 파일만 마스터링해요.</p>
+  <div class="row">
+    <div class="field"><span>보컬 음량 <b id="v2vd">+3</b> dB</span><input type="range" id="o2vd" min="-6" max="9" step="0.5" value="3"></div>
+    <div class="field"><span>반주 음량 <b id="v2md">−2</b> dB</span><input type="range" id="o2md" min="-9" max="6" step="0.5" value="-2"></div>
+    <div class="field"><span>목표 음량 <b id="v2t">−15</b> LUFS</span><input type="range" id="o2t" min="-20" max="-9" step="0.5" value="-15"></div>
+    <div class="field"><span>보컬 울림(리버브) <b id="v2rv">12</b>%</span><input type="range" id="o2rv" min="0" max="40" step="1" value="12"></div>
+  </div>
+  <div class="row"><button class="big huge" id="b2go" disabled>믹스·마스터링 하기</button></div>
+  <div class="prog" id="p2"><div class="bar"><i></i></div><div class="txt"></div></div>
+  <div id="r2" style="display:none">
+    <div class="stats" id="s2"></div>
+    <h3>들어보기 (A/B 비교)</h3>
+    <div class="row"><button class="big" id="b2play">▶ 재생</button><button class="btn" id="b2A">A: 처리 전 (음량 맞춤)</button><button class="btn" id="b2B">B: 마스터</button><span id="b2pos" style="font-weight:700"></span></div>
+    <input type="range" id="b2seek" min="0" max="1000" value="0">
+    <div class="row"><button class="big" id="b2wav">WAV 저장 (44.1kHz 스테레오)</button><button class="big" id="b2mp3">MP3 저장 (192kbps)</button></div>
+    <div class="fallback" id="fb2"></div>
+  </div>
+</section>
+
+<!-- ③ 간이 반주기 -->
+<section class="tab" id="t3">
+  <h2>③ 반주기</h2>
+  <p class="lead">노래(또는 MR)를 올리면 마디 번호·코드·가사를 찾아 노래방처럼 보여 줘요. 재생 중에 키(−6~+6)와 빠르기(70~130%)를 바꿀 수 있어요.</p>
+  <label class="drop" id="d3"><input type="file" id="f3" accept="audio/*,.mp3,.wav"><b>🎵 노래 / MR 파일 고르기</b><span class="fname" id="f3n"></span></label>
+  <div class="row">
+    <div class="field"><span>가사 표시 (Whisper)</span><select id="o3lyr"><option value="none">안 함</option></select></div>
+    <label class="chk"><input type="checkbox" id="o3sep">AI로 목소리 빼기 (진짜 MR · 몇 분 걸림)</label>
+    <button class="big huge" id="b3go" disabled>분석하고 반주기 열기</button>
+  </div>
+  <div class="prog" id="p3"><div class="bar"><i></i></div><div class="txt"></div></div>
+  <div id="r3" style="display:none">
+    <div class="kara">
+      <div class="top">
+        <div class="box"><small>마디</small><div class="meas" id="k3m">–</div></div>
+        <div class="box" style="flex:2 1 220px"><small>지금 코드</small><div class="chord" id="k3c">–</div></div>
+        <div class="box"><small>다음 코드</small><div class="next" id="k3n">–</div></div>
+      </div>
+      <div class="lyric" id="k3l"></div>
+      <div class="lyric2" id="k3l2"></div>
+      <input type="range" class="seek" id="k3seek" min="0" max="1000" value="0">
+      <div style="text-align:right;font-size:1rem;color:#b8c4dd" id="k3t">0:00 / 0:00</div>
+      <div class="ctl">
+        <button class="big" id="k3play">▶ 재생</button>
+        <button class="btn" id="k3kd">키 ♭ 내림</button><span class="val" id="k3kv">원키</span><button class="btn" id="k3ku">키 ♯ 올림</button>
+      </div>
+      <div class="ctl">
+        <span style="font-weight:700">빠르기</span><button class="btn" id="k3td">− 느리게</button><span class="val" id="k3tv">100%</span><button class="btn" id="k3tu">+ 빠르게</button>
+      </div>
+      <div class="ctl">
+        <button class="btn" id="k3a">구간 A</button><button class="btn" id="k3b">구간 B</button><button class="btn" id="k3ab0">반복 해제</button><span id="k3abv" style="font-size:1rem"></span>
+        <label class="chk" style="background:#25365a;border-color:#4a6aa5"><input type="checkbox" id="k3voc">보컬 줄이기 (간이)</label>
+      </div>
+    </div>
+    <div class="row"><button class="big" id="b3wav">바뀐 키·빠르기로 MR 저장 (WAV)</button><button class="big" id="b3mp3">MR 저장 (MP3)</button></div>
+    <div class="prog" id="p3b"><div class="bar"><i></i></div><div class="txt"></div></div>
+    <div class="fallback" id="fb3"></div>
+  </div>
+</section>
+
+<!-- ④ 악보로 노래 만들기 -->
+<section class="tab" id="t4">
+  <h2>④ 악보로 노래 만들기</h2>
+  <p class="lead">악보(MusicXML·MXL·MIDI)를 넣으면 가상악기로 반주를 만들고, 가이드 보컬을 붙이거나 내 목소리를 녹음해 믹스·마스터링까지 해요.</p>
+  <div class="row">
+    <label class="drop field" id="d4"><input type="file" id="f4" accept=".musicxml,.xml,.mxl,.mid,.midi,.kar"><b>🎼 악보 파일 고르기</b><br>MusicXML · MXL · MIDI<span class="fname" id="f4n"></span></label>
+    <button class="btn" id="b4from1" disabled>① 에서 만든 악보 가져오기</button>
+  </div>
+  <div id="s4" class="stats"></div>
+  <div id="r4" style="display:none">
+    <h3>1. 반주</h3>
+    <div class="row">
+      <div class="field"><span>스타일</span><select id="o4style"></select></div>
+      <div class="field"><span>키 <b id="v4k">원키</b></span><input type="range" id="o4k" min="-6" max="6" step="1" value="0"></div>
+      <div class="field"><span>빠르기 <b id="v4t">100</b>% (<b id="v4bpm"></b> BPM)</span><input type="range" id="o4t" min="70" max="130" step="5" value="100"></div>
+    </div>
+    <div class="row" id="o4inst"></div>
+    <div class="row"><button class="big" id="b4acc">반주 만들기</button><button class="btn" id="b4accplay" disabled>▶ 반주 듣기</button></div>
+    <div class="prog" id="p4"><div class="bar"><i></i></div><div class="txt"></div></div>
+    <h3>2. 보컬</h3>
+    <div class="row">
+      <label class="chk"><input type="radio" name="vmode" value="guide" checked>가이드 보컬 (가상 목소리)</label>
+      <label class="chk"><input type="radio" name="vmode" value="mic">내 목소리 녹음 (마이크)</label>
+    </div>
+    <div id="v4guide">
+      <div class="note">가이드 보컬은 브라우저 안의 <b>간이 합성 목소리</b>예요. 음정·박자는 악보대로지만 발음은 "아·에·이·오·우" 모음 위주로 흐릿하고 기계음처럼 들려요. 사람 같은 노래 목소리(가창 합성)는 아직 브라우저 안에서 할 수 없어요. <b>내 목소리로 녹음</b>하는 것을 권해요.</div>
+      <div class="row"><div class="field"><span>목소리 높이</span><select id="o4vt"><option value="male">남성 음역</option><option value="female">여성 음역</option></select></div>
+      <button class="big" id="b4guide" disabled>가이드 보컬 만들기</button><button class="btn" id="b4guideplay" disabled>▶ 가이드 보컬 듣기</button></div>
+    </div>
+    <div id="v4mic" style="display:none">
+      <div id="micNote"></div>
+      <div id="micCtl">
+      <div class="note info">이어폰(헤드폰)을 끼고 녹음하세요. 시작하면 <b>한 마디 동안 박자 소리(카운트인)</b>가 난 뒤 반주가 나와요.</div>
+      <div class="row">
+        <div class="field"><span>지연 보정 <b id="v4lat">자동</b></span><input type="range" id="o4lat" min="-1" max="400" step="5" value="-1"></div>
+        <div class="field" style="flex:0 0 auto"><span>입력 크기</span><div class="meter"><i id="m4"></i></div></div>
+      </div>
+      </div>
+      <div class="row"><button class="big" id="b4rec" disabled>● 녹음 시작</button><button class="btn" id="b4stop" disabled>■ 멈춤</button><span id="b4rect" style="font-weight:700"></span></div>
+      <div class="takes" id="takes"></div>
+    </div>
+    <h3>3. 믹스·마스터링 후 저장</h3>
+    <div class="row"><button class="big" id="b4mix" disabled>믹스·마스터링 (보컬 +3 · 반주 −2 · −15 LUFS)</button></div>
+    <div class="prog" id="p4b"><div class="bar"><i></i></div><div class="txt"></div></div>
+    <div id="r4b" style="display:none">
+      <div class="stats" id="s4b"></div>
+      <div class="row"><button class="btn" id="b4play">▶ 완성곡 듣기</button><button class="big" id="b4wav">WAV 저장</button><button class="big" id="b4mp3">MP3 저장</button></div>
+      <div class="fallback" id="fb4"></div>
+    </div>
+  </div>
+</section>
+</main>
+<footer>멜로디공방 · 2단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음).<br>사용한 공개 기술: Demucs v4 htdemucs_ft (Meta · 코드 MIT, 가중치 CC BY-NC 4.0 — 개인·비상업용) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·Hugging Face에서 내려받아요.</footer>
+<script src="dsp.js"></script>
+<script src="score.js"></script>
+<script src="mix.js"></script>
+<script src="lyrics.js"></script>
+<script src="synth.js"></script>
+<script src="sep.js"></script>
+<script src="app.js"></script>
+</body></html>

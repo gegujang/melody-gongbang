@@ -1,0 +1,515 @@
+/* 참아찌뮤직스튜디오 Web (데모) — 신호 처리: 디코딩, FFT, 박자/마디, 조성, 코드, 음높이(YIN), 보컬 강조 */
+'use strict';
+const DSP = (() => {
+  const sleep0 = () => new Promise(r => setTimeout(r, 0));
+
+  async function decodeFile(file, sr = 44100) {
+    const ab = await file.arrayBuffer();
+    return decodeArrayBuffer(ab, sr);
+  }
+  async function decodeArrayBuffer(ab, sr = 44100) {
+    const ctx = new OfflineAudioContext(2, 1, sr);
+    const buf = await ctx.decodeAudioData(ab.slice(0));
+    return buf; // decodeAudioData resamples to the context rate
+  }
+  function channels(buf) {
+    const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+    return [L, R];
+  }
+  async function resampleMono(buf, sr) {
+    const len = Math.ceil(buf.duration * sr);
+    const ctx = new OfflineAudioContext(1, len, sr);
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = buf.numberOfChannels > 1 ? 0.5 : 1; // sum L+R
+    src.connect(g); g.connect(ctx.destination); src.start();
+    const out = await ctx.startRendering();
+    return out.getChannelData(0);
+  }
+  async function resampleArray(x, srIn, srOut) {
+    const b = new AudioBuffer({ length: x.length, sampleRate: srIn, numberOfChannels: 1 });
+    b.copyToChannel(x, 0);
+    return resampleMono(b, srOut);
+  }
+
+  // ---------------- FFT (radix-2, in place)
+  const fftCache = {};
+  function fftTables(n) {
+    if (fftCache[n]) return fftCache[n];
+    const rev = new Uint32Array(n); let bits = Math.log2(n);
+    for (let i = 0; i < n; i++) { let r = 0, v = i; for (let b = 0; b < bits; b++) { r = (r << 1) | (v & 1); v >>= 1; } rev[i] = r; }
+    const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2);
+    for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / n); sin[i] = -Math.sin(2 * Math.PI * i / n); }
+    const win = new Float32Array(n); for (let i = 0; i < n; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+    return (fftCache[n] = { rev, cos, sin, win });
+  }
+  function fft(re, im) {
+    const n = re.length, { rev, cos, sin } = fftTables(n);
+    for (let i = 0; i < n; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1, step = n / size;
+      for (let i = 0; i < n; i += size) for (let j = 0, k = 0; j < half; j++, k += step) {
+        const a = i + j, b = a + half;
+        const tr = re[b] * cos[k] - im[b] * sin[k], ti = re[b] * sin[k] + im[b] * cos[k];
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+      }
+    }
+  }
+  function ifft(re, im) { for (let i = 0; i < im.length; i++) im[i] = -im[i]; fft(re, im); const n = re.length; for (let i = 0; i < n; i++) { re[i] /= n; im[i] = -im[i] / n; } }
+
+  // magnitude spectrogram (frames x (n/2+1))
+  async function stftMag(x, n, hop, onp) {
+    const { win } = fftTables(n), nb = n / 2 + 1;
+    const nf = Math.max(1, Math.floor((x.length - n) / hop) + 1);
+    const out = new Array(nf), re = new Float64Array(n), im = new Float64Array(n);
+    for (let f = 0; f < nf; f++) {
+      const o = f * hop;
+      for (let i = 0; i < n; i++) { re[i] = (x[o + i] || 0) * win[i]; im[i] = 0; }
+      fft(re, im);
+      const m = new Float32Array(nb);
+      for (let k = 0; k < nb; k++) m[k] = Math.hypot(re[k], im[k]);
+      out[f] = m;
+      if ((f & 511) === 0) { onp && onp(f / nf); await sleep0(); }
+    }
+    return out;
+  }
+
+  // ---------------- vocal emphasis (center channel + band limit) — 간이 보컬 강조
+  async function centerVocal(buf, sr = 22050, onp, P = {}) {
+    const K = P.k ?? 1.5, POW = P.pow ?? 2, LO = P.lo ?? 120, HI = P.hi ?? 7000;
+    const len = Math.ceil(buf.duration * sr);
+    const ctx = new OfflineAudioContext(2, len, sr);
+    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start();
+    const b2 = await ctx.startRendering();
+    const L = b2.getChannelData(0), R = b2.numberOfChannels > 1 ? b2.getChannelData(1) : L;
+    const n = 2048, hop = 512, { win } = fftTables(n);
+    const out = new Float32Array(len + n);
+    const rl = new Float64Array(n), il = new Float64Array(n), rr = new Float64Array(n), ir = new Float64Array(n);
+    const binHz = sr / n, lo = Math.round(LO / binHz), hi = Math.round(HI / binHz), vlo = Math.round(200 / binHz), vhi = Math.round(4000 / binHz);
+    const nf = Math.floor((len - n) / hop) + 1;
+    const act = new Float32Array(Math.max(0, nf)); // 프레임별 '가운데 소리 비율' (보컬이 있을 때 큼)
+    for (let f = 0; f < nf; f++) {
+      const o = f * hop;
+      for (let i = 0; i < n; i++) { rl[i] = L[o + i] * win[i]; il[i] = 0; rr[i] = R[o + i] * win[i]; ir[i] = 0; }
+      fft(rl, il); fft(rr, ir);
+      let eTot = 1e-12, eKeep = 0;
+      for (let k = 0; k <= n / 2; k++) {
+        const mr = (rl[k] + rr[k]) / 2, mi = (il[k] + ir[k]) / 2, sr_ = (rl[k] - rr[k]) / 2, si = (il[k] - ir[k]) / 2;
+        const M = Math.hypot(mr, mi), S = Math.hypot(sr_, si);
+        let g = M > 1e-9 ? Math.max(0, 1 - K * S / M) : 0; // keep centered energy
+        g = Math.pow(g, POW);
+        if (k < lo || k > hi) g *= 0.1;
+        if (k >= vlo && k <= vhi) { const e = M * M + S * S; eTot += e; eKeep += M * M * g * g; }
+        rl[k] = mr * g; il[k] = mi * g;
+        if (k > 0 && k < n / 2) { rl[n - k] = rl[k]; il[n - k] = -il[k]; }
+      }
+      act[f] = eKeep / eTot;
+      ifft(rl, il);
+      for (let i = 0; i < n; i++) out[o + i] += rl[i] * win[i] * (2 / 3);
+      if ((f & 255) === 0) { onp && onp(f / nf); await sleep0(); }
+    }
+    const res = out.subarray(0, len); res.act = { v: act, fps: sr / hop, off: n / 2 / sr };
+    return res;
+  }
+
+  // ---------------- onset envelope
+  function onsetEnvelope(spec, sr, n) {
+    const nb = spec[0].length, binHz = sr / n, NB = 40;
+    const edges = []; for (let i = 0; i <= NB; i++) edges.push(Math.round(Math.exp(Math.log(40) + (Math.log(8000) - Math.log(40)) * i / NB) / binHz));
+    let prev = null; const env = new Float32Array(spec.length);
+    for (let f = 0; f < spec.length; f++) {
+      const bands = new Float32Array(NB);
+      for (let b = 0; b < NB; b++) { let s = 0; for (let k = edges[b]; k <= Math.max(edges[b], edges[b + 1] - 1) && k < nb; k++) s += spec[f][k]; bands[b] = Math.log(1 + 10 * s); }
+      if (prev) { let d = 0; for (let b = 0; b < NB; b++) d += Math.max(0, bands[b] - prev[b]); env[f] = d; }
+      prev = bands;
+    }
+    // subtract local mean, half-wave, normalize
+    const W = 16, out = new Float32Array(env.length);
+    for (let i = 0; i < env.length; i++) { let s = 0, c = 0; for (let j = i - W; j <= i + W; j++) if (j >= 0 && j < env.length) { s += env[j]; c++; } out[i] = Math.max(0, env[i] - s / c); }
+    let sd = 0; for (const v of out) sd += v * v; sd = Math.sqrt(sd / out.length) || 1;
+    for (let i = 0; i < out.length; i++) out[i] /= sd;
+    return out;
+  }
+
+  function estimateTempo(env, fps, center = 100) {
+    const minLag = Math.round(fps * 60 / 200), maxLag = Math.round(fps * 60 / 50);
+    let best = 0, bestLag = minLag; const sc = [];
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      let s = 0; for (let i = lag; i < env.length; i++) s += env[i] * env[i - lag];
+      s /= (env.length - lag);
+      const bpm = 60 * fps / lag, w = Math.exp(-0.5 * Math.pow(Math.log2(bpm / center) / 0.9, 2));
+      sc.push([lag, s * w, s]);
+      if (s * w > best) { best = s * w; bestLag = lag; }
+    }
+    // parabolic refine
+    return 60 * fps / bestLag;
+  }
+
+
+  // 2단계 템포: 소수점 박 간격 + 배수 박(2·3·4배) 빗살 합으로 고르고, 2배/절반 오류를 점수로 다시 확인.
+  // (1단계는 박 간격이 프레임 정수라 123 BPM ↔ 129.2 BPM 사이 값을 못 냈음)
+  function tempoFine(env, fps, P = {}) {
+    const N = env.length, lo = P.min || 55, hi = P.max || 200;
+    const Lmax = Math.ceil(4 * 60 * fps / lo) + 2;
+    let mu = 0; for (const v of env) mu += v; mu /= N;
+    const ac = new Float64Array(Lmax + 1);
+    for (let l = 0; l <= Lmax; l++) { let s = 0; for (let i = l; i < N; i++) s += (env[i] - mu) * (env[i - l] - mu); ac[l] = s / (N - l); }
+    const acI = x => { const i = Math.floor(x), f = x - i; return i + 1 > Lmax ? 0 : ac[i] * (1 - f) + ac[i + 1] * f; };
+    const W = [1, 0.75, 0.55, 0.65]; // 4배(한 마디)는 조금 더
+    const raw = bpm => { const L = 60 * fps / bpm; let s = 0; for (let k = 1; k <= 4; k++) s += W[k - 1] * Math.max(0, acI(k * L)); return s; };
+    const center = P.center || 100, sig = P.sigma || 0.6; // 41곡 시험(2026-12-07): 105/1.0 → 100/0.6 로 ±4% 28→33곡
+    const prior = bpm => Math.exp(-0.5 * Math.pow(Math.log2(bpm / center) / sig, 2));
+    let best = lo, bs = -1; const cand = [];
+    for (let b = lo; b <= hi; b += 0.1) { const r = raw(b), v = r * prior(b); cand.push([b, r]); if (v > bs) { bs = v; best = b; } }
+    // fine refine ±0.5 bpm (0.02 step)
+    let b2 = best, s2 = -1; for (let b = best - 0.5; b <= best + 0.5; b += 0.02) { const v = raw(b) * prior(b); if (v > s2) { s2 = v; b2 = b; } }
+    best = b2;
+    // (2배/절반 자동 바꾸기는 넣지 않음: 빗살 점수는 절반 템포에서도 높게 나와 오히려 틀림 — 41곡 시험)
+    const info = { raw: +raw(best).toFixed(4) };
+    info.bpm = +best.toFixed(2);
+    return { bpm: best, info };
+  }
+  // 박 시각들에서 BPM: 8박 간격의 중앙값 (정수 프레임 양자화를 피함)
+  function beatBpm(beats) {
+    const K = Math.min(8, Math.max(1, beats.length - 1)), iv = [];
+    for (let i = 0; i + K < beats.length; i++) iv.push((beats[i + K] - beats[i]) / K);
+    const sorted = iv.sort((a, b) => a - b); return 60 / (sorted[sorted.length >> 1] || 0.5);
+  }
+
+  function trackBeats(env, fps, bpm, tightness = 100) {
+    const P = fps * 60 / bpm, N = env.length;
+    const score = new Float32Array(N), back = new Int32Array(N).fill(-1);
+    for (let t = 0; t < N; t++) {
+      let best = -1e9, bi = -1;
+      const a = Math.round(t - 2 * P), b = Math.round(t - P / 2);
+      for (let tau = Math.max(0, a); tau <= b; tau++) {
+        const v = score[tau] - tightness * Math.pow(Math.log((t - tau) / P), 2);
+        if (v > best) { best = v; bi = tau; }
+      }
+      score[t] = env[t] + (bi >= 0 ? best : 0); back[t] = bi;
+    }
+    // best end in last period
+    let end = N - 1, m = -1e9;
+    for (let t = Math.max(0, Math.floor(N - P)); t < N; t++) if (score[t] > m) { m = score[t]; end = t; }
+    const beats = []; let t = end; while (t >= 0) { beats.push(t); t = back[t]; }
+    beats.reverse();
+    // extrapolate to cover song edges
+    const per = P;
+    while (beats.length && beats[0] - per > 0) beats.unshift(Math.round(beats[0] - per));
+    while (beats.length && beats[beats.length - 1] + per < N) beats.push(Math.round(beats[beats.length - 1] + per));
+    return beats.map(f => f / fps);
+  }
+
+  // ---------------- chroma (12) + bass chroma
+  function chromaFromSpec(spec, sr, n) {
+    const nb = spec[0].length, binHz = sr / n;
+    const map = new Int16Array(nb).fill(-1), bassMap = new Int16Array(nb).fill(-1), wt = new Float32Array(nb);
+    for (let k = 1; k < nb; k++) {
+      const f = k * binHz; if (f < 50 || f > 2500) continue;
+      const midi = 69 + 12 * Math.log2(f / 440), pc = ((Math.round(midi) % 12) + 12) % 12;
+      const dev = Math.abs(midi - Math.round(midi));
+      wt[k] = Math.max(0, 1 - 2 * dev); // closer to semitone center = more weight
+      if (f >= 80) map[k] = pc;
+      if (f < 260) bassMap[k] = pc;
+    }
+    const C = [], B = [];
+    for (const m of spec) {
+      const c = new Float32Array(12), b = new Float32Array(12);
+      for (let k = 1; k < nb; k++) {
+        const v = Math.sqrt(m[k]) * wt[k];
+        if (map[k] >= 0) c[map[k]] += v;
+        if (bassMap[k] >= 0) b[bassMap[k]] += v;
+      }
+      C.push(c); B.push(b);
+    }
+    return { C, B };
+  }
+  function norm(v) { let s = 0; for (const x of v) s += x * x; s = Math.sqrt(s) || 1; return v.map(x => x / s); }
+  function pooled(frames, times, a, b) { // average frames between times a..b
+    const v = new Float32Array(12); let c = 0;
+    for (let i = 0; i < frames.length; i++) { if (times[i] >= a && times[i] < b) { for (let j = 0; j < 12; j++) v[j] += frames[i][j]; c++; } }
+    if (!c) { let best = 0, bd = 1e9; for (let i = 0; i < times.length; i++) { const d = Math.abs(times[i] - a); if (d < bd) { bd = d; best = i; } } return Float32Array.from(frames[best]); }
+    return v.map(x => x / c);
+  }
+
+  // ---------------- key
+  const KMAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+  const KMIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  function corr(a, b) { const n = a.length; let ma = 0, mb = 0; for (let i = 0; i < n; i++) { ma += a[i]; mb += b[i]; } ma /= n; mb /= n; let s = 0, sa = 0, sb = 0; for (let i = 0; i < n; i++) { s += (a[i] - ma) * (b[i] - mb); sa += (a[i] - ma) ** 2; sb += (b[i] - mb) ** 2; } return s / Math.sqrt(sa * sb + 1e-12); }
+  function detectKey(chromaSum) {
+    let best = { r: -2 };
+    for (let t = 0; t < 12; t++) for (const [mode, prof] of [['major', KMAJ], ['minor', KMIN]]) {
+      const p = prof.map((_, i) => prof[(i - t + 12) % 12]);
+      const r = corr(chromaSum, p);
+      if (r > best.r) best = { tonic: t, mode, r };
+    }
+    return best;
+  }
+  // fifths for key signature (major tonic pc, or relative major for minor)
+  const MAJ_FIFTHS = { 0: 0, 7: 1, 2: 2, 9: 3, 4: 4, 11: 5, 6: -6, 1: -5, 8: -4, 3: -3, 10: -2, 5: -1 };
+  // 멜로디 음표(초 단위 길이)로 조성 찾기 — 보컬만 올린 파일용 (반주가 없어 크로마 조성이 흔들림)
+  function keyFromNotes(notes) { const h = new Float32Array(12); for (const n of notes) h[((n.pitch % 12) + 12) % 12] += Math.min(2, n.off - n.on); return detectKey(Array.from(h)); }
+  function keyFifths(key) { const maj = key.mode === 'major' ? key.tonic : (key.tonic + 3) % 12; return MAJ_FIFTHS[maj]; }
+  const NAMES_S = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const NAMES_F = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  function pcName(pc, fifths) { return (fifths < 0 ? NAMES_F : NAMES_S)[((pc % 12) + 12) % 12]; }
+  function keyName(key) { const f = keyFifths(key); return pcName(key.tonic, f) + (key.mode === 'minor' ? 'm' : ''); }
+
+  // ---------------- chords per beat (templates + Viterbi)
+  function chordTemplates() {
+    const T = [];
+    for (let r = 0; r < 12; r++) {
+      for (const [q, iv] of [['', [0, 4, 7]], ['m', [0, 3, 7]], ['7', [0, 4, 7, 10]]]) {
+        const v = new Float32Array(12); iv.forEach((x, i) => v[(r + x) % 12] = i === 0 ? 1.2 : 1); T.push({ root: r, q, v: norm(v) });
+      }
+    }
+    return T;
+  }
+  function detectChords(beatChroma, beatBass, key) {
+    const T = chordTemplates(), N = beatChroma.length, K = T.length;
+    const fifths = keyFifths(key);
+    const scale = key.mode === 'major' ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 3, 5, 7, 8, 10, 11];
+    const inKey = T.map(t => scale.includes((t.root - key.tonic + 12) % 12) ? 1 : 0);
+    const obs = [];
+    for (let i = 0; i < N; i++) {
+      const c = norm(beatChroma[i]), b = norm(beatBass[i]);
+      obs.push(T.map((t, k) => {
+        let s = 0; for (let j = 0; j < 12; j++) s += c[j] * t.v[j];
+        s += 0.35 * b[t.root];
+        if (t.q === '7') s -= 0.05;
+        s += 0.06 * inKey[k];
+        return s;
+      }));
+    }
+    // Viterbi with self-transition bonus
+    const stay = 0.22, dp = new Float32Array(K), bp = [];
+    for (let k = 0; k < K; k++) dp[k] = obs[0][k];
+    for (let i = 1; i < N; i++) {
+      let mx = -1e9, mk = 0; for (let k = 0; k < K; k++) if (dp[k] > mx) { mx = dp[k]; mk = k; }
+      const nd = new Float32Array(K), b = new Int16Array(K);
+      for (let k = 0; k < K; k++) {
+        const a = dp[k] + stay;
+        if (a >= mx) { nd[k] = a + obs[i][k]; b[k] = k; } else { nd[k] = mx + obs[i][k]; b[k] = mk; }
+      }
+      bp.push(b); dp.set(nd);
+    }
+    let k = 0, mx = -1e9; for (let j = 0; j < K; j++) if (dp[j] > mx) { mx = dp[j]; k = j; }
+    const path = new Array(N); path[N - 1] = k;
+    for (let i = N - 2; i >= 0; i--) { k = bp[i][k]; path[i] = k; }
+    return path.map(k => ({ root: T[k].root, q: T[k].q, name: pcName(T[k].root, fifths) + T[k].q }));
+  }
+
+  // key refinement from the chord sequence (diatonic fit + tonic/dominant weight + profile correlation)
+  function keyFromChords(chords, chroma) {
+    let best = null;
+    const n = chords.length, last = chords.slice(-Math.min(8, n)), first = chords.slice(0, Math.min(8, n));
+    for (let t = 0; t < 12; t++) for (const mode of ['major', 'minor']) {
+      const maj = mode === 'major' ? t : (t + 3) % 12;
+      const dia = { [maj]: '', [(maj + 2) % 12]: 'm', [(maj + 4) % 12]: 'm', [(maj + 5) % 12]: '', [(maj + 7) % 12]: '', [(maj + 9) % 12]: 'm' };
+      if (mode === 'minor') dia[(t + 7) % 12 + 100] = ''; // harmonic-minor V (E in Am)
+      let s = 0;
+      for (const c of chords) {
+        const q = c.q === '7' ? '' : c.q;
+        if (dia[c.root] === q) s += 1; else if (mode === 'minor' && c.root === (t + 7) % 12 && q === '') s += 0.8;
+        if (c.root === t && (q === (mode === 'major' ? '' : 'm'))) s += 0.35;
+        if (c.root === (t + 7) % 12 && q === '') s += 0.15;
+      }
+      s /= n;
+      const fin = last.filter(c => c.root === t && (c.q === (mode === 'major' ? '' : 'm'))).length / last.length;
+      const ini = first.filter(c => c.root === t && (c.q === (mode === 'major' ? '' : 'm'))).length / first.length;
+      const prof = (mode === 'major' ? KMAJ : KMIN).map((_, i, P) => P[(i - t + 12) % 12]);
+      const sc = s + 0.25 * fin + 0.1 * ini + 0.3 * corr(chroma, prof);
+      if (!best || sc > best.sc) best = { tonic: t, mode, sc };
+    }
+    return best;
+  }
+
+  // ---------------- downbeat (meter 4, optional 3)
+  function detectDownbeat(beatChroma, beatBass, beatOnset, chords) {
+    const res = {};
+    for (const M of [4, 3]) {
+      const sc = new Array(M).fill(0), cnt = new Array(M).fill(0);
+      for (let i = 1; i < beatChroma.length; i++) {
+        let change = chords[i].name !== chords[i - 1].name ? 1 : 0;
+        const a = norm(beatChroma[i]), b = norm(beatChroma[i - 1]); let d = 0; for (let j = 0; j < 12; j++) d += (a[j] - b[j]) ** 2;
+        const v = change + 0.5 * Math.sqrt(d) + 0.15 * beatOnset[i];
+        sc[i % M] += v; cnt[i % M]++;
+      }
+      const m = sc.map((s, i) => s / (cnt[i] || 1));
+      let best = 0; for (let i = 1; i < M; i++) if (m[i] > m[best]) best = i;
+      const others = m.filter((_, i) => i !== best), mo = others.reduce((a, b) => a + b, 0) / others.length;
+      res[M] = { phase: best, contrast: (m[best] - mo) / (mo + 1e-6) };
+    }
+    const meter = res[3].contrast > res[4].contrast * 1.6 && res[3].contrast > 0.5 ? 3 : 4;
+    return { meter, phase: res[meter].phase, res };
+  }
+
+  // ---------------- YIN pitch tracking (monophonic voice)
+  async function yinPitch(x, sr, hop, onp, P = {}) {
+    const W = 512, tauMin = Math.floor(sr / (P.fmax ?? 1000)), tauMax = Math.ceil(sr / (P.fmin ?? 65));
+    const nf = Math.floor((x.length - W - tauMax) / hop);
+    const f0 = new Float32Array(Math.max(0, nf)), conf = new Float32Array(Math.max(0, nf)), rms = new Float32Array(Math.max(0, nf));
+    const d = new Float32Array(tauMax + 1);
+    for (let f = 0; f < nf; f++) {
+      const o = f * hop;
+      let e = 0; for (let i = 0; i < W; i++) e += x[o + i] * x[o + i]; rms[f] = Math.sqrt(e / W);
+      if (rms[f] < 1e-4) { f0[f] = 0; conf[f] = 0; continue; }
+      for (let tau = 1; tau <= tauMax; tau++) { let s = 0; for (let i = 0; i < W; i++) { const v = x[o + i] - x[o + i + tau]; s += v * v; } d[tau] = s; }
+      let run = 0, best = -1; d[0] = 1;
+      for (let tau = 1; tau <= tauMax; tau++) { run += d[tau]; d[tau] = d[tau] * tau / (run || 1); }
+      let gmin = 1e9; for (let tau = tauMin; tau < tauMax; tau++) if (d[tau] < gmin) gmin = d[tau];
+      if (gmin > 0.4) { f0[f] = 0; conf[f] = 0; continue; }
+      // first local minimum that is below the absolute threshold or close to the global minimum (avoids octave-down errors)
+      const thr = Math.max(0.2, gmin + 0.08);
+      for (let tau = tauMin + 1; tau < tauMax - 1; tau++) { if (d[tau] < thr && d[tau] <= d[tau - 1] && d[tau] <= d[tau + 1]) { best = tau; break; } }
+      if (best < 0) { for (let tau = tauMin; tau < tauMax; tau++) if (d[tau] === gmin) { best = tau; break; } }
+      const a = d[best - 1], b = d[best], c = d[best + 1] ?? b; const den = a - 2 * b + c;
+      const t = best + (den !== 0 ? 0.5 * (a - c) / den : 0);
+      f0[f] = sr / t; conf[f] = 1 - b;
+      if ((f & 255) === 0) { onp && onp(f / nf); await sleep0(); }
+    }
+    return { f0, conf, rms, hop, sr };
+  }
+  function highpass(x, sr, fc) { // 2nd-order Butterworth, in place
+    const w = Math.tan(Math.PI * fc / sr), q = Math.SQRT1_2, n = 1 / (1 + w / q + w * w);
+    const b0 = n, b1 = -2 * n, b2 = n, a1 = 2 * (w * w - 1) * n, a2 = (1 - w / q + w * w) * n; let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let k = 0; k < 2; k++) { x1 = x2 = y1 = y2 = 0; for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; x[i] = v; } }
+    return x;
+  }
+  function median(arr) { const a = Array.from(arr).sort((p, q) => p - q); return a.length ? a[a.length >> 1] : 0; }
+
+  // segment f0 into notes (seconds)
+  function segmentNotes(P, opts = {}) {
+    const { f0, conf, rms, hop, sr } = P, fps = sr / hop, N = f0.length;
+    const rmsMax = median(Array.from(rms).filter(v => v > 1e-4).sort((a, b) => b - a).slice(0, Math.max(1, Math.floor(N * 0.1))));
+    const gate = rmsMax * (opts.gate ?? 0.08);
+    const m = new Float32Array(N);
+    const A = P.act, vad = opts.vad || 0;
+    const actAt = i => { if (!A || !vad) return 1; const t = (i * hop + 256) / sr; const k = Math.round((t - A.off) * A.fps); return A.v[Math.max(0, Math.min(A.v.length - 1, k))]; };
+    for (let i = 0; i < N; i++) m[i] = (f0[i] > 65 && f0[i] < 1100 && conf[i] > 0.6 && rms[i] > gate && actAt(i) >= vad) ? 69 + 12 * Math.log2(f0[i] / 440) : 0;
+    // tuning offset
+    const fr = []; for (const v of m) if (v) fr.push(v - Math.round(v));
+    let tune = 0; if (fr.length) { let bs = 1e9; for (let t = -0.5; t < 0.5; t += 0.02) { let s = 0; for (const v of fr) { let d = v - t; d -= Math.round(d); s += d * d; } if (s < bs) { bs = s; tune = t; } } }
+    // median smoothing 5
+    const sm = new Float32Array(N);
+    for (let i = 0; i < N; i++) { if (!m[i]) continue; const w = []; for (let j = i - 3; j <= i + 3; j++) if (j >= 0 && j < N && m[j]) w.push(m[j]); sm[i] = median(w) - tune; }
+    // energy onsets for repeated notes
+    const notes = []; let cur = null;
+    const minLen = Math.round(0.07 * fps);
+    const close = () => { if (cur && cur.e - cur.s >= minLen) { cur.pitch = Math.round(median(cur.p)); notes.push(cur); } cur = null; };
+    for (let i = 0; i < N; i++) {
+      if (!sm[i]) { if (cur && i - cur.e > 2) close(); continue; }
+      const rise = i > 3 && rms[i] > 1.8 * rms[i - 3] && rms[i - 3] > 0;
+      if (!cur) { cur = { s: i, e: i + 1, p: [sm[i]] }; continue; }
+      const med = median(cur.p.slice(-8));
+      let jump = Math.abs(sm[i] - med) > 0.8;
+      if (jump) { // confirm for 3 frames
+        let ok = true; for (let j = i; j < i + 3 && j < N; j++) if (!sm[j] || Math.abs(sm[j] - med) <= 0.8) ok = false;
+        jump = ok;
+      }
+      if (jump || (rise && cur.e - cur.s > minLen * 2)) { close(); cur = { s: i, e: i + 1, p: [sm[i]] }; }
+      else { cur.e = i + 1; cur.p.push(sm[i]); }
+    }
+    close();
+    let ns = notes.map(n => { const c = n.p.slice(Math.floor(n.p.length * 0.2), Math.ceil(n.p.length * 0.8)); const r = median(c.length ? c : n.p); return { on: n.s / fps, off: n.e / fps, pitch: Math.round(r), raw: r }; });
+    // merge very short fragments (glides, vibrato wobble) into the neighbour with the nearest pitch
+    const minDur = opts.minDur ?? 0.11;
+    for (let pass = 0; pass < 3; pass++) {
+      const out = [];
+      for (let i = 0; i < ns.length; i++) {
+        const n = ns[i]; if (n.off - n.on >= minDur) { out.push(n); continue; }
+        const prev = out[out.length - 1], next = ns[i + 1];
+        const cp = prev && n.on - prev.off < 0.05 ? Math.abs(prev.pitch - n.pitch) : 99, cn = next && next.on - n.off < 0.05 ? Math.abs(next.pitch - n.pitch) : 99;
+        if (cp <= cn && cp <= 2) prev.off = n.off;
+        else if (cn < 99 && cn <= 2) next.on = n.on;
+        else if (n.off - n.on >= 0.07 && cp > 2 && cn > 2) out.push(n); // isolated short note: keep
+      }
+      ns = out;
+    }
+    // join consecutive same-pitch notes with a tiny gap and no energy re-attack
+    let j = []; for (const n of ns) { const l = j[j.length - 1]; if (l && l.pitch === n.pitch && n.on - l.off < 0.03) { l.off = n.off; continue; } j.push(n); }
+    // 음역 제한: 곡 전체 중심 음높이에서 너무 먼 음(베이스·높은 반주 소리)은 버림. 한 옥타브 차이는 옥타브 정리에서 고침
+    if (opts.range > 0 && j.length > 8) {
+      const w = []; for (const n of j) for (let k = 0; k < Math.max(1, Math.round((n.off - n.on) * 20)); k++) w.push(n.pitch);
+      const med = median(w); j = j.filter(n => { const d = Math.abs(n.pitch - med); return d <= opts.range || (Math.abs(d - 12) <= opts.range - 6); });
+    }
+    return { notes: j, tune };
+  }
+
+  // seconds -> beat position (float) by interpolation on beat times
+  function makeGrid(beats) {
+    const n = beats.length, per = (beats[n - 1] - beats[0]) / (n - 1 || 1);
+    return {
+      beats,
+      pos(t) {
+        if (t <= beats[0]) return (t - beats[0]) / per;
+        if (t >= beats[n - 1]) return n - 1 + (t - beats[n - 1]) / per;
+        let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (beats[m] <= t) lo = m; else hi = m; }
+        return lo + (t - beats[lo]) / (beats[hi] - beats[lo]);
+      },
+      time(p) {
+        if (p <= 0) return beats[0] + p * per;
+        if (p >= n - 1) return beats[n - 1] + (p - n + 1) * per;
+        const i = Math.floor(p); return beats[i] + (p - i) * (beats[i + 1] - beats[i]);
+      }
+    };
+  }
+
+  // ---------------- full rhythm/harmony analysis
+  async function analyzeHarmony(mono22, sr, prog, opts = {}) {
+    const n = 2048, hop = 512;
+    prog && prog('스펙트럼 분석', 0.02);
+    const spec = await stftMag(mono22, n, hop, f => prog && prog('스펙트럼 분석', 0.02 + 0.25 * f));
+    const fps = sr / hop;
+    const env = onsetEnvelope(spec, sr, n);
+    prog && prog('템포·박 찾기', 0.3); await sleep0();
+    let bpm, tempoInfo = null;
+    if (opts.tempo === 1) bpm = estimateTempo(env, fps);
+    else { const tf = tempoFine(env, fps, opts.vocalOnly ? { center: 95, sigma: 0.6 } : {}); bpm = tf.bpm; tempoInfo = tf.info; }
+    const beats = trackBeats(env, fps, bpm);
+    // refine bpm from beat intervals
+    if (opts.tempo === 1) { const iv = []; for (let i = 1; i < beats.length; i++) iv.push(beats[i] - beats[i - 1]); bpm = 60 / median(iv); }
+    else bpm = beatBpm(beats);
+    prog && prog('코드·조성 분석', 0.45); await sleep0();
+    const spec2 = await stftMag(opts.chromaSrc || mono22, 4096, 1024, f => prog && prog('코드·조성 분석', 0.45 + 0.3 * f));
+    const { C, B } = chromaFromSpec(spec2, sr, 4096);
+    const ctimes = C.map((_, i) => (i * 1024 + 2048) / sr);
+    const sum = new Float32Array(12); for (const c of C) for (let j = 0; j < 12; j++) sum[j] += c[j];
+    const bsum = new Float32Array(12); for (const c of B) for (let j = 0; j < 12; j++) bsum[j] += c[j];
+    const kc = sum.map((v, j) => v / (Math.max(...sum) || 1) + 0.5 * bsum[j] / (Math.max(...bsum) || 1));
+    const key = detectKey(kc);
+    const bc = [], bb = [], bo = [];
+    for (let i = 0; i < beats.length; i++) {
+      const a = beats[i], b = i + 1 < beats.length ? beats[i + 1] : a + 60 / bpm;
+      bc.push(pooled(C, ctimes, a, b)); bb.push(pooled(B, ctimes, a, b));
+      const fi = Math.round(a * fps); bo.push(env[fi] || 0);
+    }
+    let chordsBeat = detectChords(bc, bb, key);
+    const key2 = keyFromChords(chordsBeat, kc);
+    if (key2.tonic !== key.tonic || key2.mode !== key.mode) { key.tonic = key2.tonic; key.mode = key2.mode; chordsBeat = detectChords(bc, bb, key); }
+    const db = detectDownbeat(bc, bb, bo, chordsBeat);
+    prog && prog('마디 정리', 0.8);
+    return { bpm, beats, key, keyName: keyName(key), fifths: keyFifths(key), chordsBeat, meter: db.meter, phase: db.phase, env, fps, dbInfo: db.res, tempoInfo };
+  }
+
+  // one chord per half bar (or bar) — readable chord chart
+  function barChords(H) {
+    const M = H.meter, out = []; const cb = H.chordsBeat;
+    const first = H.phase; // index of first downbeat
+    for (let s = first - M; s < cb.length; s += M) {
+      const bar = [];
+      const halves = M === 4 ? [[0, 2], [2, 4]] : [[0, 3]];
+      for (const [a, b] of halves) {
+        const cnt = {}; for (let i = s + a; i < s + b; i++) if (i >= 0 && i < cb.length) { cnt[cb[i].name] = (cnt[cb[i].name] || 0) + 1 + (i === s + a ? 0.5 : 0); }
+        const names = Object.keys(cnt); if (!names.length) { bar.push(null); continue; }
+        names.sort((p, q) => cnt[q] - cnt[p]);
+        const nm = names[0]; const ref = cb.slice(Math.max(0, s + a), s + b).find(c => c.name === nm);
+        bar.push({ beat: a, ...ref });
+      }
+      if (bar.length === 2 && bar[1] && bar[0] && bar[1].name === bar[0].name) bar.pop();
+      out.push({ startBeat: s, chords: bar.filter(Boolean) });
+    }
+    return out;
+  }
+
+  return { onsetEnvelope, tempoFine, beatBpm, keyFromNotes, highpass, decodeFile, decodeArrayBuffer, channels, resampleMono, resampleArray, centerVocal, fft, ifft, stftMag, analyzeHarmony, barChords, yinPitch, segmentNotes, makeGrid, median, keyName, keyFifths, pcName, detectKey, sleep0, NAMES_S, NAMES_F };
+})();
