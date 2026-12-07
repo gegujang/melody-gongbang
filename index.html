@@ -17,6 +17,16 @@
 </nav>
 <main>
 <div id="envNote"></div>
+<div class="firstuse noprint" id="firstUse" style="display:none">
+  <h3>👋 처음 사용 안내</h3>
+  <ul>
+    <li><b>처음 한 번은 AI 모델을 내려받아요.</b> 음원 분리 약 170MB + 가사 모델 약 250MB(보통 PC) ~ 760MB(그래픽카드 PC). 인터넷 속도에 따라 몇 분 걸릴 수 있어요. 다음부터는 이 컴퓨터에 저장된 것을 써서 바로 시작해요.</li>
+    <li><b>처음 열 때 화면이 한 번 저절로 새로 고쳐져요.</b> 빠른 계산을 켜기 위한 보안 설정 때문이에요. 정상이에요.</li>
+    <li>모든 계산은 <b>이 컴퓨터 안에서</b> 해요. 노래 파일이 밖으로 나가지 않아요. 돈 드는 서비스도 쓰지 않아요.</li>
+    <li><b>크롬(Chrome)이나 엣지(Edge) 최신판</b>을 권해요. 그래픽카드가 있으면 훨씬 빨라요. 시간이 걸리는 동안 다른 일을 하셔도 돼요.</li>
+  </ul>
+  <button class="big" id="firstUseOk">알겠어요</button>
+</div>
 
 <!-- ① 악보 자동 제작 -->
 <section class="tab on" id="t1">
@@ -32,9 +42,10 @@
     <div class="field"><span>가사 받아쓰기 (Whisper)</span><select id="o1lyr"></select></div>
     <div class="field"><span>제목</span><input type="text" id="o1title" placeholder="곡 제목"></div>
   </div>
-  <div class="note info" id="sepNote">처음 한 번은 AI 모델(음원 분리 약 170MB, 가사 모델 250~760MB)을 내려받아요. 다음부터는 저장된 것을 써서 바로 시작해요. <b>그래픽카드(WebGPU)가 있으면 빠르고, 없으면 CPU로 천천히</b> 해요. 3~4분 노래 기준 그래픽카드 약 1~3분, CPU 약 5~15분.</div>
+  <div class="note info est" id="est1">⏱ 예상 시간 계산 중…</div>
   <div class="row"><button class="big huge" id="b1go" disabled>악보 만들기</button></div>
   <div class="prog" id="p1"><div class="bar"><i></i></div><div class="txt"></div></div>
+  <div id="w1"></div>
   </div>
   <div id="r1" style="display:none">
     <div class="stats noprint" id="s1"></div>
@@ -100,7 +111,9 @@
     <label class="chk"><input type="checkbox" id="o3sep">AI로 목소리 빼기 (진짜 MR · 몇 분 걸림)</label>
     <button class="big huge" id="b3go" disabled>분석하고 반주기 열기</button>
   </div>
+  <div class="note info est" id="est3">⏱ 예상 시간 계산 중…</div>
   <div class="prog" id="p3"><div class="bar"><i></i></div><div class="txt"></div></div>
+  <div id="w3"></div>
   <div id="r3" style="display:none">
     <div class="kara">
       <div class="top">
@@ -151,11 +164,18 @@
     <div class="prog" id="p4"><div class="bar"><i></i></div><div class="txt"></div></div>
     <h3>2. 보컬</h3>
     <div class="row">
-      <label class="chk"><input type="radio" name="vmode" value="guide" checked>가이드 보컬 (가상 목소리)</label>
+      <label class="chk"><input type="radio" name="vmode" value="guide" checked>가이드 보컬 (모음 가이드 · 발음은 대략적)</label>
       <label class="chk"><input type="radio" name="vmode" value="mic">내 목소리 녹음 (마이크)</label>
     </div>
     <div id="v4guide">
-      <div class="note">가이드 보컬은 브라우저 안의 <b>간이 합성 목소리</b>예요. 음정·박자는 악보대로지만 발음은 "아·에·이·오·우" 모음 위주로 흐릿하고 기계음처럼 들려요. 사람 같은 노래 목소리(가창 합성)는 아직 브라우저 안에서 할 수 없어요. <b>내 목소리로 녹음</b>하는 것을 권해요.</div>
+      <div class="note"><b>모음 가이드(발음은 대략적)</b> — 아래 가사를 한 글자씩 음표에 붙여, 글자의 <b>모음</b>(아·어·오·우·으·이·에…)과 <b>대략적인 자음 소리</b>(ㅅ·ㅊ 같은 바람 소리, ㄴ·ㅁ 콧소리, 받침)로 불러요. 음정·박자는 악보대로지만 사람 목소리처럼 또렷하지는 않아요. 가사를 따라 부르는 연습용이에요. 진짜 사람 같은 노래는 <b>내 목소리로 녹음</b>하는 것을 권해요.</div>
+      <div class="lyrbox">
+        <label class="field" for="o4lyr"><span>가사 — 한 글자가 음표 하나 · <b>-</b> 는 앞 글자 늘이기(이음줄) · <b>_</b> 는 부르지 않음(전주·간주) · 띄어쓰기·줄바꿈은 상관없어요</span></label>
+        <textarea id="o4lyr" rows="6" placeholder="여기에 가사를 쓰거나 붙여 넣으세요. 예) 이제는 안녕 초록빛 숲으로"></textarea>
+        <div class="row"><b id="lyrCount" class="cnt"></b><button class="btn" id="b4lyrReset">악보 가사로 되돌리기</button><button class="btn" id="b4lyrClear">가사 지우기</button></div>
+        <div class="hint">아래 칸은 <b>어느 글자가 어느 음표에 붙는지</b> 보여 줘요. 칸을 누르면 그 음표를 <b>-</b>(앞 글자 늘이기)로 바꾸고 뒤 글자들이 한 칸씩 밀려요. <b>-</b>·<b>_</b> 칸을 누르면 지워지고 뒤 글자들이 한 칸씩 당겨져요.</div>
+        <div id="lyrMap" class="lyrmap"></div>
+      </div>
       <div class="row"><div class="field"><span>목소리 높이</span><select id="o4vt"><option value="male">남성 음역</option><option value="female">여성 음역</option></select></div>
       <button class="big" id="b4guide" disabled>가이드 보컬 만들기</button><button class="btn" id="b4guideplay" disabled>▶ 가이드 보컬 듣기</button></div>
     </div>
@@ -182,7 +202,7 @@
   </div>
 </section>
 </main>
-<footer>멜로디공방 · 2단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음).<br>사용한 공개 기술: Demucs v4 htdemucs_ft (Meta · 코드 MIT, 가중치 CC BY-NC 4.0 — 개인·비상업용) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·Hugging Face에서 내려받아요.</footer>
+<footer>멜로디공방 · 2.1단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음). <a href="#" id="firstUseAgain">처음 사용 안내 다시 보기</a><br>사용한 공개 기술: Demucs v4 htdemucs_ft (Meta · 코드 MIT, 가중치 CC BY-NC 4.0 — 개인·비상업용) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·Hugging Face에서 내려받아요.</footer>
 <script src="dsp.js"></script>
 <script src="score.js"></script>
 <script src="mix.js"></script>

@@ -247,6 +247,15 @@ const DSP = (() => {
   // fifths for key signature (major tonic pc, or relative major for minor)
   const MAJ_FIFTHS = { 0: 0, 7: 1, 2: 2, 9: 3, 4: 4, 11: 5, 6: -6, 1: -5, 8: -4, 3: -3, 10: -2, 5: -1 };
   // 멜로디 음표(초 단위 길이)로 조성 찾기 — 보컬만 올린 파일용 (반주가 없어 크로마 조성이 흔들림)
+  // 전체 곡: 크로마 조성은 그대로 두되, 멜로디 음이 다른 조표에 뚜렷이 더 잘 맞으면(음계 밖 비율 8%p 이상 차이) 멜로디 조성을 씀
+  // (41곡 시험: D→Dm 2곡 바로잡힘, 나머지 39곡 그대로 — mg-test/mx, 2026-12-07)
+  function checkKeyWithMelody(notes, ck, margin = 0.08) {
+    const h = new Float32Array(12); for (const n of notes) h[((n.pitch % 12) + 12) % 12] += Math.min(2, n.off - n.on);
+    const tot = h.reduce((a, b) => a + b, 0) || 1;
+    const outW = k => { const maj = k.mode === 'major' ? k.tonic : (k.tonic + 3) % 12; let s = 0; for (let p = 0; p < 12; p++) if (![0, 2, 4, 5, 7, 9, 11].includes((p - maj + 12) % 12)) s += h[p]; return s / tot; };
+    const mk = detectKey(Array.from(h));
+    return outW(ck) - outW(mk) > margin ? mk : null;
+  }
   function keyFromNotes(notes) { const h = new Float32Array(12); for (const n of notes) h[((n.pitch % 12) + 12) % 12] += Math.min(2, n.off - n.on); return detectKey(Array.from(h)); }
   function keyFifths(key) { const maj = key.mode === 'major' ? key.tonic : (key.tonic + 3) % 12; return MAJ_FIFTHS[maj]; }
   const NAMES_S = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -389,9 +398,10 @@ const DSP = (() => {
     // tuning offset
     const fr = []; for (const v of m) if (v) fr.push(v - Math.round(v));
     let tune = 0; if (fr.length) { let bs = 1e9; for (let t = -0.5; t < 0.5; t += 0.02) { let s = 0; for (const v of fr) { let d = v - t; d -= Math.round(d); s += d * d; } if (s < bs) { bs = s; tune = t; } } }
-    // median smoothing 5
+    // median smoothing (기본 ±3프레임; 2.1단계 AI 보컬은 ±0.06초 — 41곡 시험에서 약간 나음)
+    const sw = opts.smooth ? Math.max(1, Math.round(opts.smooth * fps)) : 3;
     const sm = new Float32Array(N);
-    for (let i = 0; i < N; i++) { if (!m[i]) continue; const w = []; for (let j = i - 3; j <= i + 3; j++) if (j >= 0 && j < N && m[j]) w.push(m[j]); sm[i] = median(w) - tune; }
+    for (let i = 0; i < N; i++) { if (!m[i]) continue; const w = []; for (let j = i - sw; j <= i + sw; j++) if (j >= 0 && j < N && m[j]) w.push(m[j]); sm[i] = median(w) - tune; }
     // energy onsets for repeated notes
     const notes = []; let cur = null;
     const minLen = Math.round(0.07 * fps);
@@ -418,7 +428,7 @@ const DSP = (() => {
       for (let i = 0; i < ns.length; i++) {
         const n = ns[i]; if (n.off - n.on >= minDur) { out.push(n); continue; }
         const prev = out[out.length - 1], next = ns[i + 1];
-        const cp = prev && n.on - prev.off < 0.05 ? Math.abs(prev.pitch - n.pitch) : 99, cn = next && next.on - n.off < 0.05 ? Math.abs(next.pitch - n.pitch) : 99;
+        const mg = opts.mergeGap ?? 0.05, cp = prev && n.on - prev.off < mg ? Math.abs(prev.pitch - n.pitch) : 99, cn = next && next.on - n.off < mg ? Math.abs(next.pitch - n.pitch) : 99;
         if (cp <= cn && cp <= 2) prev.off = n.off;
         else if (cn < 99 && cn <= 2) next.on = n.on;
         else if (n.off - n.on >= 0.07 && cp > 2 && cn > 2) out.push(n); // isolated short note: keep
@@ -426,7 +436,7 @@ const DSP = (() => {
       ns = out;
     }
     // join consecutive same-pitch notes with a tiny gap and no energy re-attack
-    let j = []; for (const n of ns) { const l = j[j.length - 1]; if (l && l.pitch === n.pitch && n.on - l.off < 0.03) { l.off = n.off; continue; } j.push(n); }
+    const jg = opts.joinGap ?? 0.03; let j = []; for (const n of ns) { const l = j[j.length - 1]; if (l && l.pitch === n.pitch && n.on - l.off < jg) { l.off = n.off; continue; } j.push(n); }
     // 음역 제한: 곡 전체 중심 음높이에서 너무 먼 음(베이스·높은 반주 소리)은 버림. 한 옥타브 차이는 옥타브 정리에서 고침
     if (opts.range > 0 && j.length > 8) {
       const w = []; for (const n of j) for (let k = 0; k < Math.max(1, Math.round((n.off - n.on) * 20)); k++) w.push(n.pitch);
@@ -511,5 +521,5 @@ const DSP = (() => {
     return out;
   }
 
-  return { onsetEnvelope, tempoFine, beatBpm, keyFromNotes, highpass, decodeFile, decodeArrayBuffer, channels, resampleMono, resampleArray, centerVocal, fft, ifft, stftMag, analyzeHarmony, barChords, yinPitch, segmentNotes, makeGrid, median, keyName, keyFifths, pcName, detectKey, sleep0, NAMES_S, NAMES_F };
+  return { onsetEnvelope, tempoFine, beatBpm, keyFromNotes, checkKeyWithMelody, highpass, decodeFile, decodeArrayBuffer, channels, resampleMono, resampleArray, centerVocal, fft, ifft, stftMag, analyzeHarmony, barChords, yinPitch, segmentNotes, makeGrid, median, keyName, keyFifths, pcName, detectKey, sleep0, NAMES_S, NAMES_F };
 })();

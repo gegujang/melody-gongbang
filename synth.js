@@ -225,39 +225,76 @@ const Synth = (() => {
     return ctx.startRendering();
   }
 
-  // ---------- guide voice: formant singing synth
-  // Korean medial vowel index (0..20) -> formants [F1,F2,F3]
-  const V = { a: [800, 1250, 2600], eo: [600, 1000, 2500], o: [450, 800, 2500], u: [350, 750, 2400], eu: [380, 1500, 2400], i: [300, 2300, 3000], e: [500, 1900, 2600], ae: [650, 1750, 2550] };
-  const MED = ['a', 'ae', 'a', 'ae', 'eo', 'e', 'eo', 'e', 'o', 'a', 'ae', 'e', 'o', 'u', 'eo', 'e', 'i', 'u', 'eu', 'i', 'i'];
-  function jamo(s) { const c = s ? s.codePointAt(0) - 0xAC00 : -1; if (c < 0 || c > 11171) return { ini: 5, med: 0, fin: 0 }; return { ini: Math.floor(c / 588), med: Math.floor((c % 588) / 28), fin: c % 28 }; }
-  // initials that get a noise burst (ㅅ ㅆ ㅈ ㅉ ㅊ ㅎ ㅋ ㅌ ㅍ ㅊ)
-  const FRIC = new Set([9, 10, 12, 13, 14, 15, 16, 17, 18]);
-  const NASAL_FIN = new Set([4, 16, 21]); // ㄴ ㅁ ㅇ
+  // ---------- guide voice: "모음 가이드(발음은 대략적)" — 글자마다 모음 포먼트 + 대략적인 자음 소리 (2.1단계)
+  // 진짜 가창 합성이 아님: 모음(아·에·이·오·우…)과 자음의 첫소리·받침을 흉내 내서 가사를 따라 부르는 것처럼 들리게 함
+  const V = { a: [800, 1250, 2600], eo: [600, 1000, 2500], o: [450, 800, 2500], u: [350, 750, 2400], eu: [380, 1500, 2400], i: [300, 2300, 3000], e: [500, 1900, 2600], ae: [650, 1750, 2550], l: [350, 1300, 2800], n: [280, 1500, 2600] };
+  // 중성 21개: [시작 모음(이중모음 미끄럼), 끝 모음]
+  const MED = [['a', 'a'], ['ae', 'ae'], ['i', 'a'], ['i', 'ae'], ['eo', 'eo'], ['e', 'e'], ['i', 'eo'], ['i', 'e'], ['o', 'o'], ['u', 'a'], ['u', 'ae'], ['o', 'e'], ['i', 'o'], ['u', 'u'], ['u', 'eo'], ['u', 'e'], ['u', 'i'], ['i', 'u'], ['eu', 'eu'], ['eu', 'i'], ['i', 'i']];
+  function jamo(s) { const c = s ? s.codePointAt(0) - 0xAC00 : -1; if (c < 0 || c > 11171) return null; return { ini: Math.floor(c / 588), med: Math.floor((c % 588) / 28), fin: c % 28 }; }
+  // 초성: 종류와 소음 대역 (ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ)
+  const INI = [
+    { k: 'stop', f: 1800, d: 0.025 }, { k: 'stop', f: 1800, d: 0.015, tense: 1 }, { k: 'nasal', d: 0.06 }, { k: 'stop', f: 4000, d: 0.025 }, { k: 'stop', f: 4000, d: 0.015, tense: 1 },
+    { k: 'liquid', d: 0.045 }, { k: 'nasal', d: 0.06, m: 1 }, { k: 'stop', f: 900, d: 0.02 }, { k: 'stop', f: 900, d: 0.012, tense: 1 }, { k: 'fric', f: 5000, d: 0.09 },
+    { k: 'fric', f: 5000, d: 0.12, tense: 1 }, { k: 'none' }, { k: 'affr', f: 3200, d: 0.06 }, { k: 'affr', f: 3200, d: 0.045, tense: 1 }, { k: 'affr', f: 3200, d: 0.09, asp: 1 },
+    { k: 'stop', f: 1800, d: 0.07, asp: 1 }, { k: 'stop', f: 4000, d: 0.07, asp: 1 }, { k: 'stop', f: 900, d: 0.07, asp: 1 }, { k: 'h', d: 0.07 }];
+  const FIN_NASAL = new Set([4, 5, 6, 10, 16, 21]), FIN_LIQ = new Set([8, 9, 11, 12, 13, 15]), FIN_STOP = new Set([1, 2, 3, 7, 14, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27]);
+  /** syllables: 음표마다 글자 ('가', '-'(앞 글자 늘이기), '_'(안 부름), 영문 등) — 없으면 악보 가사, 그것도 없으면 '아' */
   async function renderGuideVoice(sc, A, opts, onp) {
     const SR = 44100, ctx = new OfflineAudioContext(1, Math.ceil(A.dur * SR), SR), tr = opts.transpose || 0;
     const out = ctx.createGain(); out.gain.value = 0.5; out.connect(ctx.destination);
-    // vocal register: put melody in a comfortable singing octave (male C3-E4 / female A3-C5)
     const med = DSP.median(sc.notes.map(n => n.pitch)); const target = opts.voiceType === 'female' ? 67 : 57;
     const oct = Math.round((target - med) / 12) * 12;
-    const notes = sc.notes; let i = 0;
-    for (const n of notes) {
+    const notes = sc.notes, sy = opts.syllables || notes.map(n => n.lyric || '');
+    const noiseBuf = (() => { const len = SR, b = ctx.createBuffer(1, len, SR), d = b.getChannelData(0); for (let q = 0; q < len; q++) d[q] = Math.random() * 2 - 1; return b; })();
+    const noise = (t, dur, type, f, Q, gain, dest = out) => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = Q; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.01, dur * 0.3)); g.gain.setValueAtTime(gain, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(fl); fl.connect(g); g.connect(dest); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.01); };
+    let lastVowel = 'a', lastPitch = null, sung = 0, i = 0;
+    const stats = { syl: 0, cont: 0, skip: 0, plain: 0 };
+    for (let k = 0; k < notes.length; k++) {
+      const n = notes[k]; let tok = (sy[k] || '').trim();
+      if (tok === '_') { stats.skip++; lastPitch = null; continue; }
       const t0 = A.countIn + n.q0 * A.spq, d = Math.max(0.12, (n.q1 - n.q0) * A.spq - 0.03), f0 = 440 * Math.pow(2, (n.pitch + tr + oct - 69) / 12);
-      const j = jamo(n.lyric || '라'), fm = V[MED[j.med]] || V.a;
-      const src = ctx.createOscillator(); src.type = 'sawtooth'; src.frequency.setValueAtTime(f0 * 0.985, t0); src.frequency.linearRampToValueAtTime(f0, t0 + 0.06);
+      const cont = tok === '-' && lastPitch != null;
+      let j = jamo(tok), v0, v1, ini = INI[11], fin = 0;
+      if (cont) { v0 = v1 = lastVowel; stats.cont++; }
+      else if (j) { [v0, v1] = MED[j.med]; ini = INI[j.ini]; fin = j.fin; stats.syl++; }
+      else { v0 = v1 = /^[iIyY]/.test(tok) ? 'i' : /^[oO]/.test(tok) ? 'o' : /^[uU]/.test(tok) ? 'u' : /^[eE]/.test(tok) ? 'e' : 'a'; stats.plain++; }
+      // 목소리 원천: 톱니파 + 비브라토, 이음(-)이면 앞 음에서 미끄러져 옴
+      const src = ctx.createOscillator(); src.type = 'sawtooth';
+      if (cont && lastPitch) { src.frequency.setValueAtTime(lastPitch, t0); src.frequency.exponentialRampToValueAtTime(f0, t0 + 0.07); }
+      else { src.frequency.setValueAtTime(f0 * 0.985, t0); src.frequency.linearRampToValueAtTime(f0, t0 + 0.06); }
       const vib = ctx.createOscillator(); vib.frequency.value = 5.4; const vg = ctx.createGain(); vg.gain.setValueAtTime(0, t0); vg.gain.linearRampToValueAtTime(f0 * 0.012, t0 + Math.min(0.5, d)); vib.connect(vg); vg.connect(src.frequency);
-      const env = ctx.createGain(); env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(1, t0 + 0.04); env.gain.setValueAtTime(1, t0 + d * 0.8); env.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-      const pre = ctx.createBiquadFilter(); pre.type = 'lowpass'; pre.frequency.value = 3800;
-      src.connect(pre);
-      const sum = ctx.createGain();
-      fm.forEach((F, k) => { const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = F; bp.Q.value = F / [80, 100, 140][k]; const g = ctx.createGain(); g.gain.value = [1.0, 0.55, 0.25][k] * 3; pre.connect(bp); bp.connect(g); g.connect(sum); });
-      // final nasal: close mouth -> low-passed hum at the end
-      if (NASAL_FIN.has(j.fin)) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400; const ng = ctx.createGain(); ng.gain.setValueAtTime(0, t0); ng.gain.setValueAtTime(0, t0 + d * 0.65); ng.gain.linearRampToValueAtTime(0.8, t0 + d * 0.75); pre.connect(lp); lp.connect(ng); ng.connect(env); sum.gain.setValueAtTime(1, t0 + d * 0.65); sum.gain.linearRampToValueAtTime(0.15, t0 + d * 0.75); }
-      sum.connect(env); env.connect(out);
+      const env = ctx.createGain(); const atk = cont ? 0.015 : 0.04;
+      const endV = FIN_STOP.has(fin) ? d * 0.8 : d; // 막히는 받침(ㄱ·ㄷ·ㅂ…)은 모음을 일찍 끊음
+      env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(1, t0 + atk); env.gain.setValueAtTime(1, t0 + endV * 0.82); env.gain.exponentialRampToValueAtTime(0.0001, t0 + endV);
+      const pre = ctx.createBiquadFilter(); pre.type = 'lowpass'; pre.frequency.value = 3800; src.connect(pre);
+      const sum = ctx.createGain(), vowelG = ctx.createGain(); sum.connect(vowelG); vowelG.connect(env);
+      // 첫소리 모양: ㄹ은 'l' 포먼트에서, 이중모음은 시작 모음에서 끝 모음으로 미끄러짐
+      const startF = ini.k === 'liquid' ? V.l : V[v0], endF = V[v1], glideAt = t0 + (ini.k === 'liquid' ? 0.05 : 0) + (v0 !== v1 ? 0.09 : 0.001);
+      const finF = FIN_LIQ.has(fin) ? V.l : null;
+      startF.forEach((F, q) => {
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = F / [80, 100, 140][q];
+        bp.frequency.setValueAtTime(F, t0); bp.frequency.linearRampToValueAtTime(endF[q], glideAt);
+        if (finF) { bp.frequency.setValueAtTime(endF[q], t0 + d * 0.75); bp.frequency.linearRampToValueAtTime(finF[q], t0 + d * 0.88); }
+        const g = ctx.createGain(); g.gain.value = [1.0, 0.55, 0.25][q] * 3; pre.connect(bp); bp.connect(g); g.connect(sum);
+      });
+      // ㄴ·ㅁ 첫소리: 입 다문 콧소리(낮은 웅) 뒤에 모음
+      if (ini.k === 'nasal') { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = ini.m ? 300 : 380; const ng = ctx.createGain(); ng.gain.setValueAtTime(0.9, t0); ng.gain.setValueAtTime(0.9, t0 + ini.d); ng.gain.linearRampToValueAtTime(0, t0 + ini.d + 0.03); pre.connect(lp); lp.connect(ng); ng.connect(env); vowelG.gain.setValueAtTime(0.1, t0); vowelG.gain.setValueAtTime(0.1, t0 + ini.d); vowelG.gain.linearRampToValueAtTime(1, t0 + ini.d + 0.03); }
+      // 콧소리 받침(ㄴ·ㅁ·ㅇ): 끝에서 입을 다묾
+      if (FIN_NASAL.has(fin)) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400; const ng = ctx.createGain(); ng.gain.setValueAtTime(0, t0); ng.gain.setValueAtTime(0, t0 + d * 0.65); ng.gain.linearRampToValueAtTime(0.8, t0 + d * 0.75); pre.connect(lp); lp.connect(ng); ng.connect(env); vowelG.gain.setValueAtTime(1, t0 + d * 0.65); vowelG.gain.linearRampToValueAtTime(0.15, t0 + d * 0.75); }
+      env.connect(out);
       src.start(t0); src.stop(t0 + d + 0.02); vib.start(t0); vib.stop(t0 + d + 0.02);
-      if (FRIC.has(j.ini)) { const len = Math.round(SR * 0.07), nb = ctx.createBuffer(1, len, SR), dd = nb.getChannelData(0); for (let q = 0; q < len; q++) dd[q] = (Math.random() * 2 - 1) * (1 - q / len); const s = ctx.createBufferSource(); s.buffer = nb; const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = j.ini === 18 ? 1000 : 3500; const g = ctx.createGain(); g.gain.value = 0.25; s.connect(hp); hp.connect(g); g.connect(out); s.start(Math.max(0, t0 - 0.04)); }
-      if ((++i & 63) === 0) { onp && onp('가이드 보컬 합성 중', i / notes.length); await DSP.sleep0(); }
+      // 소음 자음: 박 바로 앞에 짧게 (모음은 박에 맞춤)
+      if (!cont) {
+        if (ini.k === 'fric') noise(Math.max(0, t0 - ini.d), ini.d + 0.01, 'highpass', ini.f, 0.7, ini.tense ? 0.3 : 0.22);
+        else if (ini.k === 'affr') { noise(Math.max(0, t0 - ini.d), 0.012, 'bandpass', ini.f, 1, 0.35); noise(Math.max(0, t0 - ini.d + 0.01), ini.d, 'bandpass', ini.f, 1.2, ini.asp ? 0.22 : 0.15); }
+        else if (ini.k === 'stop') { noise(Math.max(0, t0 - ini.d), 0.012, 'bandpass', ini.f, 1.5, ini.tense ? 0.45 : 0.3); if (ini.asp) noise(Math.max(0, t0 - ini.d + 0.012), ini.d, 'bandpass', V[v1][1], 1.5, 0.18); }
+        else if (ini.k === 'h') noise(Math.max(0, t0 - ini.d), ini.d + 0.01, 'bandpass', V[v1][1], 1.2, 0.2);
+      }
+      lastVowel = v1; lastPitch = f0; sung++;
+      if ((++i & 63) === 0) { onp && onp('가이드 보컬 합성 중 (모음 가이드)', k / notes.length); await DSP.sleep0(); }
     }
     const b = await ctx.startRendering();
+    b.stats = { ...stats, sung };
     return b;
   }
 

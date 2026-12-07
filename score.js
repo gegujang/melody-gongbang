@@ -25,10 +25,11 @@ const Score = (() => {
   }
 
   // split notes so every syllable onset inside a long note starts a new note
-  function splitForSyllables(notes, syl) {
+  // margin 0.3초: Whisper 음절 시각이 부정확해서 음표 끝 가까이에서 자르면 오히려 나빠짐 (2.1단계 시험: 0.09→0.3)
+  function splitForSyllables(notes, syl, margin = 0.3) {
     const out = [];
     for (const n of notes) {
-      const cuts = syl.map(s => s.t0).filter(t => t > n.on + 0.09 && t < n.off - 0.09);
+      const cuts = syl.map(s => s.t0).filter(t => t > n.on + margin && t < n.off - margin);
       let a = n.on;
       for (const c of cuts) { out.push({ ...n, on: a, off: c }); a = c; }
       out.push({ ...n, on: a, off: n.off });
@@ -65,7 +66,7 @@ const Score = (() => {
   }
 
   // natural octave: one global shift so the median sits near B4 (desktop app rule), plus octave blips
-  function fixOctaves(notes, target = 71) {
+  function fixOctaves(notes, phraseFix = false) {
     if (!notes.length) return 0;
     for (let i = 0; i < notes.length; i++) {
       const nb = [notes[i - 1], notes[i + 1]].filter(Boolean).map(n => n.pitch);
@@ -74,9 +75,12 @@ const Score = (() => {
       for (const sh of [-12, 12]) if (Math.abs(notes[i].pitch - ref) >= 9 && Math.abs(notes[i].pitch + sh - ref) <= 5) { notes[i].pitch += sh; break; }
     }
     // phrase-level: split at gaps > 0.6 s, move phrases that sit an octave away from the song median
+    // 2.1단계: 기본 끔 — 41곡 시험에서 구절 옮기기를 빼는 편이 정확음 F가 높음(0.372→0.386). 실제로 부른 구절 높이를 그대로 둠
+    if (phraseFix) {
     const gmed = DSP.median(notes.map(n => n.pitch)); let ph = [[notes[0]]];
     for (let i = 1; i < notes.length; i++) { if (notes[i].on - notes[i - 1].off > 0.6) ph.push([notes[i]]); else ph[ph.length - 1].push(notes[i]); }
     for (const p of ph) { const m = DSP.median(p.map(n => n.pitch)); if (Math.abs(m - gmed) >= 9) { const sh = m > gmed ? -12 : 12; if (Math.abs(m + sh - gmed) < Math.abs(m - gmed)) p.forEach(n => n.pitch += sh); } }
+    }
     // 옥타브 통째 옮기기: 가운데 레(62)보다 낮게 부르면(남자 목소리) 한 옥타브 올려 높은음자리표에 맞춤,
     // 너무 높으면 내림. 그 사이면 원래 높이 그대로 (그리운 이름: 원래 높이가 사용자 악보와 같음, 2026-12-07)
     const med = DSP.median(notes.map(n => n.pitch));
@@ -216,6 +220,40 @@ const Score = (() => {
     return x + `</part>\n</score-partwise>\n`;
   }
 
+  // ---------------- ④ 가사 글자 나누기 (2.1단계)
+  // 한글 한 글자 = 음표 하나 · '-' 또는 '~' = 앞 글자 늘이기(이음줄) · '_' = 부르지 않음(전주·간주)
+  // 영문·숫자 덩어리 = 음표 하나 · 띄어쓰기·줄바꿈·문장부호는 무시. 각 글자의 글상자 안 위치(pos, len)도 돌려줌
+  function lyricTokens(text) {
+    const out = []; let latin = '', lpos = 0, i = 0;
+    const flush = () => { if (latin) { out.push({ t: latin, pos: lpos, len: latin.length }); latin = ''; } };
+    for (const ch of text) {
+      const c = ch.codePointAt(0);
+      if (isHangul(c)) { flush(); out.push({ t: ch, pos: i, len: ch.length }); }
+      else if (ch === '-' || ch === '~' || ch === '_') { flush(); out.push({ t: ch === '_' ? '_' : '-', pos: i, len: 1 }); }
+      else if (/[A-Za-z0-9']/.test(ch)) { if (!latin) lpos = i; latin += ch; }
+      else flush();
+      i += ch.length;
+    }
+    flush(); return out;
+  }
+  // 악보 음표의 가사 → 글상자 글: 쉼표(1박 이상)에서 줄바꿈, 가사 없는 음표는 앞 글자에 이어지면 '-', 전주·간주처럼 떨어져 있으면 '_'
+  function lyricsFromScore(notes) {
+    if (!notes.some(n => n.lyric && n.lyric.trim())) return '';
+    const parts = []; let prevKind = null;
+    notes.forEach((n, i) => {
+      const prev = notes[i - 1], gap = prev ? n.q0 - prev.q1 : 99, rest = gap >= 1 - 1e-6;
+      if (prev && rest) parts.push('\n');
+      const ly = (n.lyric || '').trim();
+      let tok;
+      if (ly) tok = ly; else tok = (!rest && (prevKind === 'syl' || prevKind === '-')) ? '-' : '_';
+      prevKind = ly ? 'syl' : tok;
+      parts.push(tok === '-' || tok === '_' ? ' ' + tok + ' ' : tok);
+    });
+    // '_' 만 있는 줄(전주·간주)은 이어서 한 줄로 묶음
+    const lines = parts.join('').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l), out = [];
+    for (const l of lines) { const only = /^[_ ]+$/.test(l), prev = out[out.length - 1]; if (only && prev && /^[_ ]+$/.test(prev)) out[out.length - 1] = prev + ' ' + l; else out.push(l); }
+    return out.join('\n');
+  }
   // ---------------- MIDI writer (format 1: tempo / melody+lyrics / chords)
   function vlq(n) { const b = [n & 0x7f]; while ((n >>= 7)) b.unshift((n & 0x7f) | 0x80); return b; }
   function u32(n) { return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]; }
@@ -368,5 +406,5 @@ const Score = (() => {
     return out;
   }
 
-  return { toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell };
+  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell };
 })();

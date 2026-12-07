@@ -80,3 +80,24 @@ footer{max-width:1180px;margin:0 auto;padding:0 18px 30px;color:var(--sub);font-
 .hint{font-size:.9rem;color:var(--sub)}
 @media (max-width:900px){nav{display:grid;grid-template-columns:1fr 1fr;gap:8px}nav button{border-radius:14px;margin-bottom:0;min-width:0}.field{flex:1 1 100%;min-width:0}select{width:100%;white-space:normal}}
 @media (max-width:700px){html{font-size:19px} nav button{min-height:56px;font-size:1rem} header .sub{display:none}}
+/* 2.1단계: 예상 시간 · 처음 사용 안내 · 다시 해 보기 */
+.note.est{font-size:1.05rem;line-height:1.6}
+.firstuse{background:#fffdf3;border:3px solid #e0a100;border-radius:14px;padding:14px 20px;margin:12px 0;font-size:1.08rem;line-height:1.6}
+.firstuse h3{margin:0 0 6px;font-size:1.3rem}
+.firstuse ul{margin:6px 0 12px;padding-left:1.3em}
+.firstuse li{margin:4px 0}
+.prog .txt{word-break:keep-all;overflow-wrap:anywhere}
+.prog button.retry{margin-top:8px}
+footer{word-break:keep-all}
+
+/* 2.1단계: ④ 가사 글상자와 글자-음표 지도 */
+.lyrbox{margin:10px 0}
+.lyrbox textarea{width:100%;box-sizing:border-box;font:inherit;font-size:1.25rem;line-height:1.7;padding:10px 12px;border:2px solid #c9c2b4;border-radius:10px;min-height:9em}
+.lyrbox .cnt{font-size:1.1rem;margin-right:8px}
+.lyrbox .cnt.ok{color:#1d7a3a}.lyrbox .cnt.bad{color:#b3261e}
+.lyrmap{display:flex;flex-wrap:wrap;gap:4px;max-height:340px;overflow-y:auto;padding:6px;border:1px solid #ddd;border-radius:8px;background:#fff}
+.lyrmap button{min-width:46px;padding:3px 4px;border:1px solid #cfc8ba;border-radius:6px;background:#faf8f3;cursor:pointer;line-height:1.15;font:inherit}
+.lyrmap button small{display:block;font-size:.72rem;color:#777}
+.lyrmap button b{display:block;font-size:1.15rem}
+.lyrmap button.cont{background:#eef5ff}.lyrmap button.skip{background:#eee;color:#888}.lyrmap button.none{background:#fff3e0}.lyrmap button.extra{background:#fdecea;border-color:#e0a0a0}
+.lyrmap .br{flex-basis:100%;height:0}

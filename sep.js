@@ -1,4 +1,4 @@
-/* 멜로디공방 — AI 음원 분리 (보컬 / 반주) 화면 쪽 연결부. 실제 계산은 js/sep-worker.js */
+/* 멜로디공방 — AI 음원 분리 (보컬 / 반주) 화면 쪽 연결부. 실제 계산은 sep-worker.js */
 'use strict';
 const Sep = (() => {
   const MODEL = {
@@ -37,13 +37,16 @@ const Sep = (() => {
         else if (m.type === 'progress') { const left = Math.round(m.eta); onp && onp('보컬·반주 나누는 중', m.done / m.total, `${m.done}/${m.total} 조각 · 남은 시간 약 ${left >= 60 ? Math.floor(left / 60) + '분 ' : ''}${left % 60}초`); }
         else if (m.type === 'log') console.log('[cham] sep', m.msg);
         else if (m.type === 'done') {
-          w.removeEventListener('message', h);
+          w.removeEventListener('message', h); w.removeEventListener('error', onErr);
           const n = L0.length, aL = new Float32Array(n), aR = new Float32Array(n);
           for (let i = 0; i < n; i++) { aL[i] = L0[i] - m.vL[i]; aR[i] = R0[i] - m.vR[i]; }
           resolve({ vocal: [m.vL, m.vR], acc: [aL, aR], ep: m.ep, secs: (performance.now() - t0) / 1000, runSecs: m.secs, chunks: m.chunks, sr: 44100 });
-        } else if (m.type === 'error') { w.removeEventListener('message', h); reject(new Error(m.msg)); }
+        } else if (m.type === 'error') { w.removeEventListener('message', h); w.removeEventListener('error', onErr); reject(new Error(m.msg)); }
       };
       w.addEventListener('message', h);
+      // 작업자가 메모리 부족 등으로 갑자기 죽으면 'error' 이벤트만 옴 → 기다리지 말고 바로 알림
+      const onErr = ev => { w.removeEventListener('message', h); w.removeEventListener('error', onErr); try { ev.preventDefault && ev.preventDefault(); } catch { } release(); reject(new Error('AI 분리 작업이 멈췄어요 (메모리 부족일 수 있어요)' + (ev && ev.message ? ': ' + ev.message : ''))); };
+      w.addEventListener('error', onErr);
       w.postMessage({ type: 'separate', L, R, url: MODEL.url, mb: MODEL.mb, ep, overlap }, [L.buffer, R.buffer]);
     });
   }

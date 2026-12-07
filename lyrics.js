@@ -33,12 +33,18 @@ const Lyrics = (() => {
     }
     const M = MODELS[size], files = {};
     const dtype = device === 'webgpu' ? (M.gpuDtype || M.dtype) : M.dtype;
-    const p = await tf.pipeline('automatic-speech-recognition', M.id, {
+    const opts = {
       dtype, device,
       progress_callback: (e) => {
         if (e.status === 'progress' && e.total) { files[e.file] = [e.loaded, e.total]; let a = 0, b = 0; for (const k in files) { a += files[k][0]; b += files[k][1]; } onp && onp(a / b, a, b); }
       }
-    });
+    };
+    let p, err;
+    for (let attempt = 0; attempt < 3 && !p; attempt++) { // 내려받기가 끊기면 잠깐 쉬고 다시 (최대 3번)
+      try { p = await tf.pipeline('automatic-speech-recognition', M.id, opts); }
+      catch (e) { err = e; if (!/fetch|network|load|download|HTTP|status|abort|timed? ?out/i.test(e.message || '')) throw e; console.log('[cham] whisper download retry', attempt + 1, e.message); await new Promise(r => setTimeout(r, 2000 * (attempt + 1))); }
+    }
+    if (!p) throw err;
     return (pipes[key] = p);
   }
   /** 소리 나는 구간을 찾아 28초 이하 덩어리로 묶음 (쉼표 자리에서 자름). x: 16 kHz */
@@ -135,6 +141,13 @@ const Lyrics = (() => {
   function release() { for (const k of Object.keys(pipes)) { try { pipes[k].dispose && pipes[k].dispose(); } catch { } delete pipes[k]; } }
   const mobile = () => /Android|iPad|Mobile/i.test(navigator.userAgent);
   function suggest() { return mobile() ? 'base' : 'small'; } // sync fallback
-  async function suggestAsync() { return mobile() ? 'base' : 'turbo'; } // PC는 그래픽카드가 없어도 turbo (시험: CER 0.10, small 0.25 — 대신 2코어 CPU에서 약 9분)
-  return { MODELS, release, transcribe, lines, suggest, suggestAsync, vocalChunks, hasGPU };
+  // 2.1단계 자동 고르기: 그래픽카드(WebGPU) → large-v3-turbo · CPU만 있는 PC → small (빠름, 3~4분 노래에 약 2~3분)
+  //   · 태블릿/폰 → base. CPU PC에서 turbo는 "더 정확하게(느림)"로 직접 고를 수 있음 (2코어 시험: turbo 약 9~10분, CER 0.10 / small 0.13~0.24)
+  async function autoPlan() {
+    if (await hasGPU()) return { size: 'turbo', device: 'webgpu', why: '그래픽카드 가속이 있어 가장 정확한 모델' };
+    if (mobile()) return { size: 'base', device: 'wasm', why: '태블릿·폰에 맞는 작은 모델' };
+    return { size: 'small', device: 'wasm', why: '그래픽카드 가속이 없어 빠른 모델' };
+  }
+  async function suggestAsync() { return (await autoPlan()).size; }
+  return { MODELS, release, transcribe, lines, suggest, suggestAsync, autoPlan, vocalChunks, hasGPU };
 })();
