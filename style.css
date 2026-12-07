@@ -44,7 +44,7 @@ button.big.huge{font-size:1.25rem;padding:16px 30px}
 .stat{background:#f3f6fb;border-radius:12px;padding:10px 14px}
 .stat small{display:block;color:var(--sub);font-size:.85rem}
 .stat{min-width:0}
-.stat b{font-size:1.3rem;display:block;overflow-wrap:anywhere;line-height:1.3}
+.stat b{font-size:1.3rem;display:block;overflow-wrap:anywhere;word-break:keep-all;line-height:1.3}
 #scoreBox{border:2px solid var(--line);border-radius:12px;background:#fff;min-height:120px;overflow-x:auto;margin-top:10px}
 #scoreBox svg text{font-family:'Noto Sans KR',sans-serif !important}
 .export{position:relative}
@@ -101,3 +101,41 @@ footer{word-break:keep-all}
 .lyrmap button b{display:block;font-size:1.15rem}
 .lyrmap button.cont{background:#eef5ff}.lyrmap button.skip{background:#eee;color:#888}.lyrmap button.none{background:#fff3e0}.lyrmap button.extra{background:#fdecea;border-color:#e0a0a0}
 .lyrmap .br{flex-basis:100%;height:0}
+
+/* 2.2단계: ① 가사 넣기 · 반복 접기 결과 */
+.lyrin textarea{min-height:7.5em}
+.sectag{display:inline-block;background:#e8f0fc;border:1px solid #9db4d9;border-radius:8px;padding:0 8px;margin:2px 2px;font-weight:700}
+.sectag.inst{background:#eee;border-color:#bbb;color:#555}
+.foldsum{font-weight:700;color:var(--acc)}
+.foldlog{margin:6px 0 10px;border:2px solid var(--line);border-radius:12px;padding:6px 14px;background:#fbfaf7}
+.foldlog summary{font-weight:700;cursor:pointer;min-height:40px;line-height:40px}
+.foldlog div{font-size:.95rem;margin:4px 0;word-break:keep-all}
+.foldlog .ok{color:#1d7a3a;font-weight:700}.foldlog .no{color:#6b4a00}
+/* 2.2단계: ③ 코드·가사 진행 (한 칸 = 한 마디, 4칸 × 3줄) */
+.viewtog button.on{background:var(--acc);color:#fff}
+.kara:not(.gridmode) .kgrid{display:none}
+.kara.gridmode .top,.kara.gridmode .lyric,.kara.gridmode .lyric2{display:none}
+.kgrid{--rowh:11.2rem;height:calc(var(--rowh) * 3);overflow:hidden;position:relative;border-radius:12px;background:#0a1124}
+.kg-in{transition:transform .35s ease}
+.krow{height:var(--rowh);padding:2px 4px;box-sizing:border-box;display:flex;flex-direction:column}
+.khead{height:1.7rem;font-size:1.05rem;line-height:1.7rem;color:#8fd3ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:4px}
+.khead b{color:#7fe0ff;font-weight:900}.khead span{opacity:.55}
+.kcells{flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;min-height:0}
+.kc{position:relative;background:#16213f;border:3px solid #24345e;border-radius:12px;padding:4px 8px;overflow:hidden;min-width:0;display:flex;flex-direction:column}
+.kc.empty{background:transparent;border-color:transparent}
+.kc.secstart{border-left:8px solid #36c2ff}
+.kc.past{opacity:.55}
+.kc.cur{background:#233a73;border-color:#ffd400;box-shadow:0 0 0 3px rgba(255,212,0,.35)}
+.kno{font-size:.85rem;color:#9fb3d9;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kno em{font-style:normal;color:#7fe0ff;font-weight:900}
+.kchs{position:relative;height:3.2rem}
+.kch{position:absolute;top:0;font-size:2.6rem;font-weight:900;line-height:1.15;color:#ffe36e;white-space:nowrap;letter-spacing:-.02em}
+.kch.none{color:#55607a}
+.kc .kch+.kch{border-left:3px solid rgba(255,255,255,.25);padding-left:6px}
+.kly{font-size:1.85rem;font-weight:900;line-height:1.2;color:#fff;word-break:keep-all;overflow-wrap:anywhere;letter-spacing:.01em}
+.ks{--p:0%}
+.ks.done{color:#ffd400}
+.ks.now{background:linear-gradient(90deg,#ffd400 var(--p),#fff var(--p));-webkit-background-clip:text;background-clip:text;color:transparent}
+@media (max-width:900px){.kgrid{--rowh:10.4rem}.kch{font-size:2.1rem}.kly{font-size:1.5rem}.kc{padding:3px 5px}.kcells{gap:4px}}
+.kc.two .kch{font-size:2.15rem}
+@media (max-width:900px){.kc.two .kch{font-size:1.65rem}}

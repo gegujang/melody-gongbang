@@ -42,6 +42,11 @@
     <div class="field"><span>가사 받아쓰기 (Whisper)</span><select id="o1lyr"></select></div>
     <div class="field"><span>제목</span><input type="text" id="o1title" placeholder="곡 제목"></div>
   </div>
+  <div class="lyrbox lyrin">
+    <label class="field" for="o1lyrtext"><span>가사 넣기 (선택) — 넣으면 받아쓴 글 대신 <u>이 가사를 그대로</u> 악보에 써요</span></label>
+    <textarea id="o1lyrtext" rows="6" placeholder="[Intro]&#10;[Verse1]&#10;이제는 안녕 초록빛 숲으로&#10;[Chorus]&#10;시원한 바람을 품에 가득 안고&#10;[Interlude]&#10;[Verse2]&#10;…"></textarea>
+    <div class="hint" id="lyr1info">구간 이름은 [ ] 안에 써요: <b>[Intro] [Verse1] [Pre-Chorus] [Chorus] [Interlude] [Verse2] [Bridge] [Outro]</b> · <b>1절 · 후렴 · 간주</b>도 돼요 (오타는 알아서 고쳐 읽어요). 가사 없이 이름만 쓴 구간은 <b>연주 구간</b>이라 가사를 붙이지 않아요.</div>
+  </div>
   <div class="note info est" id="est1">⏱ 예상 시간 계산 중…</div>
   <div class="row"><button class="big huge" id="b1go" disabled>악보 만들기</button></div>
   <div class="prog" id="p1"><div class="bar"><i></i></div><div class="txt"></div></div>
@@ -58,6 +63,12 @@
       <label class="chk"><input type="checkbox" id="o1chd" checked>악보에 코드 표시</label>
       <span class="note" id="chdNote" style="display:none;margin:0">보컬만 올린 파일은 반주가 없어서 코드가 잘 맞지 않아요. 그래서 <b>코드를 숨겼어요</b>. 보고 싶으면 왼쪽 칸을 누르세요.</span>
     </div>
+    <div class="row noprint foldrow">
+      <label class="chk"><input type="checkbox" id="o1fold" checked>되돌이표·D.S. 자동 접기</label>
+      <button class="btn" id="b1unfold">펼친 악보로 보기</button>
+      <span id="foldSum" class="foldsum"></span>
+    </div>
+    <details class="noprint foldlog" id="foldLog"><summary>반복 구간 찾기 결과 (왜 접었는지 / 안 접었는지)</summary><div id="foldLogTxt"></div></details>
     <div class="row noprint">
       <span style="font-weight:700">템포가 두 배/절반으로 잡혔으면:</span>
       <button class="btn" id="b1half">템포 ÷2</button><button class="btn" id="b1dbl">템포 ×2</button>
@@ -105,17 +116,20 @@
 <section class="tab" id="t3">
   <h2>③ 반주기</h2>
   <p class="lead">노래(또는 MR)를 올리면 마디 번호·코드·가사를 찾아 노래방처럼 보여 줘요. 재생 중에 키(−6~+6)와 빠르기(70~130%)를 바꿀 수 있어요.</p>
-  <label class="drop" id="d3"><input type="file" id="f3" accept="audio/*,.mp3,.wav"><b>🎵 노래 / MR 파일 고르기</b><span class="fname" id="f3n"></span></label>
+  <label class="drop" id="d3"><input type="file" id="f3" accept="audio/*,.mp3,.wav,.musicxml,.xml,.mxl,.mid,.midi"><b>🎵 노래 / MR 파일 고르기</b><br>또는 <b>악보 파일</b>(MusicXML·MXL·MIDI) — 악보대로 반주를 만들어 틀어요 (되돌이표·D.S.는 펼쳐서 연주)<span class="fname" id="f3n"></span></label>
   <div class="row">
     <div class="field"><span>가사 표시 (Whisper)</span><select id="o3lyr"><option value="none">안 함</option></select></div>
     <label class="chk"><input type="checkbox" id="o3sep">AI로 목소리 빼기 (진짜 MR · 몇 분 걸림)</label>
+    <label class="chk"><input type="checkbox" id="o3mel" checked>악보 파일이면 멜로디도 연주</label>
     <button class="big huge" id="b3go" disabled>분석하고 반주기 열기</button>
   </div>
   <div class="note info est" id="est3">⏱ 예상 시간 계산 중…</div>
   <div class="prog" id="p3"><div class="bar"><i></i></div><div class="txt"></div></div>
   <div id="w3"></div>
   <div id="r3" style="display:none">
+    <div class="row viewtog"><span style="font-weight:700">화면:</span><button class="btn on" id="k3vgrid">코드·가사 진행</button><button class="btn" id="k3vbasic">기본 보기</button></div>
     <div class="kara">
+      <div class="kgrid" id="k3grid"><div class="kg-in" id="k3gin"></div></div>
       <div class="top">
         <div class="box"><small>마디</small><div class="meas" id="k3m">–</div></div>
         <div class="box" style="flex:2 1 220px"><small>지금 코드</small><div class="chord" id="k3c">–</div></div>
@@ -202,8 +216,9 @@
   </div>
 </section>
 </main>
-<footer>멜로디공방 · 2.1단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음). <a href="#" id="firstUseAgain">처음 사용 안내 다시 보기</a><br>사용한 공개 기술: Demucs v4 htdemucs_ft (Meta · 코드 MIT, 가중치 CC BY-NC 4.0 — 개인·비상업용) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·Hugging Face에서 내려받아요.</footer>
+<footer>멜로디공방 · 2.2단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음). <a href="#" id="firstUseAgain">처음 사용 안내 다시 보기</a><br>사용한 공개 기술: Demucs v4 htdemucs_ft (Meta · 코드 MIT, 가중치 CC BY-NC 4.0 — 개인·비상업용) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·Hugging Face에서 내려받아요.</footer>
 <script src="dsp.js"></script>
+<script src="form.js"></script>
 <script src="score.js"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
