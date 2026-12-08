@@ -26,12 +26,15 @@ const Form = (() => {
     const core = s.replace(/[\d\s\-_.:#·,()\[\]{}<>]+/g, '').replace(/번째|번/g, '');
     if (!core) return null;
     for (const [k, v] of KEYS) if (core === k) return { kind: v, num, ko };
+    // 2.3: 'Final Chorus' · 'Last Verse' · '마지막 후렴' 처럼 앞에 꾸밈말이 붙은 이름 → 뒤쪽 구간 이름으로 (이름표는 쓴 그대로)
+    { const m = core.match(/^(final|last|lastchorus|마지막|끝|repeat|반복|extra|outro)?(prechorus|chorus|verse|bridge|refrain|hook|프리코러스|코러스|후렴|브릿지|브리지)$/);
+      if (m && m[1]) { const k = KEYS.find(x => x[0] === m[2]); if (k) return { kind: k[1], num, ko, named: true }; } }
     if (/절$/.test(core) && num) return { kind: 'verse', num, ko: true };
     let best = null, bd = 9;
     for (const [k, v] of KEYS) {
       if (k.length < 4 || /[가-힣]/.test(k) !== /[가-힣]/.test(core)) continue;
       const d = lev(core, k), lim = k.length <= 5 ? 1 : 2;
-      if (d <= lim && d < bd) { bd = d; best = { kind: v, num, ko }; }
+      if (d <= lim && d < bd) { bd = d; best = { kind: v, num, ko, fuzzy: true }; }
     }
     return best;
   }
@@ -42,8 +45,8 @@ const Form = (() => {
     if (OPEN.includes(t[0])) {
       let k = 1; while (k < t.length && !CLOSE.includes(t[k]) && !OPEN.includes(t[k])) k++;
       const inner = t.slice(1, k).trim(), rest = t.slice(k + 1).trim();
-      const c = classify(inner);
-      if (c || (inner && !/[가-힣]{4,}/.test(inner) && inner.length <= 20 && !rest)) return { tag: inner, c, rest };
+      const c = classify(inner), odd = k >= t.length || !CLOSE.includes(t[k]) || OPEN.indexOf(t[0]) !== CLOSE.indexOf(t[k]);
+      if (c || (inner && !/[가-힣]{4,}/.test(inner) && inner.length <= 20 && !rest)) return { tag: inner, c, rest, odd };
       return null;
     }
     const m = t.match(/^([^\[\](){}【】<>]{1,20})[\]\)}】>）〕:]\s*(.*)$/);
@@ -66,7 +69,7 @@ const Form = (() => {
       if (tg) {
         hasTags = true;
         const c = tg.c || { kind: 'other', num: null, ko: /[가-힣]/.test(tg.tag) };
-        secs.push({ kind: c.kind, num: c.num, ko: c.ko, tag: tg.tag, lines: [] });
+        secs.push({ kind: c.kind, num: c.num, ko: c.ko, named: !!c.named, tag: tg.tag, lines: [], raw: raw.trim(), fix: !!(tg.c && (tg.c.fuzzy || tg.odd)) || (!tg.c) });
         lyr = tg.rest || '';
       }
       const u = unitsOf(lyr);
@@ -82,14 +85,15 @@ const Form = (() => {
       if (s.num == null && s.kind === 'verse' && s.tag) s.num = cnt[s.kind];
       s.n = s.lines.reduce((a, l) => a + l.length, 0); s.instrumental = s.n === 0;
       if (!s.tag) s.label = null;
-      else if (s.kind === 'other') s.label = s.tag;
+      else if (s.kind === 'other' || s.named) s.label = s.tag.replace(/\s+/g, ' ').trim();
       else if (s.ko) s.label = s.kind === 'verse' ? `${s.num || cnt[s.kind]}절` : KO[s.kind] + (s.num && total[s.kind] > 1 ? ' ' + s.num : '');
       else s.label = EN[s.kind] + (s.kind === 'verse' || (s.num && total[s.kind] > 1) ? ' ' + (s.num || cnt[s.kind]) : '');
       s.i0 = units.length;
       s.lines.forEach((l, li) => l.forEach(x => units.push({ s: x, sec: si, line: li })));
       s.i1 = units.length;
     });
-    return { sections: secs, units, hasTags };
+    const fixes = secs.filter(s => s.fix && s.raw).map(s => `${s.raw} → ${s.label || s.tag}` + (s.kind === 'other' ? ' (모르는 이름, 그대로 사용)' : ''));
+    return { sections: secs, units, hasTags, fixes };
   }
   // ---------------- 글자 ↔ Whisper 음절 맞추기
   function jamo(ch) { const c = ch.codePointAt(0) - 0xAC00; return [Math.floor(c / 588), Math.floor((c % 588) / 28), c % 28]; }

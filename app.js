@@ -1,5 +1,5 @@
 // 걸린 시간: 60초 넘으면 '12분 28초'
-function fmtDur(x) { x = Math.round(+x); return x < 60 ? x + '초' : Math.floor(x / 60) + '분' + (x % 60 ? ' ' + (x % 60) + '초' : ''); }
+function fmtDur(x) { if (+x < 1) return '1초 미만'; x = Math.round(+x); return x < 60 ? x + '초' : Math.floor(x / 60) + '분' + (x % 60 ? ' ' + (x % 60) + '초' : ''); }
 /* 참아찌뮤직스튜디오 Web (데모) — 화면과 기능 연결 */
 'use strict';
 const App = (() => {
@@ -238,6 +238,76 @@ const App = (() => {
     progDone('p1', `완료 — ${fmtDur(times.total)} 걸렸어요`);
     return T.results.score;
   }
+  // ① 2.3단계: MusicXML 악보 기준 (음원은 선택 — 박자 맞춤·노래 시작·코드 보충·③ 재생용)
+  async function makeScoreXML(file, xtext, parsed, opts) {
+    const t0 = performance.now(), P = (l, f, x) => prog('p1', l, f, x), times = {}; warn('w1', '');
+    const mark = k => times[k] = ((performance.now() - t0) / 1000).toFixed(1);
+    P('악보 읽는 중', 0.03);
+    let ctx = Sheet.fromMusicXML(xtext, { parsed, partId: opts.partId, lyricsText: opts.lyricsText });
+    let H = null, buf = null, align = null, aNotes = null, words = [], lyrInfo = null, audioInfo = null;
+    if (file) {
+      P('노래 파일 읽는 중', 0.06);
+      buf = await DSP.decodeFile(file); mark('decode');
+      const mono22 = await DSP.resampleMono(buf, 22050);
+      H = await DSP.analyzeHarmony(mono22, 22050, (l, f) => P(l, 0.08 + 0.4 * f)); mark('harmony');
+      const v22 = await DSP.centerVocal(buf, 22050, f => P('보컬 강조(간이)', 0.5 + 0.1 * f));
+      const v11 = await DSP.resampleArray(v22, 22050, 11025); DSP.highpass(v11, 11025, 140);
+      const PT = await DSP.yinPitch(v11, 11025, 128, f => P('멜로디 음높이 찾기', 0.6 + 0.15 * f), { fmin: 80, fmax: 800 });
+      if (v22.act) PT.act = v22.act;
+      aNotes = DSP.segmentNotes(PT, { gate: 0.12, vad: 0.2, range: 12 }).notes; mark('pitch');
+      P('음원과 악보 박자 맞추는 중', 0.78);
+      align = Sheet.alignAudio(H, aNotes, ctx.ev, ctx.meta.meter, ctx.meta.bpm);
+      audioInfo = { audioBpm: +H.bpm.toFixed(2), fileBpm: ctx.meta.bpm, mul: align.mul, offBeat: align.off, match: +align.score.toFixed(3), second: +align.second.toFixed(3), audioKey: H.keyName };
+      const msg = [];
+      msg.push(`음원 템포 ${Math.round(H.bpm)} · 악보 템포 ${Math.round(ctx.meta.bpm)}` + (align.mul !== 1 ? ` (음원 박이 악보 박의 ${align.mul}배로 잡힘 → 맞춤)` : '') + ` · 악보 1마디 = 음원 ${align.toTime(0).toFixed(2)}초 · 음 일치 ${Math.round(align.score * 100)}%`);
+      if (align.score < 0.35) warn('w1', `노래 파일과 악보가 잘 맞지 않아요(음 일치 ${Math.round(align.score * 100)}%). 같은 곡인지 확인해 주세요. 악보는 MusicXML 그대로 만들었어요.`, true);
+      // 노래 시작: 음원 보컬이 처음 3음 이상 이어지는 곳 (태그 첫 구간이 연주일 때 그 앞 음표엔 가사를 안 붙임)
+      let entryU = null;
+      if (align.score >= 0.35) {
+        const ph = []; let cur = [];
+        for (const n of aNotes) { if (cur.length && n.on - cur[cur.length - 1].off > 0.5) { ph.push(cur); cur = []; } cur.push(n); }
+        if (cur.length) ph.push(cur);
+        const first = ph.find(p => p.length >= 3 && p[p.length - 1].off - p[0].on > 1.0);
+        if (first) entryU = Math.max(0, Math.round(align.toU(first[0].on)));
+      }
+      audioInfo.entryU = entryU;
+      ctx = Sheet.fromMusicXML(xtext, { parsed, partId: opts.partId, lyricsText: opts.lyricsText, entryU });
+      ctx.log.splice(1, 0, '  노래 파일: ' + msg.join(' · '));
+      // 악보에 코드가 없으면 음원 코드로 채움 (반 마디마다, 바뀔 때만)
+      if (!ctx.chords.length && align.score >= 0.35) {
+        const L = ctx.barLen, ch = []; let last = '';
+        for (let u = 0; u < ctx.barsU.length * L; u += L / 2) {
+          const t = align.toTime(u + 0.01); let bi = 0, bd = 1e9; H.beats.forEach((b, k) => { const d = Math.abs(b - t); if (d < bd) { bd = d; bi = k; } });
+          const c = H.chordsBeat[bi]; if (!c || c.name === last) continue; ch.push({ u, root: c.root, q: c.q }); last = c.name;
+        }
+        ctx.chords = ch; ctx.log.push(`  코드: 악보에 코드가 없어 음원에서 찾은 코드 ${ch.length}개를 넣었어요`);
+      }
+      // 악보에도 가사 칸에도 가사가 없으면: 받아쓰기 → 음원 시각으로 악보 음표에 붙임
+      if (!ctx.nly && !ctx.ev.some(e => e.ly) && opts.lyr !== 'none' && align.score >= 0.35) {
+        try {
+          const v16 = await DSP.resampleArray(v22, 22050, 16000);
+          const r = await Lyrics.transcribe(v16, opts.lyr, (l, f, x) => P(l, 0.8 + 0.18 * f, x), { fixed: true });
+          words = r.words; lyrInfo = { model: r.model, device: r.device, secs: +r.secs.toFixed(1) }; mark('lyrics');
+          const syl = Score.toSyllables(words), voc = ctx.ev.filter(e => !e.inst).map(e => ({ e, on: align.toTime(e.u0), off: align.toTime(e.u1) }));
+          const n = Score.alignSyllables(voc, syl);
+          for (const v of voc) if (v.lyric) v.e.ly = v.lyric;
+          ctx.log.push(`④ 가사: 악보에 가사가 없어 음원에서 받아쓴 ${n}음절을 음원 시각에 맞춰 붙였어요`); ctx.lyrSource = 'whisper';
+        } catch (e) { log('lyrics fail', e.message); warn('w1', '가사 받아쓰기는 건너뛰었어요. ' + friendly(e).text, true); }
+      }
+    }
+    mark('total');
+    const M = ctx.meta;
+    state.t1 = { H: H ? { ...H, fifths: M.fifths } : { bpm: M.bpm, keyName: M.keyName, key: { tonic: M.tonic, mode: M.mode }, fifths: M.fifths, meter: M.meter }, notes: [], words, syl: [], lyrText: '', title: opts.title || M.title || '곡', beatMul: 1, file: file ? file.name : opts.xname, buf, times, kind: 'xml', showChords: true, stems: null, LP: ctx.LP, typedInfo: null, view: 'fold', sheetCtx: ctx, align };
+    ctx.meta.title = state.t1.title;
+    showStems(null);
+    $('o1chd').checked = true; $('chdNote').style.display = 'none';
+    const flat0 = Sheet.foldCtx(ctx, { style: 'none' }).flat;
+    await applySong({ song: flat0, bars: ctx.barsU.length, b0: 0, beats: null });
+    const S1 = state.t1;
+    T.results.score = { mode: 'xml', withAudio: !!file, file: S1.file, part: M.vid, parts: M.parts, bars: ctx.barsU.length, notes: S1.song.notes.filter(n => !n.inst).length, instFill: M.nInstFill, key: M.keyName, fifths: M.fifths, bpm: M.bpm, meter: M.meter, chords: S1.song.chords.length, lyrics: S1.song.notes.filter(n => n.lyric).length, lyrSource: ctx.lyrSource, sections: ctx.sb.map(([si, b]) => [ctx.secs[si].label, b + 1]), skipped: [...ctx.skipped.keys()].map(si => ctx.secs[si].label), audio: audioInfo, lyrInfo, fold: S1.foldInfo, sheetLog: ctx.log, times, printedLyrics: S1.song.notes.map(n => n.lyric || '').join('') };
+    progDone('p1', `완료 — ${fmtDur(times.total)} 걸렸어요 (MusicXML 악보 기준${file ? ' + 노래 파일' : ''})`);
+    return T.results.score;
+  }
   function showStems(stems, title) {
     const box = $('stems1'); if (!box) return;
     if (!stems) { box.style.display = 'none'; return; }
@@ -290,28 +360,58 @@ const App = (() => {
     return { song, bars: Math.ceil(Math.max(lastNote, ...song.chords.map(c => c.u + 1)) / (meter * 4)), b0, beats, grid };
   }
   function nearestIdx(arr, t) { let lo = 0, hi = arr.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arr[m] <= t) lo = m; else hi = m; } return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi; }
-  // 2.2단계: 구간 연습기호 + 반복 접기(되돌이표·1·2번 괄호·D.S. al Coda). S.song = 펼친 악보(MIDI·③·④용), S.shown = 화면·저장용
+  // 2.3단계: 구간 연습기호 + 반복 정리 (데스크톱 v1.7.4 방식 — Sheet.foldCtx). S.song = 펼친 악보(MIDI·④용), S.shown = 화면·저장용
+  //   MusicXML 경로: S.sheetCtx (악보 음표에 가사를 배치한 상태) · 음원 경로 + 구간 태그: Sheet.ctxFromSong · 태그 없음: 2.2 선율 닮음 찾기
   function foldSong(S) {
-    const song = S.song;
-    S.secMarks = S.LP && S.LP.hasTags ? Form.sectionBars(song, S.LP) : [];
-    const R = Form.findRepeats(song, S.secMarks.length ? S.secMarks : null);
-    const on = $('o1fold').checked;
-    let F = null;
-    if (on && R.plans.length) F = Form.fold(song, R.plans, S.secMarks);
-    S.fold = F;
-    const flat = { ...song, marks: {} };
-    for (const m of S.secMarks) if (m.label) (flat.marks[m.bar] = flat.marks[m.bar] || {}).reh = m.label;
+    const song = S.song, style = $('o1rstyle').value, unify = $('o1unify').checked;
+    let res = null, folded = null, flat, lines = [], map = null, nIn = null, nOut = null, unified = 0;
+    if (S.sheetCtx) {
+      res = Sheet.foldCtx(S.sheetCtx, { style, unify });
+      flat = res.flat; folded = res.folded; lines = S.sheetCtx.log.concat(res.log);
+      if (!S.showChords) { flat.chords = []; if (folded) folded.chords = []; }
+      S.song = flat; S.secMarks = S.sheetCtx.sb.map(([si, b]) => ({ bar: b, label: S.sheetCtx.secs[si].label }));
+      map = res.map; nIn = res.nBarsIn; nOut = res.nBarsOut; unified = res.unifiedBars.length;
+    } else {
+      S.secMarks = S.LP && S.LP.hasTags ? Form.sectionBars(song, S.LP) : [];
+      flat = { ...song, marks: {} };
+      for (const m of S.secMarks) if (m.label) (flat.marks[m.bar] = flat.marks[m.bar] || {}).reh = m.label;
+      if (S.secMarks.filter(m => m.label).length >= 2) {
+        res = Sheet.foldCtx(Sheet.ctxFromSong(song, S.LP, S.secMarks), { style, unify });
+        lines = res.log; folded = res.folded; map = res.map; nIn = res.nBarsIn; nOut = res.nBarsOut; unified = res.unifiedBars.length;
+        if (folded && !S.showChords) folded.chords = [];
+      } else if (style === 'none') lines = ['⑥ 반복 표기: 「펼쳐 쓰기」 — 처음부터 끝까지 펼쳐 씀'];
+      else {
+        const R = Form.findRepeats(song, null);
+        let plans = R.plans;
+        if (style === 'rep' && plans.some(p => p.kind === 'repeat')) plans = plans.filter(p => p.kind === 'repeat');
+        if (style === 'ds' && plans.some(p => p.kind === 'ds')) plans = plans.filter(p => p.kind === 'ds');
+        lines = ['⑥ 가사 칸에 구간 이름이 없어 선율이 되풀이되는 곳을 찾았어요 (마디가 거의 같아야 접음)'].concat(R.log.map(l => '  ' + l));
+        if (plans.length) { const F = Form.fold(song, plans, S.secMarks); folded = F.song; map = F.map; nIn = F.nBarsIn; nOut = F.nBarsOut; }
+      }
+    }
+    S.fold = folded ? { song: folded, map, nBarsIn: nIn, nBarsOut: nOut } : null;
     S.flat = flat;
-    S.shown = F && S.view !== 'unfold' ? F.song : flat;
-    S.foldInfo = { on, plans: R.plans.map(p => ({ kind: p.kind, a: p.a + 1, b: p.b + 1, L: p.L, e: p.e, gap: p.gap, sim: +p.sim.toFixed(3), fit: +p.fit.toFixed(3) })), log: R.log, barsIn: F ? F.nBarsIn : null, barsOut: F ? F.nBarsOut : null, view: S.shown === flat ? 'unfolded' : 'folded' };
-    $('foldLogTxt').innerHTML = R.log.map(l => `<div class="${l[0] === '✔' ? 'ok' : l[0] === '✗' ? 'no' : ''}">${l.replace(/</g, '&lt;')}</div>`).join('') || '<div>반복 후보 없음</div>';
-    $('foldSum').textContent = !on ? '자동 접기 꺼짐 — 펼친 악보' : F ? `${F.nBarsIn}마디 → ${F.nBarsOut}마디로 접었어요 (${R.plans.map(p => p.kind === 'ds' ? 'D.S. al Coda' : '되돌이표').join(' · ')})` : '접을 만큼 똑같이 반복되는 구간이 없어 펼친 악보예요 (아래 결과 보기)';
-    $('b1unfold').style.display = F ? '' : 'none';
+    S.shown = S.fold && S.view !== 'unfold' ? S.fold.song : flat;
+    const mk = folded ? Object.values(folded.marks || {}) : [];
+    const kinds = [];
+    if (mk.some(m => m.fwd)) kinds.push('되돌이표 ‖: :‖'); if (mk.some(m => m.endStart)) kinds.push('1·2번 괄호');
+    if (mk.some(m => m.ds)) kinds.push(mk.find(m => m.ds).ds === 'D.S. al Fine' ? 'D.S. al Fine' : 'D.S. al Coda');
+    S.foldInfo = { on: style !== 'none', style, unify, barsIn: nIn, barsOut: nOut, kinds, unifiedBars: unified, view: S.shown === flat ? 'unfolded' : 'folded', plans: res ? res.plans.map(p => ({ kind: p.kind, a: (p.a ?? p.a1) + 1, L: p.L ?? p.K, e: p.e, G: p.G, skip: (p.skip || []).map(x => [x[0] + 1, x[1]]), unified: !!p.uni })) : [], log: lines, skipped: res ? res.skipped : [], orderOk: res ? res.orderOk : null };
+    const esc = t => t.replace(/</g, '&lt;');
+    $('foldLogTxt').innerHTML = lines.map(l => `<div class="${/✔/.test(l) ? 'ok' : /→ 안 됨|✗|⚠/.test(l) ? 'no' : ''}">${esc(l)}</div>`).join('') || '<div>반복 후보 없음</div>';
+    $('foldSum').textContent = style === 'none' ? '「펼쳐 쓰기」 — 접지 않은 악보예요' : folded ? `${nIn}마디 → ${nOut}마디로 줄였어요 (${kinds.join(' · ')})` + (unified ? ` · 2절 ${unified}마디는 1절 음표로 통일` : '') : '접을 만큼 반복되는 구간을 찾지 못해 펼친 악보예요 (아래 "반복 구간 찾기 결과"에 이유가 있어요)';
+    $('b1unfold').style.display = folded ? '' : 'none';
     $('b1unfold').textContent = S.view === 'unfold' ? '접은 악보로 보기' : '펼친 악보로 보기';
-    log('fold', S.foldInfo);
+    log('fold', { ...S.foldInfo, log: undefined });
   }
   function applyStatsOnly() {
     const S = state.t1, song = S.song, nLy = song.notes.filter(n => n.lyric).length;
+    if (S.sheetCtx) {
+      const M = S.sheetCtx.meta;
+      $('s1').innerHTML = [['템포', `${Math.round(song.bpm)} BPM` + (S.align ? '' : '')], ['조성(키)', `${M.keyName} (${M.mode === 'major' ? '장조' : '단조'})`], ['박자', `${M.meter}/4`], ['마디 수', S.fold && S.shown !== S.flat ? `${S.fold.nBarsIn} → ${S.fold.nBarsOut} (접음)` : S.sheetCtx.barsU.length], ['음표 수', song.notes.filter(n => !n.inst).length + (M.nInstFill ? ` (+전주·간주 ${M.nInstFill})` : '')], ['코드', S.showChords ? `${song.chords.length}개 표시` : '숨김'], ['가사 음절', nLy ? `${song.notes.reduce((t, n) => t + (n.lyric ? (Sheet.unitsOf(n.lyric).length || 1) : 0), 0)}` + (S.sheetCtx.lyrSource === 'file' ? ' (악보 가사)' : S.sheetCtx.lyrSource === 'typed' ? ' (넣은 가사)' : ' (음원 받아쓰기)') : '없음'], ['걸린 시간', S.times.total ? fmtDur(S.times.total) : '계산 중']]
+        .map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('');
+      return;
+    }
     $('s1').innerHTML = [
       ['템포', `${Math.round(song.bpm)} BPM`], ['조성(키)', `${S.H.keyName} (${S.H.key.mode === 'major' ? '장조' : '단조'})`], ['박자', `${song.meter}/4`],
       ['마디 수', S.fold && S.shown !== S.flat ? `${S.bars} → ${S.fold.nBarsOut} (접음)` : S.bars], ['음표 수', song.notes.length], ['코드', S.showChords ? `${song.chords.length}개 표시` : '숨김'], ['가사 음절', S.syl.length ? `${nLy} / ${S.syl.length}` + (S.LP ? ' (넣은 가사)' : '') : '안 함'], ['걸린 시간', S.times.total ? fmtDur(S.times.total) : '계산 중']
@@ -319,6 +419,7 @@ const App = (() => {
   }
   async function applySong(r) {
     const S = state.t1; if (!S.showChords) r.song.chords = []; S.song = r.song; S.bars = r.bars; S.b0 = r.b0; S.beatsUsed = r.beats;
+    $('tempoRow').style.display = S.sheetCtx ? 'none' : '';
     foldSong(S);
     S.xml = Score.toMusicXML(S.shown);
     applyStatsOnly();
@@ -330,34 +431,63 @@ const App = (() => {
   function t1Init() {
     fillLyricOptions('o1lyr');
     $('o1kind').onchange = () => { $('o1sepf').style.display = $('o1kind').value === 'full' ? '' : 'none'; };
-    let file = null;
-    dropInit('d1', 'f1', 'f1n', f => { file = f; $('b1go').disabled = false; if (!$('o1title').value) $('o1title').value = f.name.replace(/\.[^.]+$/, ''); durationOf(f).then(d => { dur1 = d; est1(); }); });
+    let file = null, xfile = null, xparsed = null, xtext = null;
+    const modeUI = () => {
+      const x = !!xfile, a = !!file;
+      $('b1go').disabled = !(x || a);
+      $('o1audiorow').style.display = x ? 'none' : '';
+      $('o1partrow').style.display = x ? '' : 'none';
+      $('b1aclear').style.display = x && a ? '' : 'none';
+      const n = $('xmlNote'); n.style.display = x ? '' : 'none';
+      n.innerHTML = !x ? '' : a ? '<b>노래 파일 + MusicXML</b>: 음표·리듬·조표·코드는 <b>악보 그대로</b> 써요. 노래 파일은 <b>박자 맞춤·노래 시작 위치·코드(악보에 없을 때)·③ 반주기 재생</b>에 써요. 빠른 방식으로 분석해서 AI 분리 없이 1~2분이면 끝나요.'
+        : '<b>MusicXML만</b>: 음표·리듬·조표·코드는 악보 그대로 쓰고, 가사는 악보에 있던 가사(없으면 아래 가사 칸)를 써요. AI 분리·받아쓰기가 없어 <b>몇 초면 끝나요</b>. ③ 반주기는 악보대로 만든 반주로 틀어요.';
+      est1();
+    };
+    dropInit('d1', 'f1', 'f1n', f => { file = f; if (!$('o1title').value) $('o1title').value = f.name.replace(/\.[^.]+$/, '').replace(/-[0-9a-f]{12}$/, ''); durationOf(f).then(d => { dur1 = d; est1(); }); modeUI(); });
+    dropInit('d1x', 'f1x', 'f1xn', async f => {
+      warn('w1', '');
+      try {
+        xtext = await xmlTextOf(f); xparsed = Sheet.partsOf(xtext); xfile = f;
+        const sel = $('o1part'); sel.innerHTML = '';
+        for (const p of xparsed.parts) { const o = document.createElement('option'); o.value = p.id; o.textContent = `${p.name || p.id} — 음표 ${p.notes}개${p.lyrics ? ` · 가사 ${p.lyrics}음절` : ''}${p.id === xparsed.vid ? ' (자동 선택)' : ''}`; o.disabled = !p.notes; sel.appendChild(o); }
+        sel.value = xparsed.vid;
+        if (!$('o1title').value || file === null) $('o1title').value = xparsed.X.title || f.name.replace(/\.[^.]+$/, '').replace(/-[0-9a-f]{12}$/, '');
+        T.results.xmlParts = { parts: xparsed.parts, vid: xparsed.vid, title: xparsed.X.title };
+      } catch (e) { xfile = null; xtext = null; xparsed = null; $('f1xn').textContent = ''; warn('w1', '악보 파일을 읽지 못했어요: ' + e.message); T.results.xmlPartsError = e.message; }
+      modeUI();
+    });
+    $('b1xclear').onclick = () => { xfile = xtext = xparsed = null; $('f1x').value = ''; $('f1xn').textContent = ''; modeUI(); };
+    $('b1aclear').onclick = () => { file = null; $('f1').value = ''; $('f1n').textContent = ''; modeUI(); };
     $('b1go').onclick = async () => {
       $('b1go').disabled = true;
-      try { await makeScore(file, { kind: $('o1kind').value, sep: $('o1sep').value, lyr: $('o1lyr').value, title: $('o1title').value, lyricsText: $('o1lyrtext').value }); }
+      try {
+        if (xfile) await makeScoreXML(file, xtext, xparsed, { partId: $('o1part').value, lyr: $('o1lyr').value, title: $('o1title').value, lyricsText: $('o1lyrtext').value, xname: xfile.name });
+        else await makeScore(file, { kind: $('o1kind').value, sep: $('o1sep').value, lyr: $('o1lyr').value, title: $('o1title').value, lyricsText: $('o1lyrtext').value });
+      }
       catch (e) { log('t1 error', e.stack || e.message); showError('p1', e, () => $('b1go').click()); T.results.error1 = e.message; T.results.error1Friendly = friendly(e).text; }
       $('b1go').disabled = false;
     };
     let dur1 = 0;
-    const est1 = () => showEstimate('est1', dur1 || 210, { sep: $('o1kind').value === 'full' && $('o1sep').value === 'ai', lyr: $('o1lyr').value, typed: /[가-힣A-Za-z]/.test($('o1lyrtext').value.replace(/^\s*[\[({【<（].*$/gm, '')) }, !!dur1);
+    const est1 = () => xfile ? ($('est1').innerHTML = `<b>⏱ 예상 시간: ${file ? '1~2분' : '몇 초'}</b> (MusicXML 악보 기준 · AI 분리 없음)`) : showEstimate('est1', dur1 || 210, { sep: $('o1kind').value === 'full' && $('o1sep').value === 'ai', lyr: $('o1lyr').value, typed: /[가-힣A-Za-z]/.test($('o1lyrtext').value.replace(/^\s*[\[({【<（].*$/gm, '')) }, !!dur1);
     ['o1kind', 'o1sep', 'o1lyr'].forEach(id => $(id).addEventListener('change', est1));
     est1();
     const re = mul => { const S = state.t1; S.beatMul = S.beatMul * mul; if (S.beatMul > 2) S.beatMul = 2; if (S.beatMul < 0.5) S.beatMul = 0.5; applySong(buildSong(S.H, S.notes, S.title, S.beatMul, !!S.LP)); };
     $('b1half').onclick = () => re(2); $('b1dbl').onclick = () => re(0.5);
-    $('o1chd').onchange = () => { const S = state.t1; if (!S) return; S.showChords = $('o1chd').checked; applySong(buildSong(S.H, S.notes, S.title, S.beatMul, !!S.LP)); T.results.chordToggle = { shown: S.showChords, n: S.song.chords.length }; };
+    $('o1chd').onchange = () => { const S = state.t1; if (!S) return; S.showChords = $('o1chd').checked; if (S.sheetCtx) { refold(); T.results.chordToggle = { shown: S.showChords }; return; } applySong(buildSong(S.H, S.notes, S.title, S.beatMul, !!S.LP)); T.results.chordToggle = { shown: S.showChords, n: S.song.chords.length }; };
     $('b1xml').onclick = () => { const S = state.t1; saveFile(new Blob([S.xml], { type: 'application/vnd.recordare.musicxml+xml' }), safeName(S.title) + '.musicxml', 'fb1', { text: S.xml }); };
     $('b1mid').onclick = () => { const S = state.t1; const m = Score.toMIDI(S.song); saveFile(new Blob([m], { type: 'audio/midi' }), safeName(S.title) + '.mid', 'fb1'); };
     $('b1pdf').onclick = () => {
       if (sandboxed) { const fb = $('fb1'); fb.classList.add('on'); fb.innerHTML = '<div class="note">이 화면(보안 상자)에서는 인쇄 창이 열리지 않아요. <b>독립 실행판</b>에서 "PDF로 저장 / 인쇄"를 누르고 프린터를 "PDF로 저장"으로 고르세요. 또는 MusicXML을 복사해 MuseScore에서 PDF로 내보내세요.</div>'; }
       try { window.print(); } catch (e) { log('print fail', e.message); }
     };
-    $('o1fold').onchange = () => { const S = state.t1; if (!S || !S.song) return; S.view = 'fold'; refold(); };
+    const reStyle = () => { const S = state.t1; if (!S || !S.song) return; S.view = 'fold'; refold(); };
+    $('o1rstyle').onchange = reStyle; $('o1unify').onchange = reStyle;
     $('b1unfold').onclick = () => { const S = state.t1; if (!S || !S.song) return; S.view = S.view === 'unfold' ? 'fold' : 'unfold'; refold(); };
-    const refold = async () => { const S = state.t1; foldSong(S); S.xml = Score.toMusicXML(S.shown); applyStatsOnly(); try { await renderScore(S.xml); } catch (e) { log('osmd fail', e.message); } T.results.foldNow = S.foldInfo; T.results.xmlLen = S.xml.length; };
+    const refold = async () => { const S = state.t1; foldSong(S); S.xml = Score.toMusicXML(S.shown); applyStatsOnly(); try { await renderScore(S.xml); } catch (e) { log('osmd fail', e.message); } T.results.foldNow = { ...S.foldInfo, log: undefined, logText: S.foldInfo.log }; T.results.xmlLen = S.xml.length; T.results.refoldN = (T.results.refoldN || 0) + 1; };
     const lyrInfo1 = () => { const t = $('o1lyrtext').value; if (!t.trim()) { $('lyr1info').dataset.def = $('lyr1info').dataset.def || $('lyr1info').innerHTML; $('lyr1info').innerHTML = $('lyr1info').dataset.def; T.results.lyr1 = null; est1(); return; }
       $('lyr1info').dataset.def = $('lyr1info').dataset.def || $('lyr1info').innerHTML;
       const P = Form.parseLyrics(t); const tags = P.sections.filter(x => x.label);
-      $('lyr1info').innerHTML = `✔ 글자 <b>${P.units.length}</b>개` + (tags.length ? ` · 구간 <b>${tags.length}</b>개: ` + tags.map(x => `<span class="sectag ${x.instrumental ? 'inst' : ''}">${x.label.replace(/</g, '&lt;')}${x.instrumental ? ' (연주)' : ''}</span>`).join(' ') : ' · 구간 이름 없음 (반복 구간은 선율로 찾아요)') + '<br>받아쓰기 모델은 글자 <b>시각만</b> 맞추는 데 써요.';
+      $('lyr1info').innerHTML = `✔ 글자 <b>${P.units.length}</b>개` + (tags.length ? ` · 구간 <b>${tags.length}</b>개: ` + tags.map(x => `<span class="sectag ${x.instrumental ? 'inst' : ''}">${x.label.replace(/</g, '&lt;')}${x.instrumental ? ' (연주)' : ''}</span>`).join(' ') : ' · 구간 이름 없음 (반복 구간은 선율로 찾아요)') + '<br>노래 파일만 넣을 때 받아쓰기 모델은 글자 <b>시각만</b> 맞추는 데 써요.';
       T.results.lyr1 = { units: P.units.length, sections: P.sections.map(x => [x.tag, x.label, x.n]) }; est1(); };
     let lyrT1 = null; $('o1lyrtext').addEventListener('input', () => { clearTimeout(lyrT1); lyrT1 = setTimeout(lyrInfo1, 250); });
     $('b1to3').onclick = () => { const S = state.t1; showTab('t3'); openBanjugiFromScore(S); };
@@ -607,6 +737,7 @@ const App = (() => {
     $('k3vgrid').classList.toggle('on', v === 'grid'); $('k3vbasic').classList.toggle('on', v !== 'grid'); T.results.view3 = v;
   }
   function openBanjugiFromScore(S1) {
+    if (S1.sheetCtx) return openBanjugiFromSheet(S1);
     // ① 에서 넘어올 때: 넣은 가사(또는 받아쓴 가사)·구간 이름·접은 악보의 마디 번호를 같이 넘김 (소리는 원곡 그대로 = 펼친 순서)
     const lines = S1.words.length ? Lyrics.lines(S1.words) : [];
     const bars = barTimes(S1.H);
@@ -624,11 +755,34 @@ const App = (() => {
     const syls = S1.notes.filter(n => n.lyric).map(n => ({ s: n.lyric, t0: n.on, t1: Math.max(n.on + 0.12, n.off) }));
     openBanjugi({ buf: S1.buf, H: S1.H, bars, lines: syls.length && S1.LP ? Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))) : lines, syls: syls.length ? syls : null, title: S1.title, acc: S1.stems ? S1.stems.acc : null });
   }
+  // 2.3단계: ① 이 MusicXML 기준일 때 ③ — 화면 악보(접힌 것)를 연주 순서대로 펼쳐서: 음원이 있으면 음원을 틀고 마디를 음원 박에 맞춤, 없으면 악보대로 반주를 만듦
+  async function openBanjugiFromSheet(S1) {
+    const sc = Score.parseMusicXML(S1.xml);
+    if (S1.buf && S1.align && S1.align.score >= 0.35) {
+      const A = S1.align, L = S1.sheetCtx.barLen, ms = sc.measureStarts, order = sc.unroll.order, fifths = S1.sheetCtx.meta.fifths;
+      const chords = sc.chords.slice().sort((a, b) => a.q4 - b.q4);
+      const bars = ms.map((q, i) => {
+        const q1 = i + 1 < ms.length ? ms[i + 1] : sc.lengthQ, t0 = A.toTime(q * 4), t1 = A.toTime(q1 * 4);
+        let cs = chords.filter(c => c.q4 >= q - 1e-6 && c.q4 < q1 - 1e-6).map(c => ({ t: A.toTime(c.q4 * 4), name: DSP.pcName(c.root, fifths) + c.q, root: c.root, q: c.q }));
+        if (!cs.length) { const pv = chords.filter(c => c.q4 < q).pop(); if (pv) cs = [{ t: t0, name: DSP.pcName(pv.root, fifths) + pv.q, root: pv.root, q: pv.q }]; }
+        const [pm, pass] = order[i] || [i + 1, 1];
+        return { n: i + 1, t0, t1, chords: cs.slice(0, 2), label: pm + (pass > 1 ? ` (${pass}번째)` : '') };
+      });
+      for (const s of (sc.sections || [])) { const bi = ms.findIndex(q => Math.abs(q - s.q4) < 1e-6); if (bi >= 0 && !bars[bi].sec) bars[bi].sec = s.label; }
+      const syls = sc.notes.filter(n => n.lyric).map(n => ({ s: n.lyric, t0: A.toTime(n.q0 * 4), t1: Math.max(A.toTime(n.q0 * 4) + 0.12, A.toTime(n.q1 * 4)) }));
+      T.results.banjugi = { fromScore: true, fromSheetAudio: true, bars: bars.length, printedBars: sc.unroll.printedBars, folded: sc.unroll.folded, order: order.map(o => o.join(':')).join(' '), syls: syls.length };
+      return openBanjugi({ buf: S1.buf, H: S1.H, bars, lines: Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))), syls, title: S1.title, acc: null });
+    }
+    $('r3').style.display = 'none';
+    try { openBanjugi(await banjugiFromScoreObj(sc, S1.title)); } catch (e) { log('t3 from sheet error', e.stack || e.message); showError('p3', e); T.results.error3 = e.message; }
+  }
   // ③ 에 악보 파일(MusicXML·MXL·MIDI)을 넣으면: 펼친 연주 순서대로 반주를 만들어 틀고, 마디 칸에 악보 마디 번호(몇 번째 반복)·구간 이름을 보여 줌
   async function banjugiFromScoreFile(file) {
-    warn('w3', ''); const t0 = performance.now();
     prog('p3', '악보 읽는 중', 0.05);
-    const sc = await readScoreFile(file);
+    return banjugiFromScoreObj(await readScoreFile(file), file.name.replace(/\.[^.]+$/, ''));
+  }
+  async function banjugiFromScoreObj(sc, title) {
+    warn('w3', ''); const t0 = performance.now();
     const opts = { style: sc.meter === 3 ? 'waltz' : 'ballad', inst: null, drums: true, transpose: 0, tempoPct: 100, melodyGuide: $('o3mel') ? $('o3mel').checked : true, countInBars: 1 };
     const A = Synth.arrange(sc, opts);
     let buf;
@@ -650,7 +804,7 @@ const App = (() => {
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     progDone('p3', `악보 반주 준비 완료 — ${secs}초 · 템포 ${Math.round(sc.bpm)} · 키 ${H.keyName} · ${sc.meter}/4 · 악보 ${sc.unroll ? sc.unroll.printedBars : bars.length}마디 → 연주 ${bars.length}마디${sc.unroll && sc.unroll.folded ? ' (되돌이표·D.S. 펼침)' : ''}`);
     T.results.banjugi = { fromScore: true, bpm: sc.bpm, key: H.keyName, meter: sc.meter, bars: bars.length, printedBars: sc.unroll ? sc.unroll.printedBars : null, folded: sc.unroll ? sc.unroll.folded : false, order: order.map(o => o.join(':')).join(' '), syls: syls.length, secs: +secs };
-    return { buf, H, bars, lines: Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))), syls, title: file.name.replace(/\.[^.]+$/, ''), acc: null, fromScore: true };
+    return { buf, H, bars, lines: Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))), syls, title, acc: null, fromScore: true };
   }
   function t3Init() {
     fillLyricOptions('o3lyr', 'none');
@@ -663,17 +817,22 @@ const App = (() => {
 
   // =====================================================================================
   // ④ 악보로 노래 만들기
-  async function readScoreFile(f) {
+  // MusicXML 글 꺼내기 (.musicxml · .xml · 압축된 .mxl)
+  async function xmlTextOf(f) {
     const name = f.name.toLowerCase(), ab = new Uint8Array(await f.arrayBuffer());
-    if (name.endsWith('.mid') || name.endsWith('.midi') || name.endsWith('.kar')) return Score.parseMIDI(ab);
     if (name.endsWith('.mxl') || (ab[0] === 0x50 && ab[1] === 0x4b)) {
       const ff = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
       const files = ff.unzipSync(ab); const dec = new TextDecoder();
       let root = null; const cont = files['META-INF/container.xml']; if (cont) { const m = dec.decode(cont).match(/full-path="([^"]+)"/); if (m) root = m[1]; }
       if (!root) root = Object.keys(files).find(k => /\.(xml|musicxml)$/.test(k) && !k.startsWith('META-INF'));
-      return Score.parseMusicXML(dec.decode(files[root]));
+      return dec.decode(files[root]);
     }
-    return Score.parseMusicXML(new TextDecoder().decode(ab));
+    return new TextDecoder().decode(ab);
+  }
+  async function readScoreFile(f) {
+    const name = f.name.toLowerCase();
+    if (name.endsWith('.mid') || name.endsWith('.midi') || name.endsWith('.kar')) return Score.parseMIDI(new Uint8Array(await f.arrayBuffer()));
+    return Score.parseMusicXML(await xmlTextOf(f));
   }
   function setScore4(sc, title) {
     const S = state.t4 = { sc, title: title || sc.title || '곡', acc: null, guide: null, takes: [], take: null };

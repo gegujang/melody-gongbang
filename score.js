@@ -167,7 +167,8 @@ const Score = (() => {
     return out;
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-  const KIND = { '': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh' };
+  const KIND = { '': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh', 'sus4': 'suspended-fourth', 'sus2': 'suspended-second', '6': 'major-sixth', 'm6': 'minor-sixth', 'dim': 'diminished', 'aug': 'augmented', '9': 'dominant-ninth' };
+  const MEL2 = '\u2027'; // 2.3단계: 2절에서 새 글자 없이 앞 글자를 늘이는 음표
 
   /** song: {title, fifths, mode, meter, bpm, notes:[{u0,u1,pitch,lyric}], chords:[{u, root, q}] } (16ths from bar 1 start) */
   function toMusicXML(song) {
@@ -181,8 +182,8 @@ const Score = (() => {
       const mk = (song.marks || {})[m] || {};
       x += `<measure number="${m + 1}">\n`;
       // 2.2단계: 왼쪽 세로줄 — 도돌이 시작 ‖: · 1·2번 괄호 시작
-      if (mk.fwd || mk.endStart) x += `<barline location="left">${mk.fwd ? '<bar-style>heavy-light</bar-style>' : ''}${mk.endStart ? `<ending number="${mk.endStart}" type="start">${mk.endStart}.</ending>` : ''}${mk.fwd ? '<repeat direction="forward"/>' : ''}</barline>\n`;
-      if (m === 0) x += `<attributes><divisions>4</divisions><key><fifths>${fifths}</fifths><mode>${song.mode || 'major'}</mode></key><time><beats>${M}</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>\n<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${Math.round(song.bpm)}</per-minute></metronome></direction-type><sound tempo="${Math.round(song.bpm)}"/></direction>\n`;
+      if (mk.fwd || mk.endStart) x += `<barline location="left">${mk.fwd ? '<bar-style>heavy-light</bar-style>' : ''}${mk.endStart ? `<ending number="${mk.endStart}" type="start">${mk.endTxt || mk.endStart + '.'}</ending>` : ''}${mk.fwd ? '<repeat direction="forward"/>' : ''}</barline>\n`;
+      if (m === 0) x += `<attributes><divisions>4</divisions><key><fifths>${fifths}</fifths><mode>${song.mode || 'major'}</mode></key><time><beats>${M}</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line>${song.clefOct ? `<clef-octave-change>${song.clefOct}</clef-octave-change>` : ''}</clef></attributes>\n<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${Math.round(song.bpm)}</per-minute></metronome></direction-type><sound tempo="${Math.round(song.bpm)}"/></direction>\n`;
       if (m > 0 && (m % 4 === 0 || mk.coda || mk.sysBreak)) x += `<print new-system="yes"/>\n`;
       if (mk.reh) x += `<direction placement="above"><direction-type><rehearsal font-weight="bold" font-size="14" enclosure="rectangle">${esc(mk.reh)}</rehearsal></direction-type></direction>\n`;
       if (mk.segno) x += `<direction placement="above"><direction-type><segno/></direction-type><sound segno="segno"/></direction>\n`;
@@ -195,14 +196,16 @@ const Score = (() => {
       for (const v of ev) {
         if (v.a > p) pieces(p - s, v.a - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true }));
         const ps = pieces(v.a - s, v.b - s, barLen);
-        ps.forEach(([a, b], i) => els.push({ a: a + s, b: b + s, n: v.n, tieStart: !(v.last && i === ps.length - 1), tieStop: !(v.first && i === 0), lyric: v.first && i === 0 ? v.n.lyric : null, lyric2: v.first && i === 0 ? v.n.lyric2 : null }));
+        ps.forEach(([a, b], i) => els.push({ a: a + s, b: b + s, n: v.n, tieStart: !(v.last && i === ps.length - 1) || !!(v.n.tieNext && v.last && i === ps.length - 1), tieStop: !(v.first && i === 0) || !!(v.n.tiePrev && v.first && i === 0), lyric: v.first && i === 0 ? v.n.lyric : null, lyric2: v.first && i === 0 ? v.n.lyric2 : null, lyricN: v.first && i === 0 ? v.n.lyricN : null }));
         p = v.b;
       }
       if (p < e) { if (p === s) els.push({ a: s, b: e, rest: true, whole: true }); else pieces(p - s, e - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true })); }
       // harmony placement
       const hs = chords.filter(c => c.u >= s && c.u < e);
       let hi = 0;
+      let rp = mk.rehPick || null;
       for (const el of els) {
+        if (rp && el.a >= s + rp.u) { x += `<direction placement="above"><direction-type><rehearsal font-weight="bold" font-size="14" enclosure="rectangle">${esc(rp.label)}</rehearsal></direction-type></direction>\n`; rp = null; }
         while (hi < hs.length && hs[hi].u < el.b) {
           const c = hs[hi], off = c.u - el.a, sp = spell(60 + c.root, fifths);
           x += `<harmony print-frame="no"><root><root-step>${sp.step}</root-step>${sp.alter ? `<root-alter>${sp.alter}</root-alter>` : ''}</root><kind text="${esc(c.q)}">${KIND[c.q] || 'major'}</kind>${off > 0 ? `<offset>${off}</offset>` : ''}</harmony>\n`;
@@ -222,13 +225,16 @@ const Score = (() => {
         x += `<note><pitch><step>${sp.step}</step>${sp.alter ? `<alter>${sp.alter}</alter>` : ''}<octave>${sp.octave}</octave></pitch><duration>${d}</duration>${el.tieStop ? '<tie type="stop"/>' : ''}${el.tieStart ? '<tie type="start"/>' : ''}<type>${t}</type>${dot ? '<dot/>' : ''}${acc}`;
         if (el.tieStop || el.tieStart) x += `<notations>${el.tieStop ? '<tied type="stop"/>' : ''}${el.tieStart ? '<tied type="start"/>' : ''}</notations>`;
         if (el.lyric) x += `<lyric number="1"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric)}</text></lyric>`;
-        if (el.lyric2) x += `<lyric number="2"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric2)}</text></lyric>`;
+        if (el.lyric2 === MEL2) x += `<lyric number="2"><extend/></lyric>`;
+        else if (el.lyric2) x += `<lyric number="2"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric2)}</text></lyric>`;
+        if (el.lyricN) for (const [t, ly] of Object.entries(el.lyricN)) x += ly === MEL2 ? `<lyric number="${t}"><extend/></lyric>` : `<lyric number="${t}"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(ly)}</text></lyric>`;
         x += `</note>\n`;
       }
       // 2.2단계: 마디 끝 — To Coda · D.S. al Coda 글자(연주 정보 sound 포함) · 괄호 끝 · 도돌이 끝 :‖
       if (mk.tocoda) x += `<direction placement="above"><direction-type><words font-weight="bold" font-size="13" halign="right">To Coda</words></direction-type><direction-type><coda/></direction-type><sound tocoda="coda"/></direction>\n`;
-      if (mk.ds) x += `<direction placement="above"><direction-type><words font-weight="bold" font-size="13" halign="right">D.S. al Coda</words></direction-type><sound dalsegno="segno"/></direction>\n`;
-      if (mk.bwd || mk.endStop) x += `<barline location="right"><bar-style>${mk.bwd ? 'light-heavy' : 'light-light'}</bar-style>${mk.endStop ? `<ending number="${mk.endStop[0]}" type="${mk.endStop[1]}"/>` : ''}${mk.bwd ? '<repeat direction="backward"/>' : ''}</barline>\n`;
+      if (mk.fine) x += `<direction placement="above"><direction-type><words font-weight="bold" font-size="13" halign="right">Fine</words></direction-type><sound fine="yes"/></direction>\n`;
+      if (mk.ds) x += `<direction placement="above"><direction-type><words font-weight="bold" font-size="13" halign="right">${typeof mk.ds === 'string' ? esc(mk.ds) : 'D.S. al Coda'}</words></direction-type><sound dalsegno="segno"/></direction>\n`;
+      if (mk.bwd || mk.endStop) x += `<barline location="right"><bar-style>${mk.bwd ? 'light-heavy' : 'light-light'}</bar-style>${mk.endStop ? `<ending number="${mk.endStop[0]}" type="${mk.endStop[1]}"/>` : ''}${mk.bwd ? `<repeat direction="backward"${mk.times > 2 ? ` times="${mk.times}"` : ''}/>` : ''}</barline>\n`;
       else if (m === nBars - 1) x += `<barline location="right"><bar-style>light-heavy</bar-style></barline>\n`;
       else if (mk.ds || (song.marks && song.marks[m + 1] && song.marks[m + 1].coda)) x += `<barline location="right"><bar-style>light-light</bar-style></barline>\n`;
       x += `</measure>\n`;
@@ -376,7 +382,7 @@ const Score = (() => {
             const step = p.querySelector('step').textContent, alt = +(p.querySelector('alter')?.textContent || 0), oct = +p.querySelector('octave').textContent;
             const midi = (oct + 1) * 12 + STEP_PC[STEPS.indexOf(step)] + alt;
             const ties = [...el.querySelectorAll('tie')].map(t => t.getAttribute('type'));
-            const lys = {}; for (const ly of el.querySelectorAll('lyric')) { const t = ly.querySelector('text')?.textContent || ''; if (t) lys[ly.getAttribute('number') || '1'] = t; }
+            const lys = {}; for (const ly of el.querySelectorAll('lyric')) { const t = (ly.querySelector('text')?.textContent || '').trim(), num = ly.getAttribute('number') || '1'; if (t && !/^[-_~—–]$/.test(t)) lys[num] = t; else if (ly.querySelector('extend') && !(num in lys)) lys[num] = ''; }
             notes.push({ q0: start, q1: start + dur, pitch: midi, lys, tieStop: ties.includes('stop') });
           }
         }

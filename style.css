@@ -1,7 +1,7 @@
 :root{--bg:#f6f3ee;--card:#fff;--ink:#1d1d1f;--sub:#555;--acc:#1f5fbf;--acc2:#e8f0fc;--ok:#1a7f37;--warn:#9a5b00;--bad:#b42318;--line:#d9d4cc;--hl:#ffe36e}
 *{box-sizing:border-box}
 button,input,select,textarea{font-family:inherit}
-html{font-size:21px}
+html{font-size:18.5px} /* 2.3단계: 21px → 18.5px (약 12% 작게) */
 body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;line-height:1.55;-webkit-text-size-adjust:100%}
 header{background:#1d2b44;color:#fff;padding:14px 22px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
 header h1{font-size:1.7rem;margin:0;font-weight:900;letter-spacing:-.02em}
@@ -72,14 +72,14 @@ button.big.huge{font-size:1.25rem;padding:16px 30px}
 .meter i{display:block;height:100%;width:0;background:#1a7f37}
 .takes button{margin:4px}
 footer{max-width:1180px;margin:0 auto;padding:0 18px 30px;color:var(--sub);font-size:.85rem}
-@media (max-width:760px){html{font-size:18px}.kara .chord{font-size:3rem}.kara .lyric{font-size:1.6rem}}
+@media (max-width:760px){html{font-size:16.5px}.kara .chord{font-size:3rem}.kara .lyric{font-size:1.6rem}}
 @media print{header,nav,footer,.noprint,section.tab>*:not(.printarea){display:none !important}section.tab{border:0;padding:0}#scoreBox{border:0}}
 
 .stembox{background:#f1f8f2;border:2px solid #9cc9a6;border-radius:14px;padding:6px 16px 10px;margin:12px 0}
 .stembox h3{margin:.6rem 0 .2rem}
 .hint{font-size:.9rem;color:var(--sub)}
 @media (max-width:900px){nav{display:grid;grid-template-columns:1fr 1fr;gap:8px}nav button{border-radius:14px;margin-bottom:0;min-width:0}.field{flex:1 1 100%;min-width:0}select{width:100%;white-space:normal}}
-@media (max-width:700px){html{font-size:19px} nav button{min-height:56px;font-size:1rem} header .sub{display:none}}
+@media (max-width:700px){html{font-size:16.5px} nav button{min-height:56px;font-size:1rem} header .sub{display:none}}
 /* 2.1단계: 예상 시간 · 처음 사용 안내 · 다시 해 보기 */
 .note.est{font-size:1.05rem;line-height:1.6}
 .firstuse{background:#fffdf3;border:3px solid #e0a100;border-radius:14px;padding:14px 20px;margin:12px 0;font-size:1.08rem;line-height:1.6}
@@ -97,7 +97,7 @@ footer{word-break:keep-all}
 .lyrbox .cnt.ok{color:#1d7a3a}.lyrbox .cnt.bad{color:#b3261e}
 .lyrmap{display:flex;flex-wrap:wrap;gap:4px;max-height:340px;overflow-y:auto;padding:6px;border:1px solid #ddd;border-radius:8px;background:#fff}
 .lyrmap button{min-width:46px;padding:3px 4px;border:1px solid #cfc8ba;border-radius:6px;background:#faf8f3;cursor:pointer;line-height:1.15;font:inherit}
-.lyrmap button small{display:block;font-size:.72rem;color:#777}
+.lyrmap button small{display:block;font-size:.8rem;color:#666}
 .lyrmap button b{display:block;font-size:1.15rem}
 .lyrmap button.cont{background:#eef5ff}.lyrmap button.skip{background:#eee;color:#888}.lyrmap button.none{background:#fff3e0}.lyrmap button.extra{background:#fdecea;border-color:#e0a0a0}
 .lyrmap .br{flex-basis:100%;height:0}
@@ -137,5 +137,11 @@ footer{word-break:keep-all}
 .ks.done{color:#ffd400}
 .ks.now{background:linear-gradient(90deg,#ffd400 var(--p),#fff var(--p));-webkit-background-clip:text;background-clip:text;color:transparent}
 @media (max-width:900px){.kgrid{--rowh:10.4rem}.kch{font-size:2.1rem}.kly{font-size:1.5rem}.kc{padding:3px 5px}.kcells{gap:4px}}
-.kc.two .kch{font-size:2.15rem}
-@media (max-width:900px){.kc.two .kch{font-size:1.65rem}}
+.kc.two .kch{font-size:1.9rem}
+@media (max-width:900px){.kc.two .kch{font-size:1.45rem}}
+
+/* 2.3단계: 노래 파일 + MusicXML 두 칸 · 반복 표기 방법 */
+.row.duo{align-items:stretch}
+.row.duo .drop{margin:0}
+.foldrow .rstyle{flex:0 1 330px;min-width:240px}
+.foldsum{display:block;margin:2px 0 8px;word-break:keep-all}
