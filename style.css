@@ -1,7 +1,7 @@
 :root{--bg:#f6f3ee;--card:#fff;--ink:#1d1d1f;--sub:#555;--acc:#1f5fbf;--acc2:#e8f0fc;--ok:#1a7f37;--warn:#9a5b00;--bad:#b42318;--line:#d9d4cc;--hl:#ffe36e}
 *{box-sizing:border-box}
 button,input,select,textarea{font-family:inherit}
-html{font-size:18.5px} /* 2.3단계: 21px → 18.5px (약 12% 작게) */
+html{font-size:18.5px} /* 2.3단계: 21px → 18.5px (약 12% 작게) · 2.4단계: 아래에서 15px로 */
 body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;line-height:1.55;-webkit-text-size-adjust:100%}
 header{background:#1d2b44;color:#fff;padding:14px 22px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
 header h1{font-size:1.7rem;margin:0;font-weight:900;letter-spacing:-.02em}
@@ -46,7 +46,7 @@ button.big.huge{font-size:1.25rem;padding:16px 30px}
 .stat{min-width:0}
 .stat b{font-size:1.3rem;display:block;overflow-wrap:anywhere;word-break:keep-all;line-height:1.3}
 #scoreBox{border:2px solid var(--line);border-radius:12px;background:#fff;min-height:120px;overflow-x:auto;margin-top:10px}
-#scoreBox svg text{font-family:'Noto Sans KR',sans-serif !important}
+#scoreBox svg text{font-family:'Noto Sans KR','Noto Music',sans-serif !important}
 .export{position:relative}
 .fallback{display:none;margin-top:10px}
 .fallback.on{display:block}
@@ -145,3 +145,107 @@ footer{word-break:keep-all}
 .row.duo .drop{margin:0}
 .foldrow .rstyle{flex:0 1 330px;min-width:240px}
 .foldsum{display:block;margin:2px 0 8px;word-break:keep-all}
+
+/* 2.4단계: 한 화면에 창이 다 들어오게 — 글자 18.5px → 15px(본문), 여백·버튼 줄임 (1366×768 노트북 · 1920×1080 · 800×1280 태블릿 확인) */
+html{font-size:15px}
+body{line-height:1.45}
+header{padding:7px 18px;gap:4px 14px}
+header h1{font-size:1.45rem}
+header .sub{font-size:.95rem}
+header .env{font-size:.82rem;padding:2px 10px}
+nav,main,footer{max-width:1320px}
+nav{padding:8px 14px 0;gap:6px}
+nav button{min-height:42px;padding:7px 8px;font-size:1.02rem;border-radius:12px 12px 0 0;flex-basis:180px}
+main{padding:0 14px 30px}
+section.tab{padding:12px 18px 16px}
+h2{font-size:1.25rem;margin:.1rem 0 .25rem}
+h3{font-size:1.08rem;margin:.7rem 0 .3rem}
+p.lead{margin:0 0 .5rem;font-size:.95rem}
+.row{gap:6px 12px;margin:6px 0}
+.field{gap:2px;min-width:170px;flex:1 1 200px}
+.field>span{font-size:.92rem}
+label.chk{min-height:38px;padding:4px 10px;font-size:.95rem;gap:6px;border-radius:9px}
+label.chk input{width:20px;height:20px}
+select,input[type=text],input[type=number]{min-height:38px;padding:5px 10px;font-size:.98rem;border-radius:9px}
+input[type=range]{height:30px}
+button.big,button.btn{min-height:40px;padding:7px 16px;font-size:.98rem;border-radius:10px}
+button.big.huge{font-size:1.1rem;padding:9px 26px}
+.drop{padding:9px 12px;line-height:1.35;border-width:2px;border-radius:12px}
+.drop b{font-size:1.02rem}
+.drop .fname{margin-top:2px}
+.note{padding:6px 12px;margin:6px 0;font-size:.92rem}
+.note.est{font-size:.95rem;line-height:1.45}
+.prog{margin:8px 0}
+.prog .bar{height:16px}
+.stats{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;margin:8px 0}
+.stat{padding:5px 10px;border-radius:9px}
+.stat b{font-size:1.1rem}
+.stembox{padding:2px 12px 6px;margin:8px 0}
+.stembox h3{margin:.4rem 0 .1rem}
+.hint{font-size:.88rem;line-height:1.45}
+.firstuse{padding:10px 16px;font-size:.98rem;margin:8px 0}
+.firstuse h3{font-size:1.15rem}
+.lyrbox{margin:6px 0}
+.lyrbox textarea{font-size:1.05rem;line-height:1.5;padding:7px 10px;min-height:6.5em}
+.lyrin textarea{min-height:5.6em}
+.lyrmap{max-height:260px}
+.lyrmap button{min-width:40px}
+.lyrmap button b{font-size:1.05rem}
+.foldlog{padding:4px 12px;margin:4px 0 8px}
+.foldlog summary{min-height:32px;line-height:32px}
+.foldlog div{font-size:.9rem}
+.foldsum{margin:0 0 4px}
+footer{padding:0 16px 20px;font-size:.8rem}
+/* ① 넣는 칸: 넓은 화면에서 왼쪽(파일·설정) | 오른쪽(가사 칸) 두 줄로 → 시작 버튼까지 한 화면 */
+.t1grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 18px;align-items:start}
+.t1grid .lyrbox{margin-top:6px}
+.t1grid .lyrin textarea{min-height:12.5em}
+.t1go{align-items:center}
+.t1go .note.est{flex:1 1 300px;margin:0}
+@media (max-width:1050px){.t1grid{grid-template-columns:1fr}.t1grid .lyrin textarea{min-height:6em}}
+/* ③ 반주기: 4칸×3줄 격자와 조절 버튼이 한 화면에 */
+.kara{padding:10px 12px;margin-top:8px;border-radius:14px}
+.kgrid{--rowh:8.4rem}
+.khead{height:1.4rem;line-height:1.4rem;font-size:.95rem}
+.kc{border-width:2px;padding:3px 7px;border-radius:10px}
+.kc.secstart{border-left-width:6px}
+.kchs{height:2.6rem}
+.kch{font-size:2.1rem}
+.kc.two .kch{font-size:1.6rem}
+.kly{font-size:1.5rem;line-height:1.18}
+.kara .meas{font-size:2.3rem}.kara .chord{font-size:3rem}.kara .next{font-size:1.9rem}
+.kara .lyric{font-size:1.7rem;margin:10px 0 2px;min-height:2.4rem}.kara .lyric2{font-size:1.25rem;min-height:1.8rem}
+.kara .box{padding:6px 12px}
+.ctl{gap:6px 8px;margin-top:6px}
+.ctl .val{font-size:1.1rem;min-width:80px}
+.kara .ctlrow{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center}
+.kara .ctlrow .ctl{margin-top:6px}
+.meter{height:12px}
+@media (max-width:900px){.kgrid{--rowh:8.6rem}.kch{font-size:1.75rem}.kly{font-size:1.3rem}.kc.two .kch{font-size:1.3rem}nav button{min-height:44px}}
+@media (max-width:760px){html{font-size:15px}.kara .chord{font-size:2.4rem}.kara .lyric{font-size:1.4rem}}
+@media (min-width:1600px){html{font-size:16px}.kgrid{--rowh:9.6rem}}
+.tempoRow{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;margin-left:auto}
+.foldrow{align-items:flex-end}
+/* ④: 가사 글상자·글자-음표 지도 높이 줄임 (스크롤은 칸 안에서) */
+#v4guide .lyrbox textarea{min-height:5em}
+#v4guide .lyrmap{max-height:172px}
+#v4guide .field{flex:0 1 260px}
+/* 2.4단계 ④: 넓은 화면에서 가사 칸(왼쪽) | 글자-음표 지도(오른쪽) 두 줄로 → 세로 길이 줄임 */
+@media (min-width:1050px){
+#v4guide .lyrbox{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2px 16px;align-items:start}
+#v4guide .lyrbox>label.field{grid-column:1;grid-row:1}
+#v4guide .lyrbox>textarea{grid-column:1;grid-row:2;min-height:7.2em;height:7.2em}
+#v4guide .lyrbox>.row{grid-column:1;grid-row:3;margin:4px 0 0}
+#v4guide .lyrbox>.hint{grid-column:2;grid-row:1;font-size:.82rem;line-height:1.35}
+#v4guide .lyrbox>#lyrMap{grid-column:2;grid-row:2 / span 2;max-height:12.2em;align-self:stretch}
+#v4guide>.note{font-size:.86rem;line-height:1.4;padding:5px 10px}
+#t4 h3{margin:.45rem 0 .2rem}
+#t4 .stats{margin:6px 0}
+#o4inst,#r4>.row:has(#b4acc){display:inline-flex;vertical-align:middle;margin-right:14px}
+#v4guide .lyrbox>label.field>span{font-size:.84rem}
+#v4guide .lyrbox .cnt{font-size:.92rem}
+#r4>h3{display:inline-block;margin-right:16px;vertical-align:middle}
+#r4>.row:has(input[name=vmode]),#r4>.row:has(#b4mix){display:inline-flex;vertical-align:middle}
+#r4>h3:first-child{display:block}
+}
+@media (max-width:1049px){#v4guide .lyrmap{max-height:9.6em}#v4guide .lyrbox textarea{height:6.2em}}

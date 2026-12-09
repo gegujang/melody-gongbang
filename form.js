@@ -206,7 +206,49 @@ const Form = (() => {
       }
       if (bar != null) out.push({ si, bar, label: s.label, kind: s.kind, num: s.num, instrumental: s.instrumental, end: s.instrumental ? null : endBar });
     });
-    return out;
+    return addInstrumental(song, out);
+  }
+  // ---------------- 2.4단계: 전주·간주·후주 (가사 없는 반주 구간) 자동 표시
+  /** 노래(가사) 없는 마디가 이어지는 곳에 Intro / Interlude / Outro 표시를 더함 (가사 칸에 이미 그 구간 이름이 있으면 그대로).
+      marks: sectionBars 결과 또는 [] (구간 이름 없음) → 새 목록. 더한 것은 {si:-1, auto:true, instrumental:true} */
+  function addInstrumental(song, marks, o = {}) {
+    const barLen = (song.meter || 4) * 4;
+    const nBars = Math.max(song.nBars || 0, Math.ceil(Math.max(barLen, ...song.notes.map(n => n.u1), ...(song.chords || []).map(c => c.u + 1)) / barLen));
+    // 노래 마디 = 가사 음표가 있는 마디 (o.voice: 목소리만 있는 소리(AI 분리·목소리 파일)면 음표가 2개 이상인 마디도 노래로 봄)
+    let sung = song.notes.filter(n => n.lyric && !n.inst);
+    const has = new Array(nBars).fill(false);
+    if (o.voice) { const c = new Array(nBars).fill(0); for (const n of song.notes) { const b = Math.floor(n.u0 / barLen); if (!n.inst && b >= 0 && b < nBars) c[b]++; } c.forEach((x, b) => { if (x >= 2) has[b] = true; }); if (!sung.length) sung = song.notes.filter(n => !n.inst); }
+    if (!sung.length) return marks;
+    for (const n of sung) { const b = Math.floor(n.u0 / barLen); if (b >= 0 && b < nBars) has[b] = true; }
+    const out = marks.slice(), add = (bar, kind) => {
+      const label = kind === 'intro' ? 'Intro' : kind === 'outro' ? 'Outro' : 'Interlude';
+      out.push({ si: -1, bar, label, kind, num: null, instrumental: true, auto: true });
+    };
+    const instAt = (a, b) => marks.some(m => m.instrumental && m.bar >= a && m.bar <= b);
+    const first = has.indexOf(true), last = has.lastIndexOf(true);
+    // 전주: 첫 노래 마디 앞에 노래 없는 마디가 2마디 이상 (첫 노래가 앞 마디 끝 못갖춘마디면 그 마디는 빼고 셈)
+    const firstU = Math.min(...sung.map(n => n.u0)), entry = (firstU % barLen) >= barLen / 2 ? first + 1 : first;
+    if (entry >= 2 && !instAt(0, 0) && !marks.some(m => m.bar === 0)) add(0, 'intro');
+    // 간주: 노래 마디 사이에 노래 없는 마디가 4마디 이상 (o.minGap)
+    const minGap = o.minGap || 4;
+    let b = first;
+    while (b <= last) {
+      if (has[b]) { b++; continue; }
+      let e = b; while (e <= last && !has[e]) e++;
+      const len = e - b;   // [b, e) 노래 없는 마디
+      if (len >= minGap && !instAt(b, e - 1)) {
+        // 다음 노래의 못갖춘 시작이 e-1 마디 끝에 있으면 그 마디는 노래 쪽
+        add(b, 'interlude');
+      }
+      b = e;
+    }
+    // 후주: 마지막 노래 마디 뒤에 2마디 이상
+    // (가사 칸 마지막 노래 구간이 이미 Outro면 그 뒤 반주는 따로 이름을 붙이지 않음)
+    const lastSung = marks.filter(m => !m.instrumental).pop();
+    if (nBars - 1 - last >= 2 && !instAt(last + 1, nBars - 1) && !(lastSung && lastSung.kind === 'outro')) add(last + 1, 'outro');
+    out.sort((x, y) => x.bar - y.bar || (x.auto ? -1 : 1));
+    // 같은 마디에 둘이면 가사 칸 구간을 남김
+    return out.filter((m, k) => !(m.auto && out.some((x, j) => j !== k && x.bar === m.bar && !x.auto)));
   }
   // ---------------- 반복 구간 찾기
   function barNotes(song, b) { const L = (song.meter || 4) * 4; return song.notes.filter(n => n.u0 >= b * L && n.u0 < (b + 1) * L); }
@@ -417,6 +459,6 @@ const Form = (() => {
     }
     return order;
   }
-  return { classify, tagOf, parseLyrics, alignText, timeUnits, sectionBars, barSim, blockSim, findRepeats, fold, playbackOrder, lev };
+  return { classify, tagOf, parseLyrics, alignText, timeUnits, sectionBars, addInstrumental, barSim, blockSim, findRepeats, fold, playbackOrder, lev };
 })();
 if (typeof module !== 'undefined') module.exports = Form;

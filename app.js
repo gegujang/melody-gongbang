@@ -133,7 +133,7 @@ const App = (() => {
   let osmd = null;
   async function renderScore(xml) {
     await loadScript('https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.0/build/opensheetmusicdisplay.min.js');
-    try { await document.fonts.load('700 20px "Noto Sans KR"'); } catch { }
+    try { await document.fonts.load('700 20px "Noto Sans KR"'); await document.fonts.load('20px "Noto Music"', '\u{1D10B}'); } catch { }
     const box = $('scoreBox'); box.innerHTML = '';
     // 예전 악보 객체가 화면 크기 바뀔 때(태블릿 돌리기 등) 옛 악보를 새 악보 위에 다시 그리지 않게: 끄고, 매번 새 칸에 그림
     if (osmd) osmd.AutoResizeEnabled = false;
@@ -147,6 +147,19 @@ const App = (() => {
     xml = xml.replace(/new-system="yes"/g, 'new-system="no"').replace(/<print new-system="no"\/>(\s*<direction placement="above"><direction-type><coda\/>)/g, '<print new-system="yes"/>$1');
     // 구간 이름(Intro·Verse…)은 화면에서 글자 표시로 그려요 — 상자 표시는 코드·마디 번호와 겹쳐서 (저장하는 MusicXML 은 그대로)
     xml = xml.replace(/<rehearsal[^>]*>([^<]*)<\/rehearsal>/g, '<words font-weight="bold" font-size="14">$1</words>');
+    // 2.4단계: 첫 마디의 빠르기 표시(♩=126)와 구간 이름(Intro)이 겹치지 않게 — 화면에서는 빠르기를 제목 아래 글로
+    // 2.4단계: 코다 마디의 「Coda ⊕」 표시가 첫 코드 이름과 겹치지 않게 — 화면에서는 글자 「⊕ Coda」로 (구간 이름처럼 코드 위 줄에 그려짐 · OSMD는 Coda 라는 글자를 보면 기호로 바꿔 그려서 보이지 않는 띄움 글자를 넣음 · 저장 파일은 그대로)
+    xml = xml.replace(/<direction placement="above"><direction-type><coda\/><\/direction-type><direction-type><words font-weight="bold" font-size="13">Coda<\/words><\/direction-type><sound coda="coda"\/><\/direction>/g, '<direction placement="above"><direction-type><words font-weight="bold" font-size="14">⊕ Co\u200bda</words></direction-type></direction>');
+    // 2.4단계: 세뇨(𝄋)도 같은 마디의 구간 이름과 겹치지 않게 글자로 (Noto Music 글꼴)
+    // (글꼴을 못 받으면 □ 대신 글자 「Segno」로)
+    if (xml.includes('<segno/>')) {
+      let ok = false;
+      try { await Promise.race([document.fonts.load('22px "Noto Music"', '\u{1D10B}'), new Promise(r => setTimeout(r, 3000))]); ok = document.fonts.check('22px "Noto Music"', '\u{1D10B}'); } catch (e) { ok = false; }
+      const sg = ok ? '<words font-family="Noto Music" font-size="22">\u{1D10B}</words>' : '<words font-weight="bold" font-size="14">Segno</words>';
+      xml = xml.replace(/<direction placement="above"><direction-type><segno\/><\/direction-type><sound segno="segno"\/><\/direction>/g, '<direction placement="above"><direction-type>' + sg + '</direction-type></direction>');
+    }
+    const mm = xml.match(/<direction placement="above"><direction-type><metronome><beat-unit>quarter<\/beat-unit><per-minute>(\d+)<\/per-minute><\/metronome><\/direction-type>(<sound tempo="\d+"\/>)<\/direction>/);
+    if (mm) xml = xml.replace(mm[0], `<sound tempo="${mm[1]}"/>`).replace('</work>', `</work>\n<movement-title>♩ = ${mm[1]}</movement-title>`);
     await osmd.load(xml);
     osmd.zoom = box.clientWidth < 900 ? 0.95 : 1.1;
     osmd.render();
@@ -179,6 +192,7 @@ const App = (() => {
       }
     }
     const H = await DSP.analyzeHarmony(mono22, 22050, (l, f) => P(l, sub('har', f)), { chromaSrc: acc22, vocalOnly: opts.kind === 'vocal' }); mark('harmony');
+    H.musicEnd = musicEnd(mono22, 22050); // 2.4단계: 후주까지 마디를 남기려고 소리가 끝나는 곳을 잼
     log('harmony', { bpm: H.bpm.toFixed(2), key: H.keyName, meter: H.meter, phase: H.phase, beats: H.beats.length, tempoInfo: H.tempoInfo });
     const useSimple = full && !stems;
     if (useSimple) vocal22 = await DSP.centerVocal(buf, 22050, f => P('보컬 강조(간이)', 0.35 + 0.15 * f)); mark('vocal');
@@ -211,6 +225,7 @@ const App = (() => {
       const tu = Form.timeUnits(LP.units, syl, notes.map(n => [n.on, n.off]), { dur: buf.duration });
       typedInfo = { units: LP.units.length, anchored: tu.anchored, whisperSyl: syl.length, sections: LP.sections.map(x => ({ label: x.label, kind: x.kind, n: x.n, instrumental: x.instrumental })), hasTags: LP.hasTags, model: lyrModel };
       syl = tu.units.map(u => ({ s: u.s, t0: u.t0, t1: u.t1, ui: u.ui }));
+      var unitAnch = tu.units.map(u => !!u.anch);
       log('typed lyrics', typedInfo);
       if (lyrModel === 'none') warn('w1', '받아쓰기 모델을 "안 함"으로 골라서 가사 글자를 노래 소리에 고르게 나눴어요. 글자 자리가 많이 어긋날 수 있어요 — 자동(small)을 권해요.', true);
     }
@@ -229,13 +244,14 @@ const App = (() => {
     const r = buildSong(H, notes, opts.title || file.name.replace(/\.[^.]+$/, ''), 1, typed);
     mark('total'); // 분석이 끝난 시점 (악보 그리기 전) — '걸린 시간' 칸에 바로 보이도록 먼저 기록
     const showChords = opts.kind !== 'vocal';
-    state.t1 = { H, notes, words, syl, lyrText, title: r.song.title, beatMul: 1, file: file.name, buf, times, kind: opts.kind, showChords, stems, LP: typed ? LP : null, typedInfo, view: 'fold' };
+    state.t1 = { H, notes, words, syl, lyrText, title: r.song.title, beatMul: 1, file: file.name, buf, times, kind: opts.kind, showChords, stems, LP: typed ? LP : null, typedInfo, view: 'fold', unitAnch: typed ? unitAnch : null };
     showStems(stems, r.song.title);
     $('o1chd').checked = showChords; $('chdNote').style.display = showChords ? 'none' : '';
     await applySong(r);
     const S1 = state.t1;
     T.results.score = { typed: typedInfo, sectionMarks: (S1.secMarks || []).map(m => [m.bar + 1, m.label]), fold: S1.foldInfo, printedLyrics: r.song.notes.map(n => n.lyric || '').join(''), file: file.name, sep: stems ? { ep: stems.ep, secs: +stems.secs.toFixed(1), chunks: stems.chunks } : null, lyrInfo, tempoInfo: H.tempoInfo, bpm: +H.bpm.toFixed(2), key: H.keyName, keyChroma: H.keyChroma || H.keyName, chordsShown: showChords, chordsInScore: state.t1.song.chords.length, meter: H.meter, beats: H.beats.length, notes: r.song.notes.length, bars: r.bars, syllables: syl.length, placed, octShift: oct, snapped, tune: seg.tune, times, words, lyrText, notesSec: notes.map(n => [+n.on.toFixed(3), +n.off.toFixed(3), n.pitch, n.lyric || '']), scoreNotesSec: r.song.notes.map(n => [+r.grid.time(n.u0 / 4 + r.b0).toFixed(3), +r.grid.time(n.u1 / 4 + r.b0).toFixed(3), n.pitch, n.lyric || '']), chordsBeat: H.chordsBeat.map(c => c.name), beatTimes: H.beats.map(b => +b.toFixed(3)), downbeatPhase: H.phase };
     progDone('p1', `완료 — ${fmtDur(times.total)} 걸렸어요`);
+    try { $('r1').scrollIntoView({ block: 'start' }); } catch { } // 2.4단계: 결과(통계·저장 버튼·악보)가 한 화면에 보이게
     return T.results.score;
   }
   // ① 2.3단계: MusicXML 악보 기준 (음원은 선택 — 박자 맞춤·노래 시작·코드 보충·③ 재생용)
@@ -306,6 +322,7 @@ const App = (() => {
     const S1 = state.t1;
     T.results.score = { mode: 'xml', withAudio: !!file, file: S1.file, part: M.vid, parts: M.parts, bars: ctx.barsU.length, notes: S1.song.notes.filter(n => !n.inst).length, instFill: M.nInstFill, key: M.keyName, fifths: M.fifths, bpm: M.bpm, meter: M.meter, chords: S1.song.chords.length, lyrics: S1.song.notes.filter(n => n.lyric).length, lyrSource: ctx.lyrSource, sections: ctx.sb.map(([si, b]) => [ctx.secs[si].label, b + 1]), skipped: [...ctx.skipped.keys()].map(si => ctx.secs[si].label), audio: audioInfo, lyrInfo, fold: S1.foldInfo, sheetLog: ctx.log, times, printedLyrics: S1.song.notes.map(n => n.lyric || '').join('') };
     progDone('p1', `완료 — ${fmtDur(times.total)} 걸렸어요 (MusicXML 악보 기준${file ? ' + 노래 파일' : ''})`);
+    try { $('r1').scrollIntoView({ block: 'start' }); } catch { }
     return T.results.score;
   }
   function showStems(stems, title) {
@@ -327,6 +344,15 @@ const App = (() => {
     const s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start();
     btn.dataset.label = label; btn.textContent = '■ 멈춤'; stemSrc = s; stemBtn = btn;
     s.onended = () => { if (stemSrc === s) { stemSrc = null; btn.textContent = label; } };
+  }
+  // 2.4단계: 노래 파일에서 소리가 실제로 끝나는 시각 (끝의 조용한 부분 빼고) — 후주 마디까지 악보에 남기려고
+  function musicEnd(x, sr) {
+    const W = Math.round(sr * 0.05), n = Math.floor(x.length / W); if (!n) return x.length / sr;
+    const rms = new Float32Array(n); let peak = 0;
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = i * W; k < (i + 1) * W; k++) s += x[k] * x[k]; rms[i] = Math.sqrt(s / W); if (rms[i] > peak) peak = rms[i]; }
+    const thr = peak * 0.01; // 최대 소리보다 40dB 작으면 조용함
+    let i = n - 1; while (i > 0 && rms[i] < thr) i--;
+    return (i + 1) * W / sr;
   }
   // build quantized song from analysis; beatMul 2 = half tempo (2 tracked beats per quarter), 0.5 = double
   function buildSong(H, notes, title, beatMul, keepLyr) {
@@ -355,9 +381,11 @@ const App = (() => {
       }
     }
     const lastNote = q.length ? q[q.length - 1].u1 : 0;
-    const endU = Math.ceil(Math.max(lastNote, 16) / (meter * 4)) * meter * 4;
-    const song = { title, fifths: H.fifths, mode: H.key.mode, meter, bpm, notes: q, chords: chords.filter(c => c.u < endU + meter * 4) };
-    return { song, bars: Math.ceil(Math.max(lastNote, ...song.chords.map(c => c.u + 1)) / (meter * 4)), b0, beats, grid };
+    let endU = Math.ceil(Math.max(lastNote, 16) / (meter * 4)) * meter * 4;
+    // 2.4단계: 마지막 노래 뒤 후주(반주만 있는 마디)도 소리가 끝날 때까지 마디로 남김
+    if (H.musicEnd) { let k = beats.length - 1; while (k > 0 && beats[k] > H.musicEnd) k--; const uEnd = Math.ceil(Math.max(0, k - b0) / meter) * meter * 4; if (uEnd > endU) endU = uEnd; }
+    const song = { title, fifths: H.fifths, mode: H.key.mode, meter, bpm, notes: q, chords: chords.filter(c => c.u < endU), nBars: endU / (meter * 4) };
+    return { song, bars: Math.max(endU / (meter * 4), Math.ceil(Math.max(lastNote, ...song.chords.map(c => c.u + 1)) / (meter * 4))), b0, beats, grid };
   }
   function nearestIdx(arr, t) { let lo = 0, hi = arr.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arr[m] <= t) lo = m; else hi = m; } return Math.abs(arr[lo] - t) <= Math.abs(arr[hi] - t) ? lo : hi; }
   // 2.3단계: 구간 연습기호 + 반복 정리 (데스크톱 v1.7.4 방식 — Sheet.foldCtx). S.song = 펼친 악보(MIDI·④용), S.shown = 화면·저장용
@@ -372,20 +400,28 @@ const App = (() => {
       S.song = flat; S.secMarks = S.sheetCtx.sb.map(([si, b]) => ({ bar: b, label: S.sheetCtx.secs[si].label }));
       map = res.map; nIn = res.nBarsIn; nOut = res.nBarsOut; unified = res.unifiedBars.length;
     } else {
-      S.secMarks = S.LP && S.LP.hasTags ? Form.sectionBars(song, S.LP) : [];
-      flat = { ...song, marks: {} };
+      // 2.4단계: 전주·간주·후주(노래 없는 마디)를 구간으로 표시 · 녹음에 없는 반복 구간 건너뛰기 · 음원 선율이 닮은 2절은 1절 음표로 맞춰 접기
+      let prep = null, base = song;
+      if (S.LP && S.LP.hasTags) {
+        prep = Sheet.audioPrep(song, S.LP, Form.sectionBars(song, S.LP), S.unitAnch, { unify: unify && style !== 'none' });
+        S.secMarks = prep.marks; base = prep.flat;
+      } else S.secMarks = Form.addInstrumental(song, [], { voice: S.kind === 'vocal' || !!S.stems });
+      flat = { ...base, marks: {} };
       for (const m of S.secMarks) if (m.label) (flat.marks[m.bar] = flat.marks[m.bar] || {}).reh = m.label;
-      if (S.secMarks.filter(m => m.label).length >= 2) {
-        res = Sheet.foldCtx(Sheet.ctxFromSong(song, S.LP, S.secMarks), { style, unify });
-        lines = res.log; folded = res.folded; map = res.map; nIn = res.nBarsIn; nOut = res.nBarsOut; unified = res.unifiedBars.length;
+      const autoN = S.secMarks.filter(m => m.auto).map(m => `${m.label}(${m.bar + 1}마디)`);
+      const pre = (autoN.length ? ['  전주·간주·후주 자동 표시 (노래 없는 마디): ' + autoN.join(', ')] : []).concat(prep ? prep.lines : []);
+      if (S.LP && S.LP.hasTags && S.secMarks.filter(m => m.label).length >= 2) {
+        const marksF = prep.marks.map(m => ({ ...m })); // 맞춘 2절 자리
+        res = Sheet.foldCtx(Sheet.ctxFromSong(prep.reg, S.LP, marksF), { style, unify });
+        lines = pre.concat(res.log); folded = res.folded; map = res.map; nIn = res.nBarsIn; nOut = res.nBarsOut; unified = res.unifiedBars.length;
         if (folded && !S.showChords) folded.chords = [];
-      } else if (style === 'none') lines = ['⑥ 반복 표기: 「펼쳐 쓰기」 — 처음부터 끝까지 펼쳐 씀'];
+      } else if (style === 'none') lines = pre.concat(['⑥ 반복 표기: 「펼쳐 쓰기」 — 처음부터 끝까지 펼쳐 씀']);
       else {
         const R = Form.findRepeats(song, null);
         let plans = R.plans;
         if (style === 'rep' && plans.some(p => p.kind === 'repeat')) plans = plans.filter(p => p.kind === 'repeat');
         if (style === 'ds' && plans.some(p => p.kind === 'ds')) plans = plans.filter(p => p.kind === 'ds');
-        lines = ['⑥ 가사 칸에 구간 이름이 없어 선율이 되풀이되는 곳을 찾았어요 (마디가 거의 같아야 접음)'].concat(R.log.map(l => '  ' + l));
+        lines = pre.concat(['⑥ 가사 칸에 구간 이름이 없어 선율이 되풀이되는 곳을 찾았어요 (마디가 거의 같아야 접음)']).concat(R.log.map(l => '  ' + l));
         if (plans.length) { const F = Form.fold(song, plans, S.secMarks); folded = F.song; map = F.map; nIn = F.nBarsIn; nOut = F.nBarsOut; }
       }
     }
@@ -404,6 +440,15 @@ const App = (() => {
     $('b1unfold').textContent = S.view === 'unfold' ? '접은 악보로 보기' : '펼친 악보로 보기';
     log('fold', { ...S.foldInfo, log: undefined });
   }
+  // 2.4단계: 악보 표기(빔·붙임줄·이음줄) 한 줄 — 데스크톱 v1.7.6 로그와 같은 말
+  function engraveNote() {
+    const E = Score.lastEngrave, box = $('foldLogTxt'); T.results.engrave = { ...E };
+    if (!box) return;
+    const old = box.querySelector('.eng'); if (old) old.remove();
+    const d = document.createElement('div'); d.className = 'eng';
+    d.textContent = `악보 표기(2.4): 8·16분음표를 박(4/4에서 8분음표만이면 반 마디)마다 빔으로 묶음 ${E.beams}묶음 · 박·마디 가운데를 넘는 음은 붙임줄로 나눔 · 쉼표는 박 위치에` + (E.held ? ` · 가사 없이 이어지는 같은 음 → 붙임줄 ${E.held}곳` : '') + (E.slurs ? ` · 한 글자 여러 음(멜리스마) 이음줄 ${E.slurs}곳` : '');
+    box.appendChild(d);
+  }
   function applyStatsOnly() {
     const S = state.t1, song = S.song, nLy = song.notes.filter(n => n.lyric).length;
     if (S.sheetCtx) {
@@ -421,7 +466,7 @@ const App = (() => {
     const S = state.t1; if (!S.showChords) r.song.chords = []; S.song = r.song; S.bars = r.bars; S.b0 = r.b0; S.beatsUsed = r.beats;
     $('tempoRow').style.display = S.sheetCtx ? 'none' : '';
     foldSong(S);
-    S.xml = Score.toMusicXML(S.shown);
+    S.xml = Score.toMusicXML(S.shown); engraveNote();
     applyStatsOnly();
     $('r1').style.display = '';
     $('b4from1').disabled = false;
@@ -483,7 +528,7 @@ const App = (() => {
     const reStyle = () => { const S = state.t1; if (!S || !S.song) return; S.view = 'fold'; refold(); };
     $('o1rstyle').onchange = reStyle; $('o1unify').onchange = reStyle;
     $('b1unfold').onclick = () => { const S = state.t1; if (!S || !S.song) return; S.view = S.view === 'unfold' ? 'fold' : 'unfold'; refold(); };
-    const refold = async () => { const S = state.t1; foldSong(S); S.xml = Score.toMusicXML(S.shown); applyStatsOnly(); try { await renderScore(S.xml); } catch (e) { log('osmd fail', e.message); } T.results.foldNow = { ...S.foldInfo, log: undefined, logText: S.foldInfo.log }; T.results.xmlLen = S.xml.length; T.results.refoldN = (T.results.refoldN || 0) + 1; };
+    const refold = async () => { const S = state.t1; foldSong(S); S.xml = Score.toMusicXML(S.shown); engraveNote(); applyStatsOnly(); try { await renderScore(S.xml); } catch (e) { log('osmd fail', e.message); } T.results.foldNow = { ...S.foldInfo, log: undefined, logText: S.foldInfo.log }; T.results.xmlLen = S.xml.length; T.results.refoldN = (T.results.refoldN || 0) + 1; };
     const lyrInfo1 = () => { const t = $('o1lyrtext').value; if (!t.trim()) { $('lyr1info').dataset.def = $('lyr1info').dataset.def || $('lyr1info').innerHTML; $('lyr1info').innerHTML = $('lyr1info').dataset.def; T.results.lyr1 = null; est1(); return; }
       $('lyr1info').dataset.def = $('lyr1info').dataset.def || $('lyr1info').innerHTML;
       const P = Form.parseLyrics(t); const tags = P.sections.filter(x => x.label);
@@ -663,6 +708,7 @@ const App = (() => {
     S.seek = t => { pos = t; if (filter) filter.sourcePosition = Math.round(t * sr); show(t); };
     S.getPos = () => pos;
     $('r3').style.display = ''; setUI(); show(0);
+    try { $('r3').scrollIntoView({ block: 'start' }); } catch { } // 2.4단계: 반주기 화면(격자·조절 버튼)이 한 화면에 보이게
     const exportMR = async (fmt) => {
       const lib = await loadST(), t0 = performance.now();
       prog('p3b', 'MR 만드는 중', 0);
@@ -753,6 +799,7 @@ const App = (() => {
       });
     }
     const syls = S1.notes.filter(n => n.lyric).map(n => ({ s: n.lyric, t0: n.on, t1: Math.max(n.on + 0.12, n.off) }));
+    T.results.banjugi = { from1: true, bars: bars.length, folded: !!(S1.fold && S1.shown !== S1.flat), labels: bars.map(b => b.label || '').filter(Boolean).slice(0, 400), secs: bars.filter(b => b.sec).map(b => [b.label, b.sec]), syls: syls.length };
     openBanjugi({ buf: S1.buf, H: S1.H, bars, lines: syls.length && S1.LP ? Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))) : lines, syls: syls.length ? syls : null, title: S1.title, acc: S1.stems ? S1.stems.acc : null });
   }
   // 2.3단계: ① 이 MusicXML 기준일 때 ③ — 화면 악보(접힌 것)를 연주 순서대로 펼쳐서: 음원이 있으면 음원을 틀고 마디를 음원 박에 맞춤, 없으면 악보대로 반주를 만듦
@@ -1001,6 +1048,7 @@ const App = (() => {
     document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
     t1Init(); t2Init(); t3Init(); t4Init();
     lyricAutoLabels().catch(e => log('plan fail', e.message));
+    T.dbg = { buildSong, applySong, foldSong }; // 시험용 (헤드리스 시험에서 같은 분석 결과로 다시 그리기)
     T.ready = true; T.sandboxed = sandboxed; log('ready', { sandboxed, origin: location.origin });
   }
   return { init, loadScript, state, showTab, saveFile, sandboxed, friendly, showError, lyrClick, lyrUpdate, renderScore, setView3 };

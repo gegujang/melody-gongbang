@@ -5,7 +5,7 @@
 <script>window.coi={coepCredentialless:()=>!!(window.chrome||window.netscape),quiet:true};</script>
 <script src="coi-serviceworker.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap">
+<link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Music&family=Noto+Sans+KR:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
 </head><body>
 <header><h1>🎼 멜로디공방</h1><span class="sub">노래 파일로 악보·반주·믹스를 만드는 작업실</span><span class="env" id="envBadge">확인 중…</span></header>
@@ -33,6 +33,7 @@
   <h2>① 노래 파일 → 악보 자동 제작</h2>
   <p class="lead noprint">MP3·WAV 노래를 올리면 <b>AI가 목소리와 반주를 나눈 뒤</b> 템포·조성·멜로디·코드·가사를 찾아 악보를 그려요. capella·MuseScore 등에서 만든 <b>MusicXML 악보</b>가 있으면 같이(또는 그것만) 넣으세요 — 음표·리듬·조표는 그 악보를 그대로 써요. 모든 처리는 <b>이 컴퓨터 안에서</b> 해요.</p>
   <div class="noprint">
+  <div class="t1grid"><div class="t1left">
   <div class="row duo">
     <label class="drop field" id="d1"><input type="file" id="f1" accept="audio/*,.mp3,.wav,.m4a"><b>🎵 노래 파일 (MP3·WAV)</b><br>또는 여기로 끌어다 놓기<span class="fname" id="f1n"></span></label>
     <label class="drop field" id="d1x"><input type="file" id="f1x" accept=".musicxml,.xml,.mxl"><b>🎼 MusicXML 악보 (선택)</b><br>capella·MuseScore 등에서 만든 악보<span class="fname" id="f1xn"></span></label>
@@ -50,13 +51,14 @@
     <div class="field"><span>가사 받아쓰기 (Whisper)</span><select id="o1lyr"></select></div>
     <div class="field"><span>제목</span><input type="text" id="o1title" placeholder="곡 제목"></div>
   </div>
+  </div><div class="t1right">
   <div class="lyrbox lyrin">
     <label class="field" for="o1lyrtext"><span>가사 넣기 (선택) — 넣으면 받아쓴 글 대신 <u>이 가사를 그대로</u> 악보에 써요</span></label>
     <textarea id="o1lyrtext" rows="6" placeholder="[Intro]&#10;[Verse1]&#10;이제는 안녕 초록빛 숲으로&#10;[Chorus]&#10;시원한 바람을 품에 가득 안고&#10;[Interlude]&#10;[Verse2]&#10;…"></textarea>
     <div class="hint" id="lyr1info">구간 이름은 [ ] 안에 써요: <b>[Intro] [Verse1] [Pre-Chorus] [Chorus] [Interlude] [Verse2] [Bridge] [Outro]</b> · <b>1절 · 후렴 · 간주</b>도 돼요 (오타는 알아서 고쳐 읽어요). 가사 없이 이름만 쓴 구간은 <b>연주 구간</b>이라 가사를 붙이지 않아요. MusicXML에 가사가 이미 있으면 그 가사를 쓰고, 여기 글은 구간 이름을 찾는 데 써요 (악보 가사와 많이 다르면 이 글로 바꿔요).</div>
   </div>
-  <div class="note info est" id="est1">⏱ 예상 시간 계산 중…</div>
-  <div class="row"><button class="big huge" id="b1go" disabled>악보 만들기</button></div>
+  </div></div>
+  <div class="row t1go"><button class="big huge" id="b1go" disabled>악보 만들기</button><div class="note info est" id="est1">⏱ 예상 시간 계산 중…</div></div>
   <div class="prog" id="p1"><div class="bar"><i></i></div><div class="txt"></div></div>
   <div id="w1"></div>
   </div>
@@ -67,27 +69,22 @@
       <div class="row"><button class="btn" id="b1vocplay">▶ 보컬 듣기</button><button class="big" id="b1voc">보컬만 저장 (WAV)</button><button class="btn" id="b1mrplay">▶ 반주 듣기</button><button class="big" id="b1mr">반주(MR)만 저장 (WAV)</button></div>
       <div class="hint" id="stemInfo"></div>
     </div>
-    <div class="row noprint">
-      <label class="chk"><input type="checkbox" id="o1chd" checked>악보에 코드 표시</label>
-      <span class="note" id="chdNote" style="display:none;margin:0">보컬만 올린 파일은 반주가 없어서 코드가 잘 맞지 않아요. 그래서 <b>코드를 숨겼어요</b>. 보고 싶으면 왼쪽 칸을 누르세요.</span>
-    </div>
     <div class="row noprint foldrow">
       <div class="field rstyle"><span>반복 표기 방법 (2절·후렴)</span><select id="o1rstyle"><option value="auto">자동 — 더 많이 줄어드는 쪽</option><option value="rep">되돌이표 ‖: :‖ 우선</option><option value="ds">D.S. al Coda 우선</option><option value="none">펼쳐 쓰기 (접지 않음)</option></select></div>
       <label class="chk"><input type="checkbox" id="o1unify" checked>조금 다른 2절도 접기</label>
       <button class="btn" id="b1unfold">펼친 악보로 보기</button>
+      <label class="chk"><input type="checkbox" id="o1chd" checked>악보에 코드 표시</label>
     </div>
+    <div class="note noprint" id="chdNote" style="display:none">보컬만 올린 파일은 반주가 없어서 코드가 잘 맞지 않아요. 그래서 <b>코드를 숨겼어요</b>. 보고 싶으면 「악보에 코드 표시」 칸을 누르세요.</div>
     <div class="foldsum noprint" id="foldSum"></div>
     <details class="noprint foldlog" id="foldLog"><summary>반복 구간 찾기 결과 (왜 접었는지 / 안 접었는지)</summary><div id="foldLogTxt"></div></details>
-    <div class="row noprint" id="tempoRow">
-      <span style="font-weight:700">템포가 두 배/절반으로 잡혔으면:</span>
-      <button class="btn" id="b1half">템포 ÷2</button><button class="btn" id="b1dbl">템포 ×2</button>
-    </div>
     <div class="row noprint">
       <button class="big" id="b1xml">MusicXML 저장</button>
       <button class="big" id="b1mid">MIDI 저장</button>
       <button class="big" id="b1pdf">PDF로 저장 / 인쇄</button>
       <button class="btn" id="b1to3">③ 반주기로 열기</button>
       <button class="btn" id="b1to4">④ 노래 만들기로 보내기</button>
+      <span class="tempoRow" id="tempoRow"><span style="font-weight:700">템포가 두 배/절반이면:</span> <button class="btn" id="b1half">템포 ÷2</button> <button class="btn" id="b1dbl">템포 ×2</button></span>
     </div>
     <div class="fallback noprint" id="fb1"></div>
     <div class="printarea"><div id="scoreBox"></div></div>
@@ -148,12 +145,14 @@
       <div class="lyric2" id="k3l2"></div>
       <input type="range" class="seek" id="k3seek" min="0" max="1000" value="0">
       <div style="text-align:right;font-size:1rem;color:#b8c4dd" id="k3t">0:00 / 0:00</div>
+      <div class="ctlrow">
       <div class="ctl">
         <button class="big" id="k3play">▶ 재생</button>
         <button class="btn" id="k3kd">키 ♭ 내림</button><span class="val" id="k3kv">원키</span><button class="btn" id="k3ku">키 ♯ 올림</button>
       </div>
       <div class="ctl">
         <span style="font-weight:700">빠르기</span><button class="btn" id="k3td">− 느리게</button><span class="val" id="k3tv">100%</span><button class="btn" id="k3tu">+ 빠르게</button>
+      </div>
       </div>
       <div class="ctl">
         <button class="btn" id="k3a">구간 A</button><button class="btn" id="k3b">구간 B</button><button class="btn" id="k3ab0">반복 해제</button><span id="k3abv" style="font-size:1rem"></span>
@@ -225,7 +224,7 @@
   </div>
 </section>
 </main>
-<footer>멜로디공방 · 2.3단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음). <a href="#" id="firstUseAgain">처음 사용 안내 다시 보기</a><br>사용한 공개 기술: Demucs v4 htdemucs_ft (Meta · 코드 MIT, 가중치 CC BY-NC 4.0 — 개인·비상업용) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·Hugging Face에서 내려받아요.</footer>
+<footer>멜로디공방 · 2.4단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음). <a href="#" id="firstUseAgain">처음 사용 안내 다시 보기</a><br>사용한 공개 기술: Demucs v4 htdemucs_ft (Meta · 코드 MIT, 가중치 CC BY-NC 4.0 — 개인·비상업용) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·Hugging Face에서 내려받아요.</footer>
 <script src="dsp.js"></script>
 <script src="form.js"></script>
 <script src="sheet.js"></script>

@@ -1149,11 +1149,138 @@ const Sheet = (() => {
   function secsFromLP(LP) {
     return LP.sections.map((s, si) => ({ label: s.label || (s.tag ? s.tag : (s.kind === 'verse' ? 'Verse' : s.kind)), kind: s.kind === 'other' ? String(s.tag || '').toLowerCase().replace(/[\s\d]+$/, '') : s.kind, lines: s.lines, si }));
   }
+  // =============================================================== 2.4단계: 음원 경로 접기 준비
+  /** 소리 선율 닮음: 두 블록(마디 a, b부터 n마디)의 16분음표 칸마다 울리는 음이 같은지 (옥타브 무시, 앞뒤 한 칸 허용).
+      채보(음표 나누기)가 회차마다 달라도 실제로 부른 선율이 같으면 높게 나옴 */
+  function soundSim(notes, barLen, a, b, n) {
+    const P = new Map();
+    for (const x of notes) if (!x.inst) for (let u = x.u0; u < x.u1; u++) P.set(u, x.pitch);
+    const at = u => P.has(u) ? P.get(u) : null, same = (p, q) => p != null && q != null && ((p - q) % 12 + 12) % 12 === 0;
+    let cnt = 0, hit = 0;
+    for (let t = 0; t < n * barLen; t++) {
+      const pa = at(a * barLen + t), pb = at(b * barLen + t);
+      if (pa == null && pb == null) continue;
+      cnt++;
+      const ok = pa != null ? [-1, 0, 1].some(d => same(pa, at(b * barLen + t + d))) : [-1, 0, 1].some(d => same(pb, at(a * barLen + t + d)));
+      if (ok) hit++;
+    }
+    return cnt ? hit / cnt : 0;
+  }
+  const REG_SIM = 0.5, REG_MIN = 0.26, REG_MARGIN = 0.08;
+  /** 음원 경로(가사 칸에 구간 이름이 있을 때). song: 16분 단위 음표(sylIdx = 넣은 가사 글자 번호), LP, marks: Form.sectionBars, anch: 글자마다 받아쓰기로 시각을 찾았는지
+      (1) 녹음에 없는 반복 구간(가사가 앞 구간과 똑같은데 받아쓰기에서 거의 못 찾음) → 가사·구간 표시를 뺌 (데스크톱 v1.7.4와 같은 생각)
+      (2) o.unify: 같은 이름의 나중 구간이 음원 선율로 1번째와 닮았으면(채보가 회차마다 조금 달라도) 1번째 음표로 맞추고 그 회차 가사를 다시 붙임 → 접기 엔진이 되돌이표·D.S.로 접음
+      → {flat, reg, marks, lines} */
+  function audioPrep(song, LP, marks, anch, o = {}) {
+    const barLen = (song.meter || 4) * 4, U = LP.units, secs = LP.sections, lines = [];
+    const nBars = Math.max(song.nBars || 0, Math.ceil(Math.max(barLen, ...song.notes.map(n => n.u1)) / barLen));
+    const secOf = n => (n.sylIdx != null && U[n.sylIdx] && n.lyric) ? U[n.sylIdx].sec : null;
+    const lab = (si, k) => (secs[si].label || secs[si].kind) + (k > 1 ? `(${k}번째)` : '');
+    const nth = si => secs.slice(0, si + 1).filter(x => x.kind === secs[si].kind && x.n).length;
+    const sameLines = (a, b) => a.length === b.length && a.every((l, i) => l.join('') === b[i].join(''));
+    // (1) 녹음에 없는 반복 구간
+    const skipped = new Set();
+    if (anch && anch.length === U.length) secs.forEach((s2, si) => {
+      if (!s2.n) return;
+      const s1i = secs.findIndex((x, k) => k < si && x.kind === s2.kind && x.n && sameLines(x.lines, s2.lines));
+      if (s1i < 0) return;
+      const a2 = anch.slice(s2.i0, s2.i1).filter(Boolean).length, a1 = anch.slice(secs[s1i].i0, secs[s1i].i1).filter(Boolean).length;
+      if (a2 <= Math.max(1, 0.15 * s2.n) && a1 >= 0.4 * secs[s1i].n) {
+        skipped.add(si);
+        lines.push(`  ⚠ ${lab(si, nth(si))}는 녹음에 없는 것 같아요: 가사가 ${lab(s1i, 1)}와 똑같은데 받아쓰기에서 ${s2.n}글자 중 ${a2}글자만 찾음 → 가사 칸의 이 부분은 건너뜀`);
+      }
+    });
+    const strip = n => { if (secOf(n) != null && skipped.has(secOf(n))) { const y = { ...n, lyric: '' }; delete y.sylIdx; return y; } return n; };
+    const flat = { ...song, notes: song.notes.map(strip) };
+    let mk = marks.filter(m => !(m.si >= 0 && skipped.has(m.si))).map(m => ({ ...m }));
+    if (!o.unify) return { flat, reg: flat, marks: mk, lines, skipped: [...skipped] };
+    // (2) 나중 회차를 1번째 음표로 맞춤
+    let notes = flat.notes.slice();
+    const ext = si => {
+      const ly = notes.filter(n => secOf(n) === si); if (!ly.length) return null;
+      const m = mk.find(x => x.si === si), u0 = Math.min(...ly.map(n => n.u0)), u1 = Math.max(...ly.map(n => n.u0));
+      const start = m ? m.bar : Math.floor(u0 / barLen) + ((u0 % barLen) > barLen / 2 ? 1 : 0);
+      return { start, last: Math.floor(u1 / barLen), u0 };
+    };
+    const firstOf = {}, lastOff = {};
+    secs.forEach((s2, si) => {
+      if (!s2.n || skipped.has(si)) return;
+      if (!(s2.kind in firstOf)) { firstOf[s2.kind] = si; return; }
+      const s1 = firstOf[s2.kind], e1 = ext(s1), e2 = ext(si), name = `${lab(si, nth(si))} ↔ ${lab(s1, 1)}`;
+      if (!e1 || !e2) return;
+      const n = e1.last - e1.start + 1;
+      if (n < 2) return;
+      const l1 = secs[s1].lines, l2 = s2.lines;
+      if (l1.length !== l2.length) { lines.push(`  음원 선율 맞추기 ${name}: 가사 줄 수 다름 (${l1.length} vs ${l2.length}줄) → 그대로 둠`); return; }
+      const dl = l1.findIndex((l, k) => Math.abs(l.length - l2[k].length) > UNI_SYL);
+      if (dl >= 0) { lines.push(`  음원 선율 맞추기 ${name}: ${dl + 1}번째 줄 음절 수 차이 큼 (${l1[dl].length} vs ${l2[dl].length}) → 그대로 둠`); return; }
+      // 2번째 자리: 가사로 찾은 시작 마디 ±3마디 안에서 선율이 가장 닮은 곳 (받아쓰기 시각이 몇 마디 어긋나는 일이 있어서).
+      //   바로 앞 노래 구간을 이미 맞췄으면 같은 간격(1번째→2번째 마디 차이)을 우선
+      let best = null, pv = si - 1;
+      while (pv >= 0 && (!secs[pv].n || skipped.has(pv))) pv--;
+      const pref = pv >= 0 && lastOff[pv] != null && secs[pv].kind !== s2.kind ? e1.start + lastOff[pv] : null;
+      for (let d = -3; d <= 3; d++) {
+        const b2 = e2.start + d;
+        if (b2 <= e1.last || b2 + n > nBars) continue;
+        const sim = soundSim(notes, barLen, e1.start, b2, n);
+        const key = sim + (b2 === pref ? 0.1 : 0) - 0.01 * Math.abs(d);
+        if (!best || key > best[3]) best = [sim, b2, d, key];
+      }
+      if (!best) return;
+      const [sim, b2] = best;
+      // 기준: 같은 1번째 마디들을 곡의 다른 자리들과 비교한 값(우연히 닮은 정도)보다 뚜렷이 높아야 함.
+      //   채보 잡음이 많은 음원(간이 분리)은 진짜 반복도 30~50%쯤이라 고정 기준 대신 곡마다 잼 (가사 칸의 같은 구간 이름·줄 수가 이미 반복이라고 말해 줌)
+      const nulls = [];
+      for (let b = 0; b + n <= nBars; b++) if (Math.abs(b - b2) > 2 && Math.abs(b - e1.start) >= n) nulls.push(soundSim(notes, barLen, e1.start, b, n));
+      nulls.sort((x, y) => x - y);
+      const p90 = nulls.length ? nulls[Math.floor(0.9 * (nulls.length - 1))] : 0, thr = Math.min(REG_SIM, Math.max(REG_MIN, p90 + REG_MARGIN)) - (b2 === pref ? 0.04 : 0);
+      const head = `  음원 선율 맞추기 ${name} (${b2 + 1}–${b2 + n}마디 ↔ ${e1.start + 1}–${e1.start + n}마디): 부른 선율 ${pct(sim)} (다른 자리와는 보통 ${pct(p90)} 이하 → 기준 ${pct(thr)})`;
+      if (sim < thr) { lines.push(head + ` → 그대로 둠`); return; }
+      // 2번째 자리: 다른 구간 가사 음표가 시작하는 곳 앞까지
+      const A0 = e1.start * barLen, B0 = b2 * barLen, D = B0 - A0;
+      const otherU = notes.filter(x => x.lyric && secOf(x) !== si && secOf(x) != null && x.u0 >= B0).map(x => x.u0);
+      const endU = Math.min((b2 + n) * barLen, ...(otherU.length ? [Math.min(...otherU)] : []));
+      // 1번째의 못갖춘마디(앞 마디 끝에서 시작하는 첫 가사)도 같이 옮김 → 2번째도 같은 자리에서 시작
+      const pk1 = notes.filter(x => secOf(x) === s1 && x.u0 < A0 && x.u0 >= A0 - barLen / 2);
+      const C0 = pk1.length ? Math.min(...pk1.map(x => x.u0)) + D : B0;
+      // 2번째 가사 중 바로 앞 반 마디 안(못갖춘마디)에 있는 글자는 그대로(1번째에 못갖춘마디가 없을 때만), 나머지(자리 밖으로 어긋난 것 포함)는 1번째 음표 복사본에 줄마다 다시 붙임
+      const lo2 = pk1.length ? C0 : B0 - barLen / 2;
+      const keepOut = notes.filter(x => !(x.u0 >= C0 && x.u0 < endU && (secOf(x) === si || secOf(x) == null))).map(x => {
+        if (secOf(x) === si && !(x.u0 >= lo2 && x.u0 < endU)) { const y = { ...x, lyric: '' }; delete y.sylIdx; return y; }
+        if (x.u0 < C0 && x.u1 > C0) return { ...x, u1: C0 };
+        return x;
+      });
+      const keptU = new Set(keepOut.filter(x => secOf(x) === si).map(x => x.sylIdx));
+      const copies = notes.filter(x => x.u0 + D >= C0 && x.u0 + D < endU && (secOf(x) === s1 || (secOf(x) == null && x.u0 >= A0)) && !x.inst).map(x => {
+        const y = { ...x, u0: x.u0 + D, u1: Math.min(x.u1 + D, endU), unified: true, src: x }; y.lyric = ''; delete y.sylIdx; return y;
+      });
+      let ok = true, nsyl = 0, why = '';
+      for (let li = 0; li < l2.length && ok; li++) {
+        const want = U.map((u, ui) => ({ u: u.s, ui })).filter(x => U[x.ui].sec === si && U[x.ui].line === li && !keptU.has(x.ui));
+        if (!want.length) continue;
+        const own = copies.map((c, k) => [c, k]).filter(([c]) => secOf(c.src) === s1 && U[c.src.sylIdx].line === li);
+        if (!own.length) { ok = false; why = `${lab(s1, 1)} ${li + 1}번째 줄 음표가 2번째 자리에 없음`; break; }
+        const k0 = own[0][1], k1 = own[own.length - 1][1];
+        const span = copies.slice(k0, k1 + 1);
+        const [fit] = melismaFit(span.map(c => ({ u0: c.u0, u1: c.u1, pm: c.pitch })), want);
+        fit.forEach((f, z) => { if (f.ly) { span[z].lyric = f.ly.u; span[z].sylIdx = f.ly.ui; nsyl++; } });
+      }
+      if (!ok) { lines.push(head + ` · ${why} → 그대로 둠`); return; }
+      for (const c of copies) delete c.src;
+      const clash = copies.filter(c => keepOut.some(x => x.u0 < c.u1 && c.u0 < x.u1));
+      notes = keepOut.concat(copies.filter(c => !clash.includes(c))).sort((x, y) => x.u0 - y.u0);
+      const m2 = mk.find(x => x.si === si); if (m2) m2.bar = b2;
+      lastOff[si] = b2 - e1.start;
+      lines.push(head + ` → 1번째 음표로 맞추고 2번째 가사 ${nsyl}음절을 다시 붙임 (원래 채보는 「펼친 악보로 보기」·「조금 다른 2절도 접기」 끄기에서 볼 수 있어요)`);
+    });
+    mk = mk.slice().sort((x, y) => x.bar - y.bar);
+    return { flat, reg: { ...flat, notes }, marks: mk, lines, skipped: [...skipped] };
+  }
   /** 노래(음원) 경로: 화면 악보 song + 넣은 가사 → 접기용 ctx */
   function ctxFromSong(song, LP, secMarks) {
     const barLen = (song.meter || 4) * 4;
     const lastU = Math.max(barLen, ...song.notes.map(n => n.u1), ...(song.chords || []).map(c => c.u + 1));
-    const nBars = Math.ceil(lastU / barLen), barsU = []; for (let i = 0; i < nBars; i++) barsU.push([i * barLen, barLen]);
+    const nBars = Math.max(song.nBars || 0, Math.ceil(lastU / barLen)), barsU = []; for (let i = 0; i < nBars; i++) barsU.push([i * barLen, barLen]);
     const secs = secsFromLP(LP);
     const ev = song.notes.map(n => {
       const e = { u0: n.u0, u1: n.u1, pm: n.pitch, src: n };
@@ -1162,7 +1289,11 @@ const Sheet = (() => {
       if (u && n.lyric) { e.sec = u.sec; e.lin = u.sec + ':' + u.line; }
       return e;
     });
-    const sb = (secMarks || []).filter(m => m.bar != null && (m.label || m.instrumental)).map(m => [m.si, m.bar]).filter((x, k, A) => k === 0 || x[1] > A[k - 1][1]);
+    // 2.4단계: 자동으로 찾은 전주·간주·후주(si = -1)는 가사 없는 구간으로 덧붙임
+    const sb = (secMarks || []).filter(m => m.bar != null && (m.label || m.instrumental)).map(m => {
+      if (m.si != null && m.si >= 0) return [m.si, m.bar];
+      secs.push({ label: m.label, kind: m.kind || 'interlude', lines: [], si: secs.length, auto: true }); return [secs.length - 1, m.bar];
+    }).filter((x, k, A) => k === 0 || x[1] > A[k - 1][1]);
     const chords = (song.chords || []).map(c => ({ u: c.u, root: c.root, q: c.q }));
     return { ev, barsU, barLen, chords, secs, sb, hasTags: true, LP, log: [], fromAudio: true, meta: { title: song.title, fifths: song.fifths, mode: song.mode, meter: song.meter || 4, bpm: song.bpm } };
   }
@@ -1283,6 +1414,6 @@ const Sheet = (() => {
     return { mul, k: kk, off, score, second, ratio, toTime: u => grid.time((u / 4) * mul * kk + off), toU: t => (grid.pos(t) - off) / (mul * kk) * 4, grid };
   }
 
-  return { partsOf, fromMusicXML, ctxFromSong, foldCtx, alignAudio, readXML, readPart, linearize, melismaFit, applyLyrics3, meloBlock, marksToInfo, MEL2, unitsOf };
+  return { partsOf, fromMusicXML, ctxFromSong, audioPrep, soundSim, foldCtx, alignAudio, readXML, readPart, linearize, melismaFit, applyLyrics3, meloBlock, marksToInfo, MEL2, unitsOf };
 })();
 if (typeof module !== 'undefined') module.exports = Sheet;

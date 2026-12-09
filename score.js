@@ -148,35 +148,143 @@ const Score = (() => {
     function mk(step, alter) { const oct = Math.floor((midi - alter) / 12) - 1; return { step, alter, octave: oct }; }
   }
   const TYPES = { 1: ['16th', 0], 2: ['eighth', 0], 3: ['eighth', 1], 4: ['quarter', 0], 6: ['quarter', 1], 8: ['half', 0], 12: ['half', 1], 16: ['whole', 0] };
-  // split a span [a,b) inside one bar into representable, beat-friendly pieces
+  // 2.4단계: 데스크톱 v1.7.6 (Finale / Songscription 식) 박 나누기 — 4/4에서 마디 가운데(3박)를 넘는 음은 붙임줄로 나눔
+  //   (1박에서 시작하는 2분·점2분·온음표, 2박에서 시작하는 점2분음표는 그대로). 8-4-8 당김음은 그대로.
+  const VALS = [16, 12, 8, 6, 4, 3, 2, 1];
   function pieces(a, b, barLen) {
+    const ok = (v, p) => {
+      const r = p % 4;
+      if (barLen === 16 && p < 8 && 8 < p + v && !(p === 0 || (v === 12 && p === 4))) return false;
+      if (v === 16) return p === 0;
+      if (v === 12) return p === 0 || p === 4;
+      if (v === 8) return r === 0;
+      if (v === 6 || v === 4) return p % 2 === 0;
+      if (v === 3) return r === 0 || r === 1;
+      if (v === 2) return r <= 2;
+      return true;
+    };
     const out = []; let p = a;
     while (p < b) {
-      let best = 1;
-      for (const d of [16, 12, 8, 6, 4, 3, 2, 1]) {
-        if (p + d > b || !TYPES[d]) continue;
-        if (d === 16 && (p % 16 !== 0 || barLen !== 16)) continue;
-        if ((d === 8 || d === 12) && p % 4 !== 0) continue;
-        if (d === 12 && p % 8 !== 0 && barLen === 16) continue;
-        if ((d === 4 || d === 6) && p % 2 !== 0) continue;
-        if (d === 8 && barLen === 16 && p % 8 === 4) continue; // avoid half note across bar middle
-        best = d; break;
-      }
-      out.push([p, p + best]); p += best;
+      // 2.4: 뒷박(8분)에서 시작해 다음 박부터 한 음표(2분·점2분)로 끝까지 가면 8분 + 그 음표 (Songscription 77마디처럼)
+      if (p % 4 === 2 && p + 2 < b && b - (p + 2) >= 8 && VALS.includes(b - (p + 2)) && b <= barLen && ok(b - (p + 2), p + 2)) { out.push([p, p + 2]); p += 2; continue; }
+      let d = 1; for (const v of VALS) if (p + v <= b && p + v <= barLen && ok(v, p)) { d = v; break; } out.push([p, p + d]); p += d;
     }
     return out;
+  }
+  // 쉼표는 점 없이 박 단위로 (2분쉼표는 1·3박에서만, 4분쉼표는 박 위에서만) — 데스크톱 v1.7.6 rest_pieces_r
+  function restPieces(a, b, barLen) {
+    const out = []; let p = a;
+    while (p < b) {
+      let d = 1;
+      for (const v of [16, 8, 4, 2, 1]) {
+        if (p + v > b || p + v > barLen || p % v) continue;
+        if (v === 16 && !(p === 0 && barLen === 16)) continue;
+        if (v === 8 && !(p === 0 || (p === 8 && barLen === 16))) continue;
+        d = v; break;
+      }
+      out.push([p, p + d]); p += d;
+    }
+    return out;
+  }
+  // 빔 묶기 (데스크톱 v1.7.6 beam_marks): 한 박씩. 4/4에서 반 마디가 모두 점 없는 8분음표(쉼표 포함)면 한 묶음(최대 4개),
+  // 2/4는 마디 전체, 3/4는 8분음표 여섯 개면 한 묶음. 쉼표에서 끊김. 16분음표 둘째 빔은 이웃끼리, 외톨이는 갈고리.
+  //   items: [{p, len, t, dot, rest}] (마디 안 위치·16분 단위) → Map(index → [[level, 'begin'|'continue'|'end'|'forward hook'|'backward hook']])
+  const BLEV = { eighth: 1, '16th': 2 };
+  function beamMarks(items, full, q4 = 4) {
+    const plain8 = it => it.t === 'eighth' && !it.dot;
+    const segLen = full % q4 ? ((full / (q4 / 2)) % 3 === 0 ? 3 * (q4 / 2) : q4) : q4;
+    const seg = i => {
+      const mp = items[i].p;
+      if (full === 4 * q4) { const h = Math.floor(mp / (2 * q4)); if (items.filter(it => Math.floor(it.p / (2 * q4)) === h).every(plain8)) return 'h' + h; }
+      else if (full === 2 * q4) { if (items.every(plain8)) return 'bar'; }
+      else if (full === 3 * q4) { if (items.every(it => plain8(it) && !it.rest)) return 'bar'; }
+      return 'b' + Math.floor(mp / segLen);
+    };
+    const groups = []; let cur = [], curSeg = null;
+    items.forEach((it, i) => {
+      const lev = BLEV[it.t] || 0;
+      if (it.rest || !lev) { if (cur.length > 1) groups.push(cur); cur = []; curSeg = null; return; }
+      const sg = seg(i);
+      if (cur.length && sg !== curSeg) { if (cur.length > 1) groups.push(cur); cur = []; }
+      cur.push(i); curSeg = sg;
+    });
+    if (cur.length > 1) groups.push(cur);
+    const marks = new Map();
+    for (const g of groups) {
+      g.forEach((i, k) => marks.set(i, [[1, k === 0 ? 'begin' : k === g.length - 1 ? 'end' : 'continue']]));
+      const top = Math.max(...g.map(i => BLEV[items[i].t]));
+      for (let lv = 2; lv <= top; lv++) {
+        const has = g.map(i => BLEV[items[i].t] >= lv);
+        let j = 0;
+        while (j < g.length) {
+          if (!has[j]) { j++; continue; }
+          let r = j; while (r + 1 < g.length && has[r + 1]) r++;
+          if (r > j) for (let t = j; t <= r; t++) marks.get(g[t]).push([lv, t === j ? 'begin' : t === r ? 'end' : 'continue']);
+          else {
+            const unit = q4 / (2 ** lv);
+            const hk = j === 0 ? 'forward hook' : j === g.length - 1 ? 'backward hook' : (items[g[j]].p % (2 * unit) === 0 ? 'forward hook' : 'backward hook');
+            marks.get(g[j]).push([lv, hk]);
+          }
+          j = r + 1;
+        }
+      }
+    }
+    return marks;
+  }
+  // 화면 악보 다듬기 (데스크톱 v1.7.6 engrave_prep — 음표·MIDI는 그대로, 악보 그림만):
+  //  · 길게 끄는 소리: 가사 없는 음이 바로 앞 가사 음과 같은 높이로 틈 없이 이어지고 뒤가 다음 가사이거나 쉼표 → 붙임줄
+  //  · 멜리스마: 한 글자를 여러 음으로 (뒤 음들에 어느 줄에도 가사 없음, 틈 없음, 바로 다음 가사, 2박 안 3음 이하) → 이음줄
+  const sungN = n => [n.lyric, n.lyric2, ...Object.values(n.lyricN || {})].some(x => x && x !== MEL2_);
+  const MEL2_ = '\u2027';
+  const lastEngrave = { beams: 0, held: 0, slurs: 0 };
+  function engravePrep(notes, marks, barLen) {
+    let held = 0, slurs = 0;
+    if (!notes.some(n => n.lyric)) return { held, slurs };
+    const N = notes.length, stopAt = new Set();
+    for (const [b, m] of Object.entries(marks || {})) if (m.bwd || m.endStop || m.ds || m.tocoda || m.fine) stopAt.add((+b + 1) * barLen);
+    for (const [b, m] of Object.entries(marks || {})) if (m.fwd || m.endStart || m.coda || m.segno) stopAt.add(+b * barLen);
+    for (let i = 1; i < N; i++) {
+      const a = notes[i - 1], b = notes[i];
+      if (b.tiePrev || a.tieNext || a.inst || b.inst) continue;
+      if (a.u1 !== b.u0 || a.pitch !== b.pitch || !a.lyric || sungN(b) || stopAt.has(b.u0)) continue;
+      const c = notes[i + 1];
+      if (c && c.u0 === b.u1 && !sungN(c)) continue;
+      a.tieNext = true; b.tiePrev = true; a._held = true; held++;
+    }
+    let i = 0;
+    while (i < N) {
+      const a = notes[i];
+      if (!a.lyric || a.inst) { i++; continue; }
+      let j = i;
+      while (j + 1 < N && notes[j + 1].u0 === notes[j].u1 && !notes[j + 1].inst && !sungN(notes[j + 1]) && !stopAt.has(notes[j + 1].u0)) j++;
+      if (j > i) {
+        const run = notes.slice(i, j + 1);
+        let moves = 0, cnt = 0;
+        for (let k = 1; k < run.length; k++) { if (run[k].pitch !== run[k - 1].pitch) moves++; if (!(run[k].tiePrev && run[k].pitch === run[k - 1].pitch)) cnt++; }
+        const nxt = notes[j + 1];
+        const bounded = !!nxt && nxt.u0 === notes[j].u1 && !!nxt.lyric;
+        const tail = (!nxt || nxt.u0 > notes[j].u1) && cnt <= 2 && notes[j].u1 - notes[i + 1].u0 <= 8;
+        const short = cnt <= 3 && notes[j].u1 - notes[i + 1].u0 <= 8;
+        if (moves && short && (bounded || tail)) { a._slurStart = true; notes[j]._slurStop = true; slurs++; }
+      }
+      i = j > i ? j + 1 : i + 1;
+    }
+    return { held, slurs };
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   const KIND = { '': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh', 'sus4': 'suspended-fourth', 'sus2': 'suspended-second', '6': 'major-sixth', 'm6': 'minor-sixth', 'dim': 'diminished', 'aug': 'augmented', '9': 'dominant-ninth' };
   const MEL2 = '\u2027'; // 2.3단계: 2절에서 새 글자 없이 앞 글자를 늘이는 음표
 
   /** song: {title, fifths, mode, meter, bpm, notes:[{u0,u1,pitch,lyric}], chords:[{u, root, q}] } (16ths from bar 1 start) */
-  function toMusicXML(song) {
+  function toMusicXML(song, opts = {}) {
     const M = song.meter || 4, barLen = M * 4, fifths = song.fifths;
     const lastU = Math.max(barLen, ...song.notes.map(n => n.u1), ...(song.chords || []).map(c => c.u + 1));
     const nBars = Math.max(song.nBars || 0, Math.ceil(lastU / barLen));
     let x = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0">\n<work><work-title>${esc(song.title || '제목 없음')}</work-title></work>\n<identification><encoding><software>참아찌뮤직스튜디오 Web (데모)</software></encoding></identification>\n<defaults><word-font font-family="Noto Sans KR" font-weight="bold" font-size="13"/><lyric-font font-family="Noto Sans KR" font-weight="bold" font-size="13"/></defaults>\n<part-list><score-part id="P1"><part-name print-object="no">멜로디</part-name></score-part></part-list>\n<part id="P1">\n`;
-    const notes = song.notes.slice().sort((a, b) => a.u0 - b.u0), chords = (song.chords || []).slice().sort((a, b) => a.u - b.u);
+    const notes = song.notes.map(n => ({ ...n })).sort((a, b) => a.u0 - b.u0), chords = (song.chords || []).slice().sort((a, b) => a.u - b.u);
+    // 2.4단계: 악보 그림 다듬기 (붙임줄·이음줄) — 펼친 확인용 복사본(engrave:false)에는 안 함
+    const eg = opts.engrave === false ? { held: 0, slurs: 0 } : engravePrep(notes, song.marks, barLen);
+    let nBeam = 0;
     for (let m = 0; m < nBars; m++) {
       const s = m * barLen, e = s + barLen;
       const mk = (song.marks || {})[m] || {};
@@ -194,17 +302,20 @@ const Score = (() => {
       const els = []; let p = s;
       const curAlt = {};
       for (const v of ev) {
-        if (v.a > p) pieces(p - s, v.a - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true }));
+        if (v.a > p) restPieces(p - s, v.a - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true }));
         const ps = pieces(v.a - s, v.b - s, barLen);
-        ps.forEach(([a, b], i) => els.push({ a: a + s, b: b + s, n: v.n, tieStart: !(v.last && i === ps.length - 1) || !!(v.n.tieNext && v.last && i === ps.length - 1), tieStop: !(v.first && i === 0) || !!(v.n.tiePrev && v.first && i === 0), lyric: v.first && i === 0 ? v.n.lyric : null, lyric2: v.first && i === 0 ? v.n.lyric2 : null, lyricN: v.first && i === 0 ? v.n.lyricN : null }));
+        ps.forEach(([a, b], i) => els.push({ a: a + s, b: b + s, n: v.n, tieStart: !(v.last && i === ps.length - 1) || !!(v.n.tieNext && v.last && i === ps.length - 1), tieStop: !(v.first && i === 0) || !!(v.n.tiePrev && v.first && i === 0), lyric: v.first && i === 0 ? v.n.lyric : null, lyric2: v.first && i === 0 ? v.n.lyric2 : null, lyricN: v.first && i === 0 ? v.n.lyricN : null, slurStart: v.first && i === 0 && !!v.n._slurStart, slurStop: v.last && i === ps.length - 1 && !!v.n._slurStop }));
         p = v.b;
       }
-      if (p < e) { if (p === s) els.push({ a: s, b: e, rest: true, whole: true }); else pieces(p - s, e - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true })); }
+      if (p < e) { if (p === s) els.push({ a: s, b: e, rest: true, whole: true }); else restPieces(p - s, e - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true })); }
+      // 2.4단계: 빔 (박 단위 묶음)
+      const bm = beamMarks(els.map(el => { const d = el.b - el.a, T = TYPES[d] || ['16th', 0]; return { p: el.a - s, len: d, t: el.whole ? 'whole' : T[0], dot: T[1], rest: !!el.rest }; }), barLen);
+      for (const lst of bm.values()) if (lst.some(([lv, t]) => lv === 1 && t === 'begin')) nBeam++;
       // harmony placement
       const hs = chords.filter(c => c.u >= s && c.u < e);
       let hi = 0;
       let rp = mk.rehPick || null;
-      for (const el of els) {
+      els.forEach((el, ei) => {
         if (rp && el.a >= s + rp.u) { x += `<direction placement="above"><direction-type><rehearsal font-weight="bold" font-size="14" enclosure="rectangle">${esc(rp.label)}</rehearsal></direction-type></direction>\n`; rp = null; }
         while (hi < hs.length && hs[hi].u < el.b) {
           const c = hs[hi], off = c.u - el.a, sp = spell(60 + c.root, fifths);
@@ -215,7 +326,7 @@ const Score = (() => {
         if (el.rest) {
           if (el.whole) x += `<note><rest measure="yes"/><duration>${d}</duration></note>\n`;
           else { const [t, dot] = TYPES[d]; x += `<note><rest/><duration>${d}</duration><type>${t}</type>${dot ? '<dot/>' : ''}</note>\n`; }
-          continue;
+          return;
         }
         const sp = spell(el.n.pitch, fifths), ka = keyAlters(fifths)[sp.step], k = sp.step + sp.octave;
         const cur = k in curAlt ? curAlt[k] : ka;
@@ -223,13 +334,14 @@ const Score = (() => {
         curAlt[k] = sp.alter;
         const [t, dot] = TYPES[d];
         x += `<note><pitch><step>${sp.step}</step>${sp.alter ? `<alter>${sp.alter}</alter>` : ''}<octave>${sp.octave}</octave></pitch><duration>${d}</duration>${el.tieStop ? '<tie type="stop"/>' : ''}${el.tieStart ? '<tie type="start"/>' : ''}<type>${t}</type>${dot ? '<dot/>' : ''}${acc}`;
-        if (el.tieStop || el.tieStart) x += `<notations>${el.tieStop ? '<tied type="stop"/>' : ''}${el.tieStart ? '<tied type="start"/>' : ''}</notations>`;
+        if (bm.has(ei)) x += bm.get(ei).map(([lv, tx]) => `<beam number="${lv}">${tx}</beam>`).join('');
+        if (el.tieStop || el.tieStart || el.slurStart || el.slurStop) x += `<notations>${el.tieStop ? '<tied type="stop"/>' : ''}${el.tieStart ? '<tied type="start"/>' : ''}${el.slurStart ? '<slur type="start" number="1" placement="above"/>' : ''}${el.slurStop ? '<slur type="stop" number="1"/>' : ''}</notations>`;
         if (el.lyric) x += `<lyric number="1"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric)}</text></lyric>`;
         if (el.lyric2 === MEL2) x += `<lyric number="2"><extend/></lyric>`;
         else if (el.lyric2) x += `<lyric number="2"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric2)}</text></lyric>`;
         if (el.lyricN) for (const [t, ly] of Object.entries(el.lyricN)) x += ly === MEL2 ? `<lyric number="${t}"><extend/></lyric>` : `<lyric number="${t}"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(ly)}</text></lyric>`;
         x += `</note>\n`;
-      }
+      });
       // 2.2단계: 마디 끝 — To Coda · D.S. al Coda 글자(연주 정보 sound 포함) · 괄호 끝 · 도돌이 끝 :‖
       if (mk.tocoda) x += `<direction placement="above"><direction-type><words font-weight="bold" font-size="13" halign="right">To Coda</words></direction-type><direction-type><coda/></direction-type><sound tocoda="coda"/></direction>\n`;
       if (mk.fine) x += `<direction placement="above"><direction-type><words font-weight="bold" font-size="13" halign="right">Fine</words></direction-type><sound fine="yes"/></direction>\n`;
@@ -239,6 +351,7 @@ const Score = (() => {
       else if (mk.ds || (song.marks && song.marks[m + 1] && song.marks[m + 1].coda)) x += `<barline location="right"><bar-style>light-light</bar-style></barline>\n`;
       x += `</measure>\n`;
     }
+    lastEngrave.beams = nBeam; lastEngrave.held = eg.held; lastEngrave.slurs = eg.slurs;
     return x + `</part>\n</score-partwise>\n`;
   }
 
@@ -475,5 +588,5 @@ const Score = (() => {
     return out;
   }
 
-  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell };
+  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
 })();
