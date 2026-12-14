@@ -1383,7 +1383,7 @@ const App = (() => {
       .map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('');
     $('r4').style.display = ''; $('o4style').value = sc.meter === 3 ? 'waltz' : 'ballad'; styleChanged();
     $('o4k').value = 0; $('o4t').value = 100; $('o4k').oninput(); $('o4t').oninput();
-    $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true; $('b4midi').disabled = true; $('r4b').style.display = 'none'; $('takes').innerHTML = '';
+    $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true; $('b4midi').disabled = true; $('b4stems').disabled = true; $('b4stemFiles').innerHTML = ''; $('r4b').style.display = 'none'; $('takes').innerHTML = '';
     T.results.score4 = { title: S.title, key: S.keyName, bpm: sc.bpm, notes: sc.notes.length, lyrics: nLy, chords: sc.chords.length, meter: sc.meter, unroll: sc.unroll ? { folded: sc.unroll.folded, printedBars: sc.unroll.printedBars, played: sc.unroll.order.length, order: sc.unroll.order.map(o => o.join(':')).join(' ') } : null, lyricText: sc.notes.map(n => n.lyric || '').join('') };
     S.lyrFromScore = Score.lyricsFromScore(sc.notes); $('o4lyr').value = S.lyrFromScore; lyrUpdate();
     const xml4 = sc._xml || scToSimpleXml(sc, S.title);
@@ -1494,7 +1494,7 @@ const App = (() => {
     $('b4lyrClear').onclick = () => { $('o4lyr').value = ''; lyrChanged(); };
     $('lyrMap').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) lyrClick(+b.dataset.i); });
     $('b4acc').onclick = async () => {
-      const S = state.t4; $('b4acc').disabled = true; const t0 = performance.now();
+      const S = state.t4; $('b4acc').disabled = true; $('b4stems').disabled = true; $('b4stemFiles').innerHTML = ''; const t0 = performance.now();
       try {
         S.opts = opts4(); S.A = Synth.arrange(S.sc, S.opts);
         try { S.acc = await Synth.renderAccompFast(S.A, S.opts, (l, f) => prog('p4', l, f * 0.85)); S.accEngine = 'fast'; }
@@ -1505,13 +1505,51 @@ const App = (() => {
         S.scoreCtl?.setKeyTempo(S.opts.transpose, S.opts.tempoPct, S.A.countIn);
         const secs = ((performance.now() - t0) / 1000).toFixed(1);
         progDone('p4', `반주 완료 — ${fmtT(S.acc.duration)} 길이 · ${fmtDur(secs)} 걸림 (첫 마디는 카운트인 자리)`);
-        $('b4accplay').disabled = false; $('b4midi').disabled = false; $('b4guide').disabled = false; $('b4rec').disabled = !micOK; $('b4mix').disabled = !(S.guide || S.take);
+        $('b4accplay').disabled = false; $('b4midi').disabled = false; $('b4stems').disabled = false; $('b4guide').disabled = false; $('b4rec').disabled = !micOK; $('b4mix').disabled = !(S.guide || S.take);
         T.results.accomp = { engine: S.accEngine, secs: +secs, dur: S.acc.duration, events: S.A.ev.length, drums: S.A.drum.length, style: S.opts.style, transpose: S.opts.transpose, tempoPct: S.opts.tempoPct };
       } catch (e) { log('t4 acc error', e.stack || e.message); showError('p4', e); T.results.error4 = e.message; }
       $('b4acc').disabled = false;
     };
     $('b4accplay').onclick = () => playBuf(state.t4.acc, $('b4accplay'), '▶ 반주 듣기');
-    $('b4midi').onclick = () => {
+    
+    $('b4stems').onclick = () => {
+      const S = state.t4;
+      if (!S || !S.A || !S.A.ev) return;
+      const names = { piano:'피아노', epiano:'전자피아노', guitar:'어쿠스틱 기타', eguitar:'일렉기타', strings:'스트링', bass:'베이스', wind:'관악기', flute:'플루트', accordion:'아코디언', percussion:'퍼커션' };
+      const tracks = [...new Set(S.A.ev.map(e => e.inst))];
+      if (S.A.drum && S.A.drum.length) tracks.push('drums');
+      const box = $('b4stemFiles');
+      box.innerHTML = '';
+      for (const inst of tracks) {
+        const label = inst === 'drums' ? '드럼' : (Synth.INSTR[inst]?.label || names[inst] || inst);
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        btn.textContent = label + ' WAV 저장';
+        btn.onclick = async () => {
+          btn.disabled = true;
+          const old = btn.textContent;
+          const stemLabel = inst === 'drums' ? '드럼' : label;
+          try {
+            const stemA = { ...S.A, ev: inst === 'drums' ? [] : S.A.ev.filter(e => e.inst === inst), drum: inst === 'drums' ? S.A.drum : [], clicks: [] };
+            const stemOpts = { ...(S.opts || {}), clicksInMix: false };
+            prog('p4', stemLabel + ' WAV 렌더링 중', 0);
+            const audio = await Synth.renderAccompFast(stemA, stemOpts, (msg, f) => prog('p4', stemLabel + ' · ' + msg, f));
+            const channels = [audio.getChannelData(0), audio.getChannelData(1)];
+            const blob = Mix.wavBlob(channels, audio.sampleRate);
+            const suffix = inst === 'drums' ? '(드럼)' : '(' + stemLabel + ')';
+            saveFile(blob, safeName(S.title) + suffix + '.wav', 'fb4');
+            progDone('p4', stemLabel + ' WAV 저장 준비 완료 · ' + (blob.size / 1048576).toFixed(1) + ' MB');
+            btn.textContent = label + ' WAV 다시 저장';
+          } catch (e) {
+            btn.textContent = old;
+            showError('p4', e);
+          } finally { btn.disabled = false; }
+        };
+        box.appendChild(btn);
+      }
+      progDone('p4', '출력할 악기를 선택하세요. 각 버튼을 누르면 해당 악기만 WAV로 렌더링합니다.');
+    };
+$('b4midi').onclick = () => {
       const S=state.t4; if(!S||!S.sc||!S.A) return;
       try {
         const bytes=Score.toArrangementMIDI(S.sc,S.A,S.opts||{});
