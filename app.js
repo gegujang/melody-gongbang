@@ -175,15 +175,97 @@ const App = (() => {
     xml = xml.replace(/<direction placement="above"><direction-type><segno\/><\/direction-type><sound segno="segno"\/><\/direction>/g, '<direction placement="above"><direction-type><words font-weight="bold" font-size="14">Segno</words></direction-type></direction>');
     return xml;
   }
-  async function renderScore3(xml, bars, onSeek) {
+  function transposeMusicXML(xml, semi, tempoRatio = 1, baseBpm = 0) {
+    if (!xml || (semi === 0 && Math.abs(tempoRatio - 1) < 1e-4)) return xml;
+    try {
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      if (doc.querySelector('parsererror')) return xml;
+      const STEP_SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+      const SHARP_SPELL = [['C',0],['C',1],['D',0],['D',1],['E',0],['F',0],['F',1],['G',0],['G',1],['A',0],['A',1],['B',0]];
+      const FLAT_SPELL  = [['C',0],['D',-1],['D',0],['E',-1],['E',0],['F',0],['G',-1],['G',0],['A',-1],['A',0],['B',-1],['B',0]];
+      const normFifths = f => { let x = ((f % 12) + 12) % 12; if (x > 6) x -= 12; return x; };
+      let targetFifths = 0;
+      if (semi !== 0) {
+        const keyEls = doc.querySelectorAll('key > fifths');
+        keyEls.forEach(el => {
+          const origF = parseInt(el.textContent, 10) || 0;
+          const nf = normFifths(origF + semi * 7);
+          targetFifths = nf;
+          el.textContent = String(nf);
+        });
+        const useFlat = targetFifths < 0;
+        const spell = useFlat ? FLAT_SPELL : SHARP_SPELL;
+        doc.querySelectorAll('note > pitch').forEach(p => {
+          const stEl = p.querySelector('step'), alEl = p.querySelector('alter'), ocEl = p.querySelector('octave');
+          if (!stEl || !ocEl) return;
+          const baseS = STEP_SEMI[stEl.textContent.trim().toUpperCase()] ?? 0;
+          const alt = alEl ? (parseInt(alEl.textContent, 10) || 0) : 0;
+          const oct = parseInt(ocEl.textContent, 10) || 4;
+          const midi = (oct + 1) * 12 + baseS + alt + semi;
+          const pc = ((midi % 12) + 12) % 12;
+          const newOct = Math.floor(midi / 12) - 1;
+          const [ns, na] = spell[pc];
+          stEl.textContent = ns;
+          ocEl.textContent = String(newOct);
+          if (na !== 0) {
+            if (alEl) alEl.textContent = String(na);
+            else { const a = doc.createElement('alter'); a.textContent = String(na); p.insertBefore(a, ocEl); }
+          } else if (alEl) { alEl.remove(); }
+        });
+        const transRoot = (stepSel, alterSel, parent) => {
+          const stEl = parent.querySelector(stepSel), alEl = parent.querySelector(alterSel);
+          if (!stEl) return;
+          const baseS = STEP_SEMI[stEl.textContent.trim().toUpperCase()] ?? 0;
+          const alt = alEl ? (parseInt(alEl.textContent, 10) || 0) : 0;
+          const pc = (((baseS + alt + semi) % 12) + 12) % 12;
+          const [ns, na] = spell[pc];
+          stEl.textContent = ns;
+          if (na !== 0) {
+            if (alEl) alEl.textContent = String(na);
+            else { const a = doc.createElement(alterSel); a.textContent = String(na); parent.appendChild(a); }
+          } else if (alEl) { alEl.remove(); }
+        };
+        doc.querySelectorAll('harmony > root').forEach(r => transRoot('root-step', 'root-alter', r));
+        doc.querySelectorAll('harmony > bass').forEach(b => transRoot('bass-step', 'bass-alter', b));
+      }
+      if (Math.abs(tempoRatio - 1) >= 1e-4) {
+        doc.querySelectorAll('sound[tempo]').forEach(el => {
+          const v = parseFloat(el.getAttribute('tempo')) || baseBpm || 120;
+          el.setAttribute('tempo', String(Math.round(v * tempoRatio)));
+        });
+        doc.querySelectorAll('metronome > per-minute').forEach(el => {
+          const v = parseFloat(el.textContent) || baseBpm || 120;
+          el.textContent = String(Math.round(v * tempoRatio));
+        });
+      }
+      return new XMLSerializer().serializeToString(doc);
+    } catch { return xml; }
+  }
+  async function renderScore3(xml, bars, onSeek, baseBpm = 120) {
     const box = $('k3scoreBox'), hl = $('k3mhl'), ph = $('k3playhead'), wrap = $('k3scoreWrap');
-    if (!box || !xml) return { update: () => {}, clear: () => {}, ensure: async () => {} };
-    let rendered = false, rendering = false;
+    if (!box || !xml) return { update: () => {}, clear: () => {}, ensure: async () => {}, setKeyTempo: () => {} };
+    let metaEl = $('k3scoreMeta');
+    if (!metaEl && wrap) {
+      metaEl = document.createElement('div');
+      metaEl.id = 'k3scoreMeta';
+      metaEl.style.cssText = 'position:sticky;top:0;z-index:5;background:#eef3ff;color:#1b2c4e;border-bottom:1px solid #c9d7f5;padding:6px 10px;font-size:.9rem;font-weight:700;display:flex;gap:14px;flex-wrap:wrap;align-items:center';
+      wrap.insertBefore(metaEl, wrap.firstChild);
+    }
+    let curSemi = 0, curTempo = 1, renderedSemi = null, renderedTempo = null, rendering = false, pending = false;
+    let lastBi = -1, lastT = 0;
     const mBoxes = [];
-    const ensure = async () => {
-      if (rendered || rendering) return;
+    const updateMeta = () => {
+      if (!metaEl) return;
+      const kTxt = curSemi === 0 ? '원키' : (curSemi > 0 ? `+${curSemi}키` : `${curSemi}키`);
+      const bpmNow = baseBpm ? Math.round(baseBpm * curTempo) : '';
+      metaEl.textContent = `🎼 악보 진행바 — 키: ${kTxt} · 빠르기: ${Math.round(curTempo * 100)}%${bpmNow ? ` (${bpmNow} BPM)` : ''}`;
+    };
+    updateMeta();
+    const ensure = async (force = false) => {
       if (wrap.clientWidth === 0) return;
-      rendering = true;
+      if (!force && renderedSemi === curSemi && renderedTempo === curTempo) return;
+      if (rendering) { pending = true; return; }
+      rendering = true; pending = false;
       try {
         await loadScript('https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.0/build/opensheetmusicdisplay.min.js');
         box.innerHTML = '';
@@ -192,7 +274,8 @@ const App = (() => {
         osmd3 = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, { autoResize: false, backend: 'svg', drawPartNames: false, drawComposer: false, drawCredits: false, drawTitle: true, followCursor: false, newSystemFromXML: true });
         osmd3.EngravingRules.DefaultFontFamily = 'Noto Sans KR';
         osmd3.EngravingRules.DefaultFontStyle = 1;
-        await osmd3.load(prepXmlForView(xml));
+        const x2 = transposeMusicXML(prepXmlForView(xml), curSemi, curTempo, baseBpm);
+        await osmd3.load(x2);
         osmd3.zoom = Math.max(0.75, Math.min(1.05, (wrap.clientWidth || 720) / 860));
         osmd3.render();
         const scale = 10 * osmd3.zoom;
@@ -209,9 +292,11 @@ const App = (() => {
             h: Math.max(48, ps.Size.height * scale)
           });
         }
-        rendered = true;
+        renderedSemi = curSemi; renderedTempo = curTempo;
+        if (lastBi >= 0) ctl.update(lastBi, lastT);
       } catch (e) { box.innerHTML = `<div class="note bad">악보 그리기 실패: ${e.message}</div>`; }
       rendering = false;
+      if (pending) ensure(true);
     };
     box.onclick = ev => {
       if (!mBoxes.length || !onSeek) return;
@@ -224,8 +309,9 @@ const App = (() => {
       }
     };
     let lastScrollY = -1;
-    return {
+    const ctl = {
       update(bi, t) {
+        lastBi = bi; lastT = t;
         if (!mBoxes.length || bi < 0 || !bars[bi]) { hl.style.display = 'none'; ph.style.display = 'none'; return; }
         const b = bars[bi];
         const pmIdx = Math.max(0, Math.min(mBoxes.length - 1, (b.pm != null ? b.pm - 1 : (parseInt(b.label, 10) || b.n) - 1)));
@@ -240,9 +326,16 @@ const App = (() => {
           wrap.scrollTo({ top: Math.max(0, mb.y - 40), behavior: 'smooth' });
         }
       },
+      setKeyTempo(semi, tempo) {
+        const keyChanged = semi !== curSemi;
+        curSemi = semi; curTempo = tempo;
+        updateMeta();
+        if (wrap.clientWidth > 0 && (keyChanged || renderedSemi !== curSemi)) ensure(true);
+      },
       clear() { hl.style.display = 'none'; ph.style.display = 'none'; },
       ensure
     };
+    return ctl;
   }
 
   // =====================================================================================
@@ -831,11 +924,11 @@ const App = (() => {
       G.show(t, S.semi, f, bi); scoreCtl.update(bi, t);
     };
     const G = gridInit(B, fifthsFor, transName);
-    let scoreCtl = { update: () => {}, clear: () => {} };
+    let scoreCtl = { update: () => {}, clear: () => {}, setKeyTempo: () => {} };
     const scoreXml = B.xml || (state.t1 && state.t1.xml) || null;
     if ($('k3vscore')) $('k3vscore').style.display = scoreXml ? '' : 'none';
     ensureScore3 = null;
-    if (scoreXml) renderScore3(scoreXml, B.bars, tSeek => { if (S.seek) S.seek(tSeek); }).then(c => { scoreCtl = c; ensureScore3 = c.ensure; if (document.querySelector('#r3 .kara.scoremode')) c.ensure(); }).catch(() => {});
+    if (scoreXml) renderScore3(scoreXml, B.bars, tSeek => { if (S.seek) S.seek(tSeek); }, B.H.bpm).then(c => { scoreCtl = c; ensureScore3 = c.ensure; c.setKeyTempo(S.semi, S.tempo); if (document.querySelector('#r3 .kara.scoremode')) c.ensure(); }).catch(() => {});
     S.grid = G;
     const build = async () => {
       const lib = await loadST(); ctx = ctx || new AudioContext({ sampleRate: sr });
@@ -857,7 +950,7 @@ const App = (() => {
     const stop = () => { if (node) { try { node.disconnect(); } catch { } node.onaudioprocess = null; } playing = false; clearInterval(timer); $('k3play').textContent = '▶ 재생'; };
     S.stop = stop;
     $('k3play').onclick = () => playing ? stop() : play();
-    const live = () => { if (st) { st.pitchSemitones = S.semi; st.tempo = S.tempo; } G.chordsChanged(); setUI(); show(pos); };
+    const live = () => { if (st) { st.pitchSemitones = S.semi; st.tempo = S.tempo; } G.chordsChanged(); scoreCtl.setKeyTempo(S.semi, S.tempo); setUI(); show(pos); };
     $('k3kd').onclick = () => { S.semi = Math.max(-6, S.semi - 1); live(); }; $('k3ku').onclick = () => { S.semi = Math.min(6, S.semi + 1); live(); };
     $('k3td').onclick = () => { S.tempo = Math.max(0.7, +(S.tempo - 0.05).toFixed(2)); live(); }; $('k3tu').onclick = () => { S.tempo = Math.min(1.3, +(S.tempo + 0.05).toFixed(2)); live(); };
     $('k3a').onclick = () => { S.A = pos; S.Bp = null; setUI(); }; $('k3b').onclick = () => { if (S.A != null && pos > S.A) S.Bp = pos; setUI(); }; $('k3ab0').onclick = () => { S.A = S.Bp = null; setUI(); };
