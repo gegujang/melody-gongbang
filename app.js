@@ -338,6 +338,144 @@ const App = (() => {
     return ctl;
   }
 
+  function scToSimpleXml(sc, title) {
+    const fifths = sc.fifths || 0, meter = sc.meter || 4, beatType = sc.beatType || 4, div = 4;
+    const STEP_SHARP = [['C',0],['C',1],['D',0],['D',1],['E',0],['F',0],['F',1],['G',0],['G',1],['A',0],['A',1],['B',0]];
+    const STEP_FLAT  = [['C',0],['D',-1],['D',0],['E',-1],['E',0],['F',0],['G',-1],['G',0],['A',-1],['A',0],['B',-1],['B',0]];
+    const sp = fifths < 0 ? STEP_FLAT : STEP_SHARP;
+    const barQ = meter * (4 / beatType);
+    const ms = sc.measureStarts && sc.measureStarts.length ? sc.measureStarts : [0];
+    let out = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><work><work-title>${(title||sc.title||'악보').replace(/[<>&]/g,'')}</work-title></work><part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list><part id="P1">`;
+    ms.forEach((q0, idx) => {
+      const q1 = idx + 1 < ms.length ? ms[idx + 1] : Math.max(q0 + barQ, sc.lengthQ || q0 + barQ);
+      out += `<measure number="${idx + 1}">`;
+      if (idx === 0) out += `<attributes><divisions>${div}</divisions><key><fifths>${fifths}</fifths></key><time><beats>${meter}</beats><beat-type>${beatType}</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><sound tempo="${Math.round(sc.bpm || 120)}"/>`;
+      const ns = (sc.notes || []).filter(n => n.q0 >= q0 - 1e-4 && n.q0 < q1 - 1e-4).sort((a, b) => a.q0 - b.q0);
+      let cur = q0;
+      for (const n of ns) {
+        if (n.q0 > cur + 0.05) {
+          const rd = Math.max(1, Math.round((n.q0 - cur) * div));
+          out += `<note><rest/><duration>${rd}</duration><type>quarter</type></note>`;
+          cur = n.q0;
+        }
+        const dur = Math.max(1, Math.round((Math.min(q1, n.q1) - cur) * div));
+        const pc = ((n.pitch % 12) + 12) % 12, oct = Math.floor(n.pitch / 12) - 1;
+        const [st, al] = sp[pc];
+        out += `<note><pitch><step>${st}</step>${al ? `<alter>${al}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration><type>quarter</type>${n.lyric ? `<lyric><text>${n.lyric.replace(/[<>&]/g,'')}</text></lyric>` : ''}</note>`;
+        cur += dur / div;
+      }
+      if (cur < q1 - 0.05) {
+        const rd = Math.max(1, Math.round((q1 - cur) * div));
+        out += `<note><rest/><duration>${rd}</duration><type>quarter</type></note>`;
+      }
+      out += `</measure>`;
+    });
+    return out + `</part></score-partwise>`;
+  }
+  let osmd4 = null;
+  async function renderScore4(sc, xml, onSeek) {
+    const box = $('t4scoreBox'), hl = $('t4mhl'), ph = $('t4playhead'), wrap = $('t4scoreWrap');
+    if (!box || !xml) return { update: () => {}, clear: () => {}, setKeyTempo: () => {} };
+    let metaEl = $('t4scoreMeta');
+    if (!metaEl && wrap) {
+      metaEl = document.createElement('div');
+      metaEl.id = 't4scoreMeta';
+      metaEl.style.cssText = 'position:sticky;top:0;z-index:5;background:#eef3ff;color:#1b2c4e;border-bottom:1px solid #c9d7f5;padding:6px 10px;font-size:.9rem;font-weight:700;display:flex;gap:14px;flex-wrap:wrap;align-items:center';
+      wrap.insertBefore(metaEl, wrap.firstChild);
+    }
+    let curSemi = +($('o4k')?.value ?? 0), curTempoPct = +($('o4t')?.value ?? 100), curCountIn = 0;
+    let renderedSemi = null, renderedTempo = null, rendering = false, pending = false;
+    const mBoxes = [];
+    const buildBars4 = () => {
+      const spq = 60 / ((sc.bpm || 120) * (curTempoPct / 100));
+      const ms = sc.measureStarts && sc.measureStarts.length ? sc.measureStarts : [0];
+      const order = sc.unroll ? sc.unroll.order : ms.map((_, i) => [i + 1, 1]);
+      return ms.map((q, i) => {
+        const q1 = i + 1 < ms.length ? ms[i + 1] : (sc.lengthQ || q + (sc.meter || 4));
+        const [pm] = order[i] || [i + 1, 1];
+        return { n: i + 1, pm, t0: curCountIn + q * spq, t1: curCountIn + q1 * spq };
+      });
+    };
+    let bars = buildBars4();
+    const updateMeta = () => {
+      if (!metaEl) return;
+      const kTxt = curSemi === 0 ? '원키' : (curSemi > 0 ? `+${curSemi}키` : `${curSemi}키`);
+      const bpmNow = Math.round((sc.bpm || 120) * (curTempoPct / 100));
+      metaEl.textContent = `🎼 악보 진행바 — 키: ${kTxt} · 빠르기: ${curTempoPct}% (${bpmNow} BPM)`;
+    };
+    updateMeta();
+    const render = async (force = false) => {
+      if (!wrap || wrap.style.display === 'none' || wrap.clientWidth === 0) return;
+      if (!force && renderedSemi === curSemi && renderedTempo === curTempoPct) return;
+      if (rendering) { pending = true; return; }
+      rendering = true; pending = false;
+      try {
+        await loadScript('https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.0/build/opensheetmusicdisplay.min.js');
+        box.innerHTML = '';
+        if (osmd4) osmd4.AutoResizeEnabled = false;
+        const host = document.createElement('div'); box.appendChild(host);
+        osmd4 = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, { autoResize: false, backend: 'svg', drawPartNames: false, drawComposer: false, drawCredits: false, drawTitle: true, followCursor: false, newSystemFromXML: true });
+        osmd4.EngravingRules.DefaultFontFamily = 'Noto Sans KR';
+        osmd4.EngravingRules.DefaultFontStyle = 1;
+        const x2 = transposeMusicXML(prepXmlForView(xml), curSemi, curTempoPct / 100, sc.bpm || 120);
+        await osmd4.load(x2);
+        osmd4.zoom = Math.max(0.75, Math.min(1.05, (wrap.clientWidth || 720) / 860));
+        osmd4.render();
+        const scale = 10 * osmd4.zoom;
+        mBoxes.length = 0;
+        const ml = osmd4.GraphicSheet.MeasureList;
+        for (let i = 0; i < ml.length; i++) {
+          const m = ml[i] && ml[i][0];
+          if (!m || !m.PositionAndShape) continue;
+          const ps = m.PositionAndShape;
+          mBoxes.push({ x: ps.AbsolutePosition.x * scale, y: ps.AbsolutePosition.y * scale, w: ps.Size.width * scale, h: Math.max(48, ps.Size.height * scale) });
+        }
+        renderedSemi = curSemi; renderedTempo = curTempoPct;
+      } catch (e) { box.innerHTML = `<div class="note bad">악보 그리기 실패: ${e.message}</div>`; }
+      rendering = false;
+      if (pending) render(true);
+    };
+    box.onclick = ev => {
+      if (!mBoxes.length || !onSeek) return;
+      const r = box.getBoundingClientRect();
+      const cx = ev.clientX - r.left, cy = ev.clientY - r.top;
+      const pmIdx = mBoxes.findIndex(b => cx >= b.x && cx <= b.x + b.w && cy >= b.y - 10 && cy <= b.y + b.h + 24);
+      if (pmIdx >= 0) {
+        const target = bars.find(b => (b.pm - 1) === pmIdx);
+        if (target) onSeek(target.t0);
+      }
+    };
+    let lastScrollY = -1;
+    await render(true);
+    return {
+      update(t) {
+        if (!mBoxes.length || t < curCountIn) { hl.style.display = 'none'; ph.style.display = 'none'; return; }
+        let bi = bars.findIndex(b => t >= b.t0 && t < b.t1);
+        if (bi < 0 && bars.length && t >= bars[bars.length - 1].t1) bi = bars.length - 1;
+        if (bi < 0 || !bars[bi]) { hl.style.display = 'none'; ph.style.display = 'none'; return; }
+        const b = bars[bi], mb = mBoxes[Math.max(0, Math.min(mBoxes.length - 1, b.pm - 1))];
+        if (!mb) return;
+        const frac = Math.max(0, Math.min(1, (t - b.t0) / Math.max(0.05, b.t1 - b.t0)));
+        hl.style.display = 'block';
+        hl.style.left = mb.x + 'px'; hl.style.top = mb.y + 'px'; hl.style.width = mb.w + 'px'; hl.style.height = mb.h + 'px';
+        ph.style.display = 'block';
+        ph.style.left = (mb.x + mb.w * frac) + 'px'; ph.style.top = (mb.y - 4) + 'px'; ph.style.height = (mb.h + 8) + 'px';
+        if (wrap.style.display !== 'none' && Math.abs(mb.y - lastScrollY) > 20) {
+          lastScrollY = mb.y;
+          wrap.scrollTo({ top: Math.max(0, mb.y - 40), behavior: 'smooth' });
+        }
+      },
+      setKeyTempo(semi, tempoPct, countIn = curCountIn) {
+        const keyChanged = semi !== curSemi || tempoPct !== curTempoPct;
+        curSemi = semi; curTempoPct = tempoPct; curCountIn = countIn;
+        bars = buildBars4();
+        updateMeta();
+        if (keyChanged) render(true);
+      },
+      ensure: () => render(false),
+      clear() { hl.style.display = 'none'; ph.style.display = 'none'; }
+    };
+  }
   // =====================================================================================
   // ① 악보 자동 제작
   async function makeScore(file, opts) {
@@ -1248,6 +1386,12 @@ const App = (() => {
     $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true; $('r4b').style.display = 'none'; $('takes').innerHTML = '';
     T.results.score4 = { title: S.title, key: S.keyName, bpm: sc.bpm, notes: sc.notes.length, lyrics: nLy, chords: sc.chords.length, meter: sc.meter, unroll: sc.unroll ? { folded: sc.unroll.folded, printedBars: sc.unroll.printedBars, played: sc.unroll.order.length, order: sc.unroll.order.map(o => o.join(':')).join(' ') } : null, lyricText: sc.notes.map(n => n.lyric || '').join('') };
     S.lyrFromScore = Score.lyricsFromScore(sc.notes); $('o4lyr').value = S.lyrFromScore; lyrUpdate();
+    const xml4 = sc._xml || scToSimpleXml(sc, S.title);
+    S.xml4 = xml4;
+    renderScore4(sc, xml4, tSeek => {
+      if (player4 && player4.buf) playBuf(player4.buf, player4.btn, player4.label, tSeek);
+      else if (S.acc) playBuf(S.acc, $('b4accplay'), '▶ 반주 듣기', tSeek);
+    }).then(c => { S.scoreCtl = c; }).catch(() => {});
   }
   // ---------- ④ 가사 ↔ 음표 맞추기 (2.1단계)
   function lyrState() {
@@ -1303,17 +1447,24 @@ const App = (() => {
     return { style: $('o4style').value, inst, vol, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: $('o4mel').checked, melodyInst: mInst, soloInst: $('o4solo')?.value || 'none', adlib: $('o4adlib') ? $('o4adlib').checked : true, countInBars: 1, synthMode: $('o4synth')?.value || 'auto' };
   }
   let player4 = null;
-  function playBuf(buf, btn, label) {
-    if (player4) { player4.stop(); if (player4.btn === btn) { player4 = null; return; } }
+  function playBuf(buf, btn, label, startAt = 0) {
+    if (player4) { const sameBtn = player4.btn === btn && startAt === 0; player4.stop(); if (sameBtn) { player4 = null; return; } }
     const ctx = new AudioContext(), s = ctx.createBufferSource(), g = ctx.createGain(), comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -2; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = 0.002; comp.release.value = 0.08;
     g.gain.value = +($('o4mvol')?.value ?? 100) / 100;
-    s.buffer = buf; s.connect(g); g.connect(comp); comp.connect(ctx.destination); s.start();
+    s.buffer = buf; s.connect(g); g.connect(comp); comp.connect(ctx.destination);
+    const offset = Math.max(0, Math.min(buf.duration - 0.05, startAt));
+    const t0 = ctx.currentTime;
+    s.start(0, offset);
     btn.textContent = '■ 멈춤';
-    const stop = () => { try { s.stop(); } catch { } ctx.close(); btn.textContent = label; };
+    const timer = setInterval(() => {
+      const curT = offset + (ctx.currentTime - t0);
+      state.t4?.scoreCtl?.update(curT);
+    }, 50);
+    const stop = () => { clearInterval(timer); try { s.stop(); } catch { } ctx.close(); btn.textContent = label; state.t4?.scoreCtl?.clear(); };
     const setGain = v => { try { g.gain.setTargetAtTime(v, ctx.currentTime, 0.02); } catch { g.gain.value = v; } };
-    s.onended = () => { if (player4 && player4.btn === btn) { player4 = null; btn.textContent = label; } };
-    player4 = { stop, btn, setGain };
+    s.onended = () => { clearInterval(timer); if (player4 && player4.btn === btn) { player4 = null; btn.textContent = label; state.t4?.scoreCtl?.clear(); } };
+    player4 = { stop, btn, setGain, buf, label };
   }
   function t4Init() {
     const sel = $('o4style'); for (const [k, v] of Object.entries(Synth.STYLES)) { const o = document.createElement('option'); o.value = k; o.textContent = v.label; sel.appendChild(o); }
@@ -1326,8 +1477,15 @@ const App = (() => {
       const fMv = () => { const v = +$('o4mvol').value; $('v4mvol').textContent = v; if (player4?.setGain) player4.setGain(v / 100); };
       $('o4mvol').oninput = fMv; fMv();
     }
-    $('o4k').oninput = () => { const v = +$('o4k').value; $('v4k').textContent = v === 0 ? '원키' : (v > 0 ? '+' : '') + v; invalidate(); };
-    $('o4t').oninput = () => { $('v4t').textContent = $('o4t').value; const S = state.t4; $('v4bpm').textContent = S.sc ? Math.round(S.sc.bpm * $('o4t').value / 100) : ''; invalidate(); };
+    $('o4k').oninput = () => { const v = +$('o4k').value; $('v4k').textContent = v === 0 ? '원키' : (v > 0 ? '+' : '') + v; state.t4?.scoreCtl?.setKeyTempo(v, +$('o4t').value, state.t4?.A?.countIn || 0); invalidate(); };
+    $('o4t').oninput = () => { $('v4t').textContent = $('o4t').value; const S = state.t4; $('v4bpm').textContent = S.sc ? Math.round(S.sc.bpm * $('o4t').value / 100) : ''; S?.scoreCtl?.setKeyTempo(+$('o4k').value, +$('o4t').value, S?.A?.countIn || 0); invalidate(); };
+    if ($('b4scoretog')) $('b4scoretog').onclick = () => {
+      const w = $('t4scoreWrap'), show = w.style.display === 'none';
+      w.style.display = show ? 'block' : 'none';
+      $('b4scoretog').classList.toggle('on', show);
+      $('b4scoretog').textContent = show ? '🎼 악보 진행바 숨기기' : '🎼 악보 진행바 보기';
+      if (show) state.t4?.scoreCtl?.ensure?.();
+    };
     const invalidate = () => { const S = state.t4; if (S && S.acc) { S.acc = null; S.guide = null; $('b4accplay').disabled = true; $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('p4').querySelector('.txt').textContent = '설정이 바뀌었어요 — 반주를 다시 만들어 주세요.'; } };
     dropInit('d4', 'f4', 'f4n', async f => { try { setScore4(await readScoreFile(f), f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${e.message}</div>`; T.results.error4 = e.message; } });
     $('b4from1').onclick = loadScoreFrom1;
@@ -1344,6 +1502,7 @@ const App = (() => {
         const normAcc = await Mix.normalizeLimit(Mix.toStereo(S.acc, S.acc.length), -14, -1, f => prog('p4', '반주 음량 최적화 (−14 LUFS)', 0.85 + 0.14 * f));
         S.acc = Mix.arrToBuffer(normAcc, S.acc.sampleRate);
         S.clicks = await Synth.clickBuffer(S.A);
+        S.scoreCtl?.setKeyTempo(S.opts.transpose, S.opts.tempoPct, S.A.countIn);
         const secs = ((performance.now() - t0) / 1000).toFixed(1);
         progDone('p4', `반주 완료 — ${fmtT(S.acc.duration)} 길이 · ${fmtDur(secs)} 걸림 (첫 마디는 카운트인 자리)`);
         $('b4accplay').disabled = false; $('b4guide').disabled = false; $('b4rec').disabled = !micOK; $('b4mix').disabled = !(S.guide || S.take);
