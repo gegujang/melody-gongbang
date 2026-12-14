@@ -167,36 +167,52 @@ const App = (() => {
   }
 
 
-  let osmd3 = null;
+  let osmd3 = null, ensureScore3 = null;
+  function prepXmlForView(xml) {
+    xml = xml.replace(/new-system="yes"/g, 'new-system="no"').replace(/<print new-system="no"\/>(\s*<direction placement="above"><direction-type><coda\/>)/g, '<print new-system="yes"/>$1');
+    xml = xml.replace(/<rehearsal[^>]*>([^<]*)<\/rehearsal>/g, '<words font-weight="bold" font-size="14">$1</words>');
+    xml = xml.replace(/<direction placement="above"><direction-type><coda\/><\/direction-type><direction-type><words font-weight="bold" font-size="13">Coda<\/words><\/direction-type><sound coda="coda"\/><\/direction>/g, '<direction placement="above"><direction-type><words font-weight="bold" font-size="14">⊕ Co\u200bda</words></direction-type></direction>');
+    xml = xml.replace(/<direction placement="above"><direction-type><segno\/><\/direction-type><sound segno="segno"\/><\/direction>/g, '<direction placement="above"><direction-type><words font-weight="bold" font-size="14">Segno</words></direction-type></direction>');
+    return xml;
+  }
   async function renderScore3(xml, bars, onSeek) {
     const box = $('k3scoreBox'), hl = $('k3mhl'), ph = $('k3playhead'), wrap = $('k3scoreWrap');
-    if (!box || !xml) return { update: () => {}, clear: () => {} };
-    await loadScript('https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.0/build/opensheetmusicdisplay.min.js');
-    box.innerHTML = '';
-    if (osmd3) osmd3.AutoResizeEnabled = false;
-    const host = document.createElement('div'); box.appendChild(host);
-    osmd3 = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, { autoResize: false, backend: 'svg', drawPartNames: false, drawComposer: false, drawCredits: false, drawTitle: true, followCursor: false, newSystemFromXML: true });
-    osmd3.EngravingRules.DefaultFontFamily = 'Noto Sans KR';
-    osmd3.EngravingRules.DefaultFontStyle = 1;
-    await osmd3.load(xml);
-    osmd3.zoom = Math.max(0.75, Math.min(1.05, (wrap.clientWidth || 720) / 860));
-    osmd3.render();
-    const scale = 10 * osmd3.zoom;
+    if (!box || !xml) return { update: () => {}, clear: () => {}, ensure: async () => {} };
+    let rendered = false, rendering = false;
     const mBoxes = [];
-    try {
-      const ml = osmd3.GraphicSheet.MeasureList;
-      for (let i = 0; i < ml.length; i++) {
-        const m = ml[i] && ml[i][0];
-        if (!m || !m.PositionAndShape) continue;
-        const ps = m.PositionAndShape;
-        mBoxes.push({
-          x: ps.AbsolutePosition.x * scale,
-          y: ps.AbsolutePosition.y * scale,
-          w: ps.Size.width * scale,
-          h: Math.max(48, ps.Size.height * scale)
-        });
-      }
-    } catch (_) {}
+    const ensure = async () => {
+      if (rendered || rendering) return;
+      if (wrap.clientWidth === 0) return;
+      rendering = true;
+      try {
+        await loadScript('https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.0/build/opensheetmusicdisplay.min.js');
+        box.innerHTML = '';
+        if (osmd3) osmd3.AutoResizeEnabled = false;
+        const host = document.createElement('div'); box.appendChild(host);
+        osmd3 = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, { autoResize: false, backend: 'svg', drawPartNames: false, drawComposer: false, drawCredits: false, drawTitle: true, followCursor: false, newSystemFromXML: true });
+        osmd3.EngravingRules.DefaultFontFamily = 'Noto Sans KR';
+        osmd3.EngravingRules.DefaultFontStyle = 1;
+        await osmd3.load(prepXmlForView(xml));
+        osmd3.zoom = Math.max(0.75, Math.min(1.05, (wrap.clientWidth || 720) / 860));
+        osmd3.render();
+        const scale = 10 * osmd3.zoom;
+        mBoxes.length = 0;
+        const ml = osmd3.GraphicSheet.MeasureList;
+        for (let i = 0; i < ml.length; i++) {
+          const m = ml[i] && ml[i][0];
+          if (!m || !m.PositionAndShape) continue;
+          const ps = m.PositionAndShape;
+          mBoxes.push({
+            x: ps.AbsolutePosition.x * scale,
+            y: ps.AbsolutePosition.y * scale,
+            w: ps.Size.width * scale,
+            h: Math.max(48, ps.Size.height * scale)
+          });
+        }
+        rendered = true;
+      } catch (e) { box.innerHTML = `<div class="note bad">악보 그리기 실패: ${e.message}</div>`; }
+      rendering = false;
+    };
     box.onclick = ev => {
       if (!mBoxes.length || !onSeek) return;
       const r = box.getBoundingClientRect();
@@ -224,7 +240,8 @@ const App = (() => {
           wrap.scrollTo({ top: Math.max(0, mb.y - 40), behavior: 'smooth' });
         }
       },
-      clear() { hl.style.display = 'none'; ph.style.display = 'none'; }
+      clear() { hl.style.display = 'none'; ph.style.display = 'none'; },
+      ensure
     };
   }
 
@@ -787,7 +804,8 @@ const App = (() => {
     let scoreCtl = { update: () => {}, clear: () => {} };
     const scoreXml = B.xml || (state.t1 && state.t1.xml) || null;
     if ($('k3vscore')) $('k3vscore').style.display = scoreXml ? '' : 'none';
-    if (scoreXml) renderScore3(scoreXml, B.bars, tSeek => { if (S.seek) S.seek(tSeek); }).then(c => { scoreCtl = c; }).catch(() => {});
+    ensureScore3 = null;
+    if (scoreXml) renderScore3(scoreXml, B.bars, tSeek => { if (S.seek) S.seek(tSeek); }).then(c => { scoreCtl = c; ensureScore3 = c.ensure; if (document.querySelector('#r3 .kara.scoremode')) c.ensure(); }).catch(() => {});
     S.grid = G;
     const build = async () => {
       const lib = await loadST(); ctx = ctx || new AudioContext({ sampleRate: sr });
@@ -897,6 +915,7 @@ const App = (() => {
     if ($('k3vscore')) $('k3vscore').classList.toggle('on', v === 'score');
     $('k3vbasic').classList.toggle('on', v === 'basic');
     T.results.view3 = v;
+    if (v === 'score' && typeof ensureScore3 === 'function') ensureScore3();
   }
   async function openBanjugiFromScore(S1) {
     if (!S1) return;
@@ -919,13 +938,13 @@ const App = (() => {
       bars.forEach((b, n) => {
         const k = (i0 + n * M - S1.b0) / M; if (!Number.isInteger(k) || k < 0) return;
         if (secAt[k]) b.sec = secAt[k];
-        if (useFold && S1.fold.map[k]) { const m = S1.fold.map[k]; b.label = (m.bar + 1) + (m.pass > 1 ? ` (${m.pass}번째)` : ''); }
-        else b.label = String(k + 1);
+        if (useFold && S1.fold.map[k]) { const m = S1.fold.map[k]; b.pm = m.bar + 1; b.label = (m.bar + 1) + (m.pass > 1 ? ` (${m.pass}번째)` : ''); }
+        else { b.pm = k + 1; b.label = String(k + 1); }
       });
     }
     const syls = S1.notes.filter(n => n.lyric).map(n => ({ s: n.lyric, t0: n.on, t1: Math.max(n.on + 0.12, n.off) }));
     T.results.banjugi = { from1: true, bars: bars.length, folded: !!(S1.fold && S1.shown !== S1.flat), labels: bars.map(b => b.label || '').filter(Boolean).slice(0, 400), secs: bars.filter(b => b.sec).map(b => [b.label, b.sec]), syls: syls.length };
-    openBanjugi({ buf: S1.buf, H: S1.H, bars, lines: syls.length && S1.LP ? Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))) : lines, syls: syls.length ? syls : null, title: S1.title, acc: S1.stems ? S1.stems.acc : null });
+    openBanjugi({ buf: S1.buf, H: S1.H, bars, lines: syls.length && S1.LP ? Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))) : lines, syls: syls.length ? syls : null, title: S1.title, acc: S1.stems ? S1.stems.acc : null, xml: S1.xml });
   }
   // 2.3단계: ① 이 MusicXML 기준일 때 ③ — 화면 악보(접힌 것)를 연주 순서대로 펼쳐서: 음원이 있으면 음원을 틀고 마디를 음원 박에 맞춤, 없으면 악보대로 반주를 만듦
   async function openBanjugiFromSheet(S1) {
@@ -938,14 +957,15 @@ const App = (() => {
         let cs = chords.filter(c => c.q4 >= q - 1e-6 && c.q4 < q1 - 1e-6).map(c => ({ t: A.toTime(c.q4 * 4), name: DSP.pcName(c.root, fifths) + c.q, root: c.root, q: c.q }));
         if (!cs.length) { const pv = chords.filter(c => c.q4 < q).pop(); if (pv) cs = [{ t: t0, name: DSP.pcName(pv.root, fifths) + pv.q, root: pv.root, q: pv.q }]; }
         const [pm, pass] = order[i] || [i + 1, 1];
-        return { n: i + 1, t0, t1, chords: cs.slice(0, 2), label: pm + (pass > 1 ? ` (${pass}번째)` : '') };
+        return { n: i + 1, pm, t0, t1, chords: cs.slice(0, 2), label: pm + (pass > 1 ? ` (${pass}번째)` : '') };
       });
       for (const s of (sc.sections || [])) { const bi = ms.findIndex(q => Math.abs(q - s.q4) < 1e-6); if (bi >= 0 && !bars[bi].sec) bars[bi].sec = s.label; }
       const syls = sc.notes.filter(n => n.lyric).map(n => ({ s: n.lyric, t0: A.toTime(n.q0 * 4), t1: Math.max(A.toTime(n.q0 * 4) + 0.12, A.toTime(n.q1 * 4)) }));
       T.results.banjugi = { fromScore: true, fromSheetAudio: true, bars: bars.length, printedBars: sc.unroll.printedBars, folded: sc.unroll.folded, order: order.map(o => o.join(':')).join(' '), syls: syls.length };
-      return openBanjugi({ buf: S1.buf, H: S1.H, bars, lines: Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))), syls, title: S1.title, acc: null });
+      return openBanjugi({ buf: S1.buf, H: S1.H, bars, lines: Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))), syls, title: S1.title, acc: null, xml: S1.xml });
     }
     $('r3').style.display = 'none';
+    sc._xml = S1.xml;
     try { openBanjugi(await banjugiFromScoreObj(sc, S1.title)); } catch (e) { log('t3 from sheet error', e.stack || e.message); showError('p3', e); T.results.error3 = e.message; }
   }
   // ③ 에 악보 파일(MusicXML·MXL·MIDI)을 넣으면: 펼친 연주 순서대로 반주를 만들어 틀고, 마디 칸에 악보 마디 번호(몇 번째 반복)·구간 이름을 보여 줌
