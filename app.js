@@ -890,7 +890,7 @@ const App = (() => {
       .map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('');
     $('r4').style.display = ''; $('o4style').value = sc.meter === 3 ? 'waltz' : 'ballad'; styleChanged();
     $('o4k').value = 0; $('o4t').value = 100; $('o4k').oninput(); $('o4t').oninput();
-    $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true; $('r4b').style.display = 'none'; $('takes').innerHTML = '';
+    $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true; $('b4midi').disabled = true; $('r4b').style.display = 'none'; $('takes').innerHTML = '';
     T.results.score4 = { title: S.title, key: S.keyName, bpm: sc.bpm, notes: sc.notes.length, lyrics: nLy, chords: sc.chords.length, meter: sc.meter, unroll: sc.unroll ? { folded: sc.unroll.folded, printedBars: sc.unroll.printedBars, played: sc.unroll.order.length, order: sc.unroll.order.map(o => o.join(':')).join(' ') } : null, lyricText: sc.notes.map(n => n.lyric || '').join('') };
     S.lyrFromScore = Score.lyricsFromScore(sc.notes); $('o4lyr').value = S.lyrFromScore; lyrUpdate();
   }
@@ -954,7 +954,7 @@ const App = (() => {
     sel.onchange = styleChanged; styleChanged();
     $('o4k').oninput = () => { const v = +$('o4k').value; $('v4k').textContent = v === 0 ? '원키' : (v > 0 ? '+' : '') + v; invalidate(); };
     $('o4t').oninput = () => { $('v4t').textContent = $('o4t').value; const S = state.t4; $('v4bpm').textContent = S.sc ? Math.round(S.sc.bpm * $('o4t').value / 100) : ''; invalidate(); };
-    const invalidate = () => { const S = state.t4; if (S && S.acc) { S.acc = null; S.guide = null; $('b4accplay').disabled = true; $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('p4').querySelector('.txt').textContent = '설정이 바뀌었어요 — 반주를 다시 만들어 주세요.'; } };
+    const invalidate = () => { const S = state.t4; if (S && S.acc) { S.acc = null; S.guide = null; $('b4accplay').disabled = true; $('b4midi').disabled = true; $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('p4').querySelector('.txt').textContent = '설정이 바뀌었어요 — 반주를 다시 만들어 주세요.'; } };
     dropInit('d4', 'f4', 'f4n', async f => { try { setScore4(await readScoreFile(f), f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${e.message}</div>`; T.results.error4 = e.message; } });
     $('b4from1').onclick = loadScoreFrom1;
     let lyrT = null; $('o4lyr').addEventListener('input', () => { clearTimeout(lyrT); lyrT = setTimeout(lyrChanged, 250); });
@@ -970,12 +970,26 @@ const App = (() => {
         S.clicks = await Synth.clickBuffer(S.A);
         const secs = ((performance.now() - t0) / 1000).toFixed(1);
         progDone('p4', `반주 완료 — ${fmtT(S.acc.duration)} 길이 · ${fmtDur(secs)} 걸림 (첫 마디는 카운트인 자리)`);
-        $('b4accplay').disabled = false; $('b4guide').disabled = false; $('b4rec').disabled = !micOK; $('b4mix').disabled = !(S.guide || S.take);
+        $('b4accplay').disabled = false; $('b4midi').disabled = false; $('b4guide').disabled = false; $('b4rec').disabled = !micOK; $('b4mix').disabled = !(S.guide || S.take);
         T.results.accomp = { engine: S.accEngine, secs: +secs, dur: S.acc.duration, events: S.A.ev.length, drums: S.A.drum.length, style: S.opts.style, transpose: S.opts.transpose, tempoPct: S.opts.tempoPct };
       } catch (e) { log('t4 acc error', e.stack || e.message); showError('p4', e); T.results.error4 = e.message; }
       $('b4acc').disabled = false;
     };
     $('b4accplay').onclick = () => playBuf(state.t4.acc, $('b4accplay'), '▶ 반주 듣기');
+
+    $('b4midi').onclick = () => {
+      const S = state.t4;
+      if (!S || !S.A) return;
+      try {
+        const midi = Score.toArrangementMIDI(S.sc, S.A, S.opts || {});
+        saveFile(new Blob([midi], { type: 'audio/midi' }), safeName(S.title) + '_악기별.mid', 'fb4');
+        $('p4').querySelector('.txt').textContent = '악기별 MIDI 저장을 시작했어요. Cubase에서 열어 트랙을 확인하세요.';
+      } catch (e) {
+        log('multi-track MIDI export error', e.stack || e.message);
+        showError('p4', e);
+      }
+    };
+
     $('b4guide').onclick = async () => {
       const S = state.t4, t0 = performance.now(); $('b4guide').disabled = true;
       try { lyrUpdate(); S.guide = await Synth.renderGuideVoice(S.sc, S.A, { transpose: S.opts.transpose, voiceType: $('o4vt').value, syllables: S.syllables }, (l, f) => prog('p4', l, f)); progDone('p4', `가이드 보컬 완료 — 모음 가이드(발음은 대략적) · ${S.guide.stats.syl}글자 · ${((performance.now() - t0) / 1000).toFixed(1)}초`); $('b4guideplay').disabled = false; $('b4mix').disabled = false; T.results.guide = { secs: (performance.now() - t0) / 1000, dur: S.guide.duration, stats: S.guide.stats, lyr: T.results.lyr4 }; }
