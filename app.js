@@ -166,6 +166,68 @@ const App = (() => {
     box.querySelectorAll('text').forEach(t => { t.setAttribute('font-weight', 'bold'); t.style.fontWeight = '700'; });
   }
 
+
+  let osmd3 = null;
+  async function renderScore3(xml, bars, onSeek) {
+    const box = $('k3scoreBox'), hl = $('k3mhl'), ph = $('k3playhead'), wrap = $('k3scoreWrap');
+    if (!box || !xml) return { update: () => {}, clear: () => {} };
+    await loadScript('https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.0/build/opensheetmusicdisplay.min.js');
+    box.innerHTML = '';
+    if (osmd3) osmd3.AutoResizeEnabled = false;
+    const host = document.createElement('div'); box.appendChild(host);
+    osmd3 = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, { autoResize: false, backend: 'svg', drawPartNames: false, drawComposer: false, drawCredits: false, drawTitle: true, followCursor: false, newSystemFromXML: true });
+    osmd3.EngravingRules.DefaultFontFamily = 'Noto Sans KR';
+    osmd3.EngravingRules.DefaultFontStyle = 1;
+    await osmd3.load(xml);
+    osmd3.zoom = Math.max(0.75, Math.min(1.05, (wrap.clientWidth || 720) / 860));
+    osmd3.render();
+    const scale = 10 * osmd3.zoom;
+    const mBoxes = [];
+    try {
+      const ml = osmd3.GraphicSheet.MeasureList;
+      for (let i = 0; i < ml.length; i++) {
+        const m = ml[i] && ml[i][0];
+        if (!m || !m.PositionAndShape) continue;
+        const ps = m.PositionAndShape;
+        mBoxes.push({
+          x: ps.AbsolutePosition.x * scale,
+          y: ps.AbsolutePosition.y * scale,
+          w: ps.Size.width * scale,
+          h: Math.max(48, ps.Size.height * scale)
+        });
+      }
+    } catch (_) {}
+    box.onclick = ev => {
+      if (!mBoxes.length || !onSeek) return;
+      const r = box.getBoundingClientRect();
+      const cx = ev.clientX - r.left, cy = ev.clientY - r.top;
+      const pmIdx = mBoxes.findIndex(b => cx >= b.x && cx <= b.x + b.w && cy >= b.y - 10 && cy <= b.y + b.h + 24);
+      if (pmIdx >= 0) {
+        const target = bars.find(b => (b.pm ? b.pm - 1 : (parseInt(b.label, 10) || b.n) - 1) === pmIdx);
+        if (target) onSeek(target.t0);
+      }
+    };
+    let lastScrollY = -1;
+    return {
+      update(bi, t) {
+        if (!mBoxes.length || bi < 0 || !bars[bi]) { hl.style.display = 'none'; ph.style.display = 'none'; return; }
+        const b = bars[bi];
+        const pmIdx = Math.max(0, Math.min(mBoxes.length - 1, (b.pm != null ? b.pm - 1 : (parseInt(b.label, 10) || b.n) - 1)));
+        const mb = mBoxes[pmIdx]; if (!mb) return;
+        const frac = Math.max(0, Math.min(1, (t - b.t0) / Math.max(0.05, b.t1 - b.t0)));
+        hl.style.display = 'block';
+        hl.style.left = mb.x + 'px'; hl.style.top = mb.y + 'px'; hl.style.width = mb.w + 'px'; hl.style.height = mb.h + 'px';
+        ph.style.display = 'block';
+        ph.style.left = (mb.x + mb.w * frac) + 'px'; ph.style.top = (mb.y - 4) + 'px'; ph.style.height = (mb.h + 8) + 'px';
+        if (wrap.style.display !== 'none' && Math.abs(mb.y - lastScrollY) > 20) {
+          lastScrollY = mb.y;
+          wrap.scrollTo({ top: Math.max(0, mb.y - 40), behavior: 'smooth' });
+        }
+      },
+      clear() { hl.style.display = 'none'; ph.style.display = 'none'; }
+    };
+  }
+
   // =====================================================================================
   // ① 악보 자동 제작
   async function makeScore(file, opts) {
@@ -719,9 +781,13 @@ const App = (() => {
       if (L1) { $('k3l').innerHTML = L1.words.map(w => `<span class="${t >= w.t0 ? 'sung' : ''}">${w.text}</span>`).join(' '); const nx = B.lines[B.lines.indexOf(L1) + 1]; $('k3l2').textContent = nx ? nx.words.map(w => w.text).join(' ') : ''; }
       else { $('k3l').textContent = B.lines.length ? '' : '(가사 표시 안 함)'; $('k3l2').textContent = ''; }
       $('k3t').textContent = `${fmtT(t)} / ${fmtT(dur)}`; $('k3seek').value = 1000 * t / dur;
-      G.show(t, S.semi, f, bi);
+      G.show(t, S.semi, f, bi); scoreCtl.update(bi, t);
     };
     const G = gridInit(B, fifthsFor, transName);
+    let scoreCtl = { update: () => {}, clear: () => {} };
+    const scoreXml = B.xml || (state.t1 && state.t1.xml) || null;
+    if ($('k3vscore')) $('k3vscore').style.display = scoreXml ? '' : 'none';
+    if (scoreXml) renderScore3(scoreXml, B.bars, tSeek => { if (S.seek) S.seek(tSeek); }).then(c => { scoreCtl = c; }).catch(() => {});
     S.grid = G;
     const build = async () => {
       const lib = await loadST(); ctx = ctx || new AudioContext({ sampleRate: sr });
@@ -824,14 +890,20 @@ const App = (() => {
     return { show, chordsChanged };
   }
   function setView3(v) {
-    const k = document.querySelector('#r3 .kara'); k.classList.toggle('gridmode', v === 'grid');
-    $('k3vgrid').classList.toggle('on', v === 'grid'); $('k3vbasic').classList.toggle('on', v !== 'grid'); T.results.view3 = v;
+    const k = document.querySelector('#r3 .kara');
+    k.classList.toggle('gridmode', v === 'grid');
+    k.classList.toggle('scoremode', v === 'score');
+    $('k3vgrid').classList.toggle('on', v === 'grid');
+    if ($('k3vscore')) $('k3vscore').classList.toggle('on', v === 'score');
+    $('k3vbasic').classList.toggle('on', v === 'basic');
+    T.results.view3 = v;
   }
   async function openBanjugiFromScore(S1) {
     if (!S1) return;
     if (S1._edited || !S1.H || !S1.H.beats) {
       prog('p3', '편집 악보(되돌이표 펼침) 불러오는 중', 0.05);
       const sc = Score.parseMusicXML(S1.xml);
+      sc._xml = S1.xml;
       const B = await banjugiFromScoreObj(sc, S1.title);
       openBanjugi(B);
       return;
@@ -933,7 +1005,7 @@ const App = (() => {
       const q1 = i + 1 < ms.length ? ms[i + 1] : sc.lengthQ, cs = chords.filter(c => c.q4 >= q - 1e-6 && c.q4 < q1 - 1e-6).map(c => ({ t: T0 + c.q4 * spq, name: name(c), root: c.root, q: c.q })).filter((c, k, A) => k === 0 || c.name !== A[k - 1].name).slice(0, 2);
       if (!cs.length) { const prev = chords.filter(c => c.q4 < q).pop(); if (prev) cs.push({ t: T0 + q * spq, name: name(prev), root: prev.root, q: prev.q }); }
       const [pm, pass] = order[i] || [i + 1, 1];
-      return { n: i + 1, t0: T0 + q * spq, t1: T0 + q1 * spq, chords: cs, label: pm + (pass > 1 ? ` (${pass}번째)` : '') };
+      return { n: i + 1, pm, t0: T0 + q * spq, t1: T0 + q1 * spq, chords: cs, label: pm + (pass > 1 ? ` (${pass}번째)` : '') };
     });
     for (const s of (sc.sections || [])) { const bi = ms.findIndex(q => Math.abs(q - s.q4) < 1e-6); if (bi >= 0 && !bars[bi].sec) bars[bi].sec = s.label; }
     const syls = sc.notes.filter(n => n.lyric).map(n => ({ s: n.lyric, t0: T0 + n.q0 * spq, t1: T0 + n.q1 * spq }));
@@ -941,14 +1013,14 @@ const App = (() => {
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     progDone('p3', `악보 반주 준비 완료 — ${secs}초 · 템포 ${Math.round(sc.bpm)} · 키 ${H.keyName} · ${sc.meter}/4 · 악보 ${sc.unroll ? sc.unroll.printedBars : bars.length}마디 → 연주 ${bars.length}마디${sc.unroll && sc.unroll.folded ? ' (되돌이표·D.S. 펼침)' : ''}`);
     T.results.banjugi = { fromScore: true, bpm: sc.bpm, key: H.keyName, meter: sc.meter, bars: bars.length, printedBars: sc.unroll ? sc.unroll.printedBars : null, folded: sc.unroll ? sc.unroll.folded : false, order: order.map(o => o.join(':')).join(' '), syls: syls.length, secs: +secs };
-    return { buf, H, bars, lines: Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))), syls, title, acc: null, fromScore: true };
+    return { buf, H, bars, lines: Lyrics.lines(syls.map(x => ({ text: x.s, t0: x.t0, t1: x.t1 }))), syls, title, acc: null, fromScore: true, xml: sc._xml || (state.t1 && state.t1.xml) || null };
   }
   function t3Init() {
     fillLyricOptions('o3lyr', 'none');
     let file = null, dur3 = 0; dropInit('d3', 'f3', 'f3n', f => { file = f; $('b3go').disabled = false; durationOf(f).then(d => { dur3 = d; est3(); }); });
     const est3 = () => showEstimate('est3', dur3 || 210, { sep: $('o3sep').checked, lyr: $('o3lyr').value }, !!dur3);
     $('o3lyr').addEventListener('change', est3); $('o3sep').addEventListener('change', est3); est3();
-    $('k3vgrid').onclick = () => setView3('grid'); $('k3vbasic').onclick = () => setView3('basic'); setView3('grid');
+    $('k3vgrid').onclick = () => setView3('grid'); if ($('k3vscore')) $('k3vscore').onclick = () => setView3('score'); $('k3vbasic').onclick = () => setView3('basic'); setView3('grid');
     $('b3go').onclick = async () => { $('b3go').disabled = true; try { openBanjugi(/\.(musicxml|xml|mxl|mid|midi)$/i.test(file.name) ? await banjugiFromScoreFile(file) : await banjugiAnalyze(file, $('o3lyr').value, $('o3sep').checked)); } catch (e) { log('t3 error', e.stack || e.message); showError('p3', e, () => $('b3go').click()); T.results.error3 = e.message; } $('b3go').disabled = false; };
   }
 
@@ -969,7 +1041,7 @@ const App = (() => {
   async function readScoreFile(f) {
     const name = f.name.toLowerCase();
     if (name.endsWith('.mid') || name.endsWith('.midi') || name.endsWith('.kar')) return Score.parseMIDI(new Uint8Array(await f.arrayBuffer()));
-    return Score.parseMusicXML(await xmlTextOf(f));
+    const xt = await xmlTextOf(f); const sc = Score.parseMusicXML(xt); sc._xml = xt; return sc;
   }
   function setScore4(sc, title) {
     const S = state.t4 = { sc, title: title || sc.title || '곡', acc: null, guide: null, takes: [], take: null };
