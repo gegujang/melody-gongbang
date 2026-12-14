@@ -996,6 +996,10 @@ const App = (() => {
   function t4Init() {
     const sel = $('o4style'); for (const [k, v] of Object.entries(Synth.STYLES)) { const o = document.createElement('option'); o.value = k; o.textContent = v.label; sel.appendChild(o); }
     sel.onchange = styleChanged; styleChanged();
+    const sl4 = (id, out, fmt) => { const s = $(id); if (!s) return; const f = () => $(out).textContent = fmt(+s.value); s.oninput = f; f(); };
+    sl4('o4vd', 'v4vd', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v));
+    sl4('o4md', 'v4md', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v));
+    sl4('o4rv', 'v4rv', v => v);
     $('o4k').oninput = () => { const v = +$('o4k').value; $('v4k').textContent = v === 0 ? '원키' : (v > 0 ? '+' : '') + v; invalidate(); };
     $('o4t').oninput = () => { $('v4t').textContent = $('o4t').value; const S = state.t4; $('v4bpm').textContent = S.sc ? Math.round(S.sc.bpm * $('o4t').value / 100) : ''; invalidate(); };
     const invalidate = () => { const S = state.t4; if (S && S.acc) { S.acc = null; S.guide = null; $('b4accplay').disabled = true; $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('p4').querySelector('.txt').textContent = '설정이 바뀌었어요 — 반주를 다시 만들어 주세요.'; } };
@@ -1051,7 +1055,7 @@ const App = (() => {
       const vocal = mode === 'mic' ? S.take?.recBuf : S.guide; if (!vocal) return;
       $('b4mix').disabled = true;
       try {
-        const r = await Mix.mixMaster({ vocal, mr: S.acc, vocalDb: 3, mrDb: -2, target: -15, reverb: 0.12 }, (l, f) => prog('p4b', l, f));
+        const r = await Mix.mixMaster({ vocal, mr: S.acc, vocalDb: +($('o4vd')?.value ?? 3), mrDb: +($('o4md')?.value ?? -2), target: -15, reverb: +($('o4rv')?.value ?? 12) / 100 }, (l, f) => prog('p4b', l, f));
         const secs = ((performance.now() - t0) / 1000).toFixed(1);
         S.final = r; showMixStats('s4b', r.stats, secs); $('r4b').style.display = ''; progDone('p4b', `완료 — ${secs}초`);
         const k = S.opts.transpose, keyTxt = k === 0 ? '원키' : `키${k > 0 ? '+' : ''}${k}`;

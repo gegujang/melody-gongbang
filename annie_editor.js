@@ -1,29 +1,48 @@
-/* Songscription 수준 인터랙티브 악보 작성·가사·코드·되돌이표 편집기 + Annie AI 어시스턴트 */
+/* Songscription 수준 인터랙티브 악보 작성·피아노롤·가사·코드·되돌이표 편집기 + Annie AI 어시스턴트 */
 'use strict';
 const AnnieEditor = (() => {
   const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
   const DURS = [
-    { u: 16, label: '온음표', sym: '𝅝' },
-    { u: 8,  label: '2분',   sym: '𝅗𝅥' },
-    { u: 4,  label: '4분',   sym: '♩' },
-    { u: 2,  label: '8분',   sym: '♪' },
-    { u: 1,  label: '16분',  sym: '♬' },
+    { u: 16, label: '온',   sym: '𝅝' },
+    { u: 12, label: '점2분', sym: '𝅗𝅥.' },
+    { u: 8,  label: '2분',  sym: '𝅗𝅥' },
+    { u: 6,  label: '점4분', sym: '♩.' },
+    { u: 4,  label: '4분',  sym: '♩' },
+    { u: 3,  label: '점8분', sym: '♪.' },
+    { u: 2,  label: '8분',  sym: '♪' },
+    { u: 1,  label: '16분', sym: '♬' },
+  ];
+  const KEYS = [
+    { label: 'C 장조',  fifths: 0,  mode: 'major' },
+    { label: 'G 장조 (♯1)',  fifths: 1,  mode: 'major' },
+    { label: 'D 장조 (♯2)',  fifths: 2,  mode: 'major' },
+    { label: 'A 장조 (♯3)',  fifths: 3,  mode: 'major' },
+    { label: 'E 장조 (♯4)',  fifths: 4,  mode: 'major' },
+    { label: 'F 장조 (♭1)',  fifths: -1, mode: 'major' },
+    { label: 'Bb 장조 (♭2)', fifths: -2, mode: 'major' },
+    { label: 'Eb 장조 (♭3)', fifths: -3, mode: 'major' },
+    { label: 'Am 단조', fifths: 0,  mode: 'minor' },
+    { label: 'Em 단조', fifths: 1,  mode: 'minor' },
+    { label: 'Dm 단조', fifths: -1, mode: 'minor' },
   ];
   const FIFTHS_TONIC = { '-5': 1, '-4': 8, '-3': 3, '-2': 10, '-1': 5, '0': 0, '1': 7, '2': 2, '3': 9, '4': 4, '5': 11, '6': 6 };
   const PROGS = {
-    pop:    { label: 'I–V–vi–IV (K-Pop/발라드)', deg: [[0, ''], [7, ''], [9, 'm'], [5, '']] },
-    jazz:   { label: 'ii–V–I–vi (재즈)',        deg: [[2, 'm7'], [7, '7'], [0, 'maj7'], [9, 'm7']] },
-    canon:  { label: 'I–V–vi–iii (캐논)',       deg: [[0, ''], [7, ''], [9, 'm'], [4, 'm']] },
-    감성:   { label: 'vi–IV–I–V (감성 4코드)',  deg: [[9, 'm'], [5, ''], [0, ''], [7, '']] },
+    pop:   { label: 'I–V–vi–IV (K-Pop/발라드)', deg: [[0, ''], [7, ''], [9, 'm'], [5, '']] },
+    jazz:  { label: 'ii–V–I–vi (재즈)',        deg: [[2, 'm7'], [7, '7'], [0, 'maj7'], [9, 'm7']] },
+    canon: { label: 'I–V–vi–iii (캐논)',       deg: [[0, ''], [7, ''], [9, 'm'], [4, 'm']] },
+    emo:   { label: 'vi–IV–I–V (감성 4코드)',  deg: [[9, 'm'], [5, ''], [0, ''], [7, '']] },
   };
+  const QWERTY_MIDI = { a: 60, w: 61, s: 62, e: 63, d: 64, f: 65, t: 66, g: 67, y: 68, h: 69, u: 70, j: 71, k: 72 };
 
-  let curDur = 4;      // 16th units (4 = quarter note)
-  let curBar = 0;      // 0-indexed measure
-  let selNoteIdx = -1; // selected note index in song.notes
-  let insertMode = 'append'; // 'append' | 'edit'
+  let curDur = 4;
+  let curBar = 0;
+  let selNoteIdx = -1;
+  let insertMode = 'append';
   let undoStack = [];
   let previewStop = null;
   let audioCtx = null;
+  let keyBound = false;
+  let rollHits = [];
 
   const $ = id => document.getElementById(id);
 
@@ -63,7 +82,7 @@ const AnnieEditor = (() => {
       title: song.title, fifths: song.fifths, mode: song.mode, meter: song.meter, bpm: song.bpm, nBars: song.nBars,
       notes: song.notes, chords: song.chords, marks: song.marks || {}
     }));
-    if (undoStack.length > 30) undoStack.shift();
+    if (undoStack.length > 40) undoStack.shift();
     updateUndoBtn();
   }
 
@@ -73,6 +92,7 @@ const AnnieEditor = (() => {
     const prev = JSON.parse(undoStack.pop());
     Object.assign(S.shown, prev);
     S.song = JSON.parse(JSON.stringify(prev));
+    S.title = prev.title || S.title;
     updateUndoBtn();
     commitRender('이전 상태로 되돌렸어요.');
   }
@@ -85,8 +105,8 @@ const AnnieEditor = (() => {
   async function commitRender(msg) {
     const S = App.state.t1;
     if (!S || !S.shown) return;
-    // Sync S.song with edited S.shown so exports/t3/t4 reflect edits
     S.song = S.shown;
+    S.title = S.shown.title || S.title;
     S.xml = Score.toMusicXML(S.shown);
     if (typeof App.applyEditedSong === 'function') await App.applyEditedSong(S);
     else await App.renderScore(S.xml);
@@ -141,13 +161,11 @@ const AnnieEditor = (() => {
     const barStart = curBar * bl, barEnd = barStart + bl;
     const barNotes = song.notes.filter(n => n.u0 >= barStart && n.u0 < barEnd);
     const cursor = barNotes.length ? Math.max(...barNotes.map(n => n.u1)) : barStart;
-    if (cursor + curDur > barEnd) {
+    if (cursor + curDur >= barEnd) {
       curBar++;
-      if (curBar >= nBarsOf(song)) { snapshot(); song.nBars = curBar + 1; commitRender(`${curBar + 1}마디로 이동`); return; }
+      if (curBar >= nBarsOf(song)) { snapshot(); song.nBars = curBar + 1; commitRender('새 마디 추가'); return; }
     }
-    // Insert an invisible placeholder rest shift by advancing next note or adding a trailing bar if needed
-    setStatus(`쉼표(${curDur / 4}박) 위치 이동 — 다음 음표를 놓을 자리를 비워뒀어요.`);
-    if (cursor + curDur >= barEnd) { curBar++; if (curBar >= nBarsOf(song)) { snapshot(); song.nBars = curBar + 1; commitRender('새 마디 추가'); return; } }
+    setStatus(`쉼표(${curDur / 4}박) 이동 완료`);
     renderPanel();
   }
 
@@ -252,6 +270,60 @@ const AnnieEditor = (() => {
     renderPanel();
   }
 
+  function drawPianoRoll(song) {
+    const cv = $('aeRoll');
+    if (!cv) return;
+    const ctx = cv.getContext('2d');
+    const nb = nBarsOf(song), bl = barLenOf(song), totalU = nb * bl;
+    const W = Math.max(cv.parentElement?.clientWidth || 640, nb * 110);
+    const H = 136;
+    cv.width = W; cv.height = H;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, W, H);
+
+    // Highlight current bar
+    const bw = W / nb;
+    ctx.fillStyle = 'rgba(59, 130, 246, 0.16)';
+    ctx.fillRect(curBar * bw, 0, bw, H);
+
+    // Bar lines + bar numbers + chords
+    ctx.font = 'bold 11px sans-serif';
+    for (let b = 0; b < nb; b++) {
+      const x = b * bw;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(String(b + 1), x + 4, 13);
+      const ch = (song.chords || []).find(c => c.u >= b * bl && c.u < (b + 1) * bl);
+      if (ch) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(DSP.pcName(ch.root, song.fifths) + ch.q, x + 22, 13);
+      }
+    }
+
+    // Notes
+    const pitches = song.notes.map(n => n.pitch);
+    const minP = pitches.length ? Math.min(58, ...pitches) - 2 : 56;
+    const maxP = pitches.length ? Math.max(76, ...pitches) + 2 : 78;
+    const span = Math.max(12, maxP - minP);
+    rollHits = [];
+    song.notes.forEach((n, idx) => {
+      const x = (n.u0 / totalU) * W;
+      const w = Math.max(8, ((n.u1 - n.u0) / totalU) * W - 2);
+      const y = H - 20 - ((n.pitch - minP) / span) * (H - 42);
+      const h = 11;
+      const sel = idx === selNoteIdx;
+      ctx.fillStyle = sel ? '#f59e0b' : '#22c55e';
+      ctx.fillRect(x, y, w, h);
+      if (n.lyric) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '11px sans-serif';
+        ctx.fillText(n.lyric, x + 1, y - 3);
+      }
+      rollHits.push({ x, y, w, h, idx, u0: n.u0 });
+    });
+  }
+
   // ---------- Annie AI 대화형 악보 어시스턴트 ----------
   function addChat(who, text) {
     const box = $('aeChatLog');
@@ -270,10 +342,8 @@ const AnnieEditor = (() => {
     const song = getTargetSong();
     if (!song) { addChat('annie', '먼저 악보를 만들거나 불러와 주세요.'); return; }
 
-    // 1. Undo
     if (/되돌리|취소|undo/i.test(q)) { undo(); return; }
 
-    // 2. Analyze
     if (/분석|무슨\s*키|몇\s*마디|구조/i.test(q)) {
       const nb = nBarsOf(song);
       const key = DSP.keyName({ tonic: FIFTHS_TONIC[String(song.fifths || 0)] ?? 0, mode: song.mode || 'major' });
@@ -283,7 +353,46 @@ const AnnieEditor = (() => {
       return;
     }
 
-    // 3. Tempo
+    if (/전주.*추가|도입부.*추가/i.test(q)) {
+      const m = q.match(/(\d+)\s*마디/);
+      const addBars = m ? Math.max(1, Math.min(8, +m[1])) : 4;
+      const bl = barLenOf(song), shiftU = addBars * bl;
+      snapshot();
+      song.notes.forEach(n => { n.u0 += shiftU; n.u1 += shiftU; });
+      song.chords.forEach(c => { c.u += shiftU; });
+      const newMarks = {};
+      Object.entries(song.marks || {}).forEach(([k, v]) => { newMarks[+k + addBars] = v; });
+      newMarks[0] = { ...(newMarks[0] || {}), reh: '전주' };
+      song.marks = newMarks;
+      song.nBars = nBarsOf(song) + addBars;
+      commitRender(`앞에 전주 ${addBars}마디 추가`);
+      addChat('annie', `곡 맨 앞에 전주 ${addBars}마디를 추가하고 기존 음표와 코드를 뒤로 밀었어요.`);
+      return;
+    }
+
+    if (/후주.*추가|엔딩.*추가/i.test(q)) {
+      const m = q.match(/(\d+)\s*마디/);
+      const addBars = m ? Math.max(1, Math.min(8, +m[1])) : 2;
+      snapshot();
+      const nb = nBarsOf(song);
+      song.marks = song.marks || {};
+      song.marks[nb] = { ...(song.marks[nb] || {}), reh: '후주' };
+      song.nBars = nb + addBars;
+      commitRender(`뒤에 후주 ${addBars}마디 추가`);
+      addChat('annie', `곡 끝에 후주 ${addBars}마디를 추가했어요.`);
+      return;
+    }
+
+    if (/옥타브\s*(올|높|위|\+)|옥타브\s*(내|낮|아래|-)/i.test(q)) {
+      const up = /올|높|위|\+/i.test(q);
+      const semi = up ? 12 : -12;
+      snapshot();
+      song.notes.forEach(n => { n.pitch = Math.max(36, Math.min(96, n.pitch + semi)); });
+      commitRender(`전체 멜로디 ${up ? '+1' : '-1'}옥타브 이동`);
+      addChat('annie', `전체 멜로디를 ${up ? '한 옥타브 올렸어요' : '한 옥타브 내렸어요'}.`);
+      return;
+    }
+
     const tm = q.match(/(?:템포|bpm|빠르기)\s*(\d{2,3})/i);
     if (tm) {
       snapshot();
@@ -293,7 +402,6 @@ const AnnieEditor = (() => {
       return;
     }
 
-    // 4. Transpose
     const trm = q.match(/([+-]\s*\d+)\s*(?:반음|반키|키)|([CDEFGAB][#b]?)\s*(?:키|key|조)/i);
     if (trm) {
       let semi = 0;
@@ -317,7 +425,6 @@ const AnnieEditor = (() => {
       }
     }
 
-    // 5. Repeat marks ("1~4마디 도돌이표")
     const rm = q.match(/(\d+)\s*[~\-–]\s*(\d+)\s*마디.*(?:도돌이|되돌이|반복)/);
     if (rm) {
       const a = Math.max(0, +rm[1] - 1), b = Math.min(nBarsOf(song) - 1, +rm[2] - 1);
@@ -330,7 +437,6 @@ const AnnieEditor = (() => {
       return;
     }
 
-    // 6. D.S. al Coda
     if (/d\.?s\.?|세뇨|코다|되돌이기호/i.test(q)) {
       const nb = nBarsOf(song);
       snapshot();
@@ -348,23 +454,21 @@ const AnnieEditor = (() => {
       return;
     }
 
-    // 7. Lyrics
     const lm = q.match(/^가사\s*(?:적용|입력)?[:：]\s*(.+)$/);
     if (lm) {
       applyBulkLyrics(lm[1]);
-      addChat('annie', `입력하신 가사를 악보 음표에 순서대로 붙였어요!`);
+      addChat('annie', '입력하신 가사를 악보 음표에 순서대로 붙였어요!');
       return;
     }
 
-    // 8. Chord progression
     if (/코드\s*진행|화성|반주\s*코드/i.test(q)) {
-      const key = /재즈|jazz/i.test(q) ? 'jazz' : /캐논/i.test(q) ? 'canon' : /감성/i.test(q) ? '감성' : 'pop';
+      const key = /재즈|jazz/i.test(q) ? 'jazz' : /캐논/i.test(q) ? 'canon' : /감성/i.test(q) ? 'emo' : 'pop';
       applyProgression(key);
       addChat('annie', `${PROGS[key].label} 코드 진행을 마디마다 배치했어요!`);
       return;
     }
 
-    addChat('annie', '예시 명령: "C키로 조옮김", "템포 110", "1~4마디 도돌이표", "D.S. al Coda 적용", "가사 적용: 이제는 안녕", "코드 진행 추천해줘", "이 곡 분석해줘", "되돌리기"');
+    addChat('annie', '예시 명령: "C키로 조옮김", "템포 110", "전주 4마디 추가", "1~4마디 도돌이표", "D.S. al Coda 적용", "가사 적용: 이제는 안녕", "코드 진행 추천해줘", "이 곡 분석해줘", "되돌리기"');
   }
 
   // ---------- UI Rendering ----------
@@ -376,8 +480,8 @@ const AnnieEditor = (() => {
       <div class="ae-wrap">
         <div class="ae-head">
           <div>
-            <b>🎼 Songscription 스튜디오 — 악보 작성 · 가사 · 코드 · 되돌이표 · Annie AI</b>
-            <div class="ae-status" id="aeStatus">마디와 음표를 눌러 바로 편집하거나 피아노 건반으로 음표를 추가하세요.</div>
+            <b>🎼 Songscription 스튜디오 — 악보 작성 · 피아노롤 · 가사 · 코드 · 되돌이표 · Annie AI</b>
+            <div class="ae-status" id="aeStatus">건반 클릭 또는 컴퓨터 키보드(A–K)로 음표를 입력하고, 가사·코드·되돌이표를 바로 편집하세요.</div>
           </div>
           <div class="ae-head-btns">
             <button class="btn" id="aePlayBtn">▶ 편집 악보 미리듣기</button>
@@ -385,10 +489,19 @@ const AnnieEditor = (() => {
           </div>
         </div>
 
+        <div class="ae-meta">
+          <label>제목 <input type="text" id="aeTitle" class="ae-input" style="max-width:180px"></label>
+          <label>조성 <select id="aeKey"></select></label>
+          <label>박자 <select id="aeMeter"><option value="4">4/4</option><option value="3">3/4</option></select></label>
+          <label>템포(BPM) <input type="number" id="aeBpm" min="40" max="220" step="1" style="width:72px"></label>
+        </div>
+
+        <div class="ae-roll-wrap"><canvas id="aeRoll"></canvas></div>
+
         <div class="ae-grid">
           <div class="ae-col">
             <div class="ae-sec">
-              <span class="ae-lbl">1) 음표 길이 · 마디</span>
+              <span class="ae-lbl">1) 음표 길이(부점 포함) · 마디</span>
               <div class="ae-row" id="aeDurRow"></div>
               <div class="ae-row">
                 <button class="btn" id="aeModeBtn">입력 모드: 끝에 추가</button>
@@ -402,7 +515,7 @@ const AnnieEditor = (() => {
             </div>
 
             <div class="ae-sec">
-              <span class="ae-lbl">2) 2옥타브 스텝 피아노 건반 (C4–B5 · 클릭 시 소리 재생 + 입력)</span>
+              <span class="ae-lbl">2) 2옥타브 스텝 피아노 건반 (C4–B5 · 키보드 A–K 단축키 지원)</span>
               <div class="ae-piano" id="aePiano"></div>
             </div>
 
@@ -438,15 +551,16 @@ const AnnieEditor = (() => {
               <button class="btn" data-q="이 곡 분석해줘">곡 분석</button>
               <button class="btn" data-q="+2반음 올려줘">+2반키</button>
               <button class="btn" data-q="템포 110">템포 110</button>
+              <button class="btn" data-q="전주 4마디 추가">+전주 4마디</button>
               <button class="btn" data-q="1~4마디 도돌이표">1~4마디 ‖: :‖</button>
               <button class="btn" data-q="D.S. al Coda 적용">D.S. al Coda</button>
               <button class="btn" data-q="코드 진행 추천해줘">코드 진행</button>
             </div>
             <div class="ae-chatlog" id="aeChatLog">
-              <div class="ae-msg annie">안녕하세요! Annie AI예요. 악보 수정(조옮김, 템포, 도돌이표, D.S. al Coda, 가사, 코드 진행)이나 곡 분석을 말씀해 주세요.</div>
+              <div class="ae-msg annie">안녕하세요! Annie AI예요. 악보 수정(조옮김, 템포, 전주/후주, 도돌이표, D.S. al Coda, 가사, 코드 진행)이나 곡 분석을 말씀해 주세요.</div>
             </div>
             <div class="ae-row">
-              <input type="text" id="aeChatIn" class="ae-input" placeholder="예: C키로 조옮김, 1~4마디 도돌이표...">
+              <input type="text" id="aeChatIn" class="ae-input" placeholder="예: C키로 조옮김, 전주 4마디 추가, 1~4마디 도돌이표...">
               <button class="big" id="aeChatSend">전송</button>
             </div>
           </div>
@@ -454,19 +568,41 @@ const AnnieEditor = (() => {
       </div>
     `;
 
-    // Piano keys C4 (60) .. B5 (83)
-    const piano = $('aePiano');
-    const black = new Set([1, 3, 6, 8, 10]);
+    // Meta bar bindings
+    const ks = $('aeKey');
+    KEYS.forEach((k, i) => { const o = document.createElement('option'); o.value = i; o.textContent = k.label; ks.appendChild(o); });
+    $('aeTitle').onchange = () => { const s = getTargetSong(); if (!s) return; snapshot(); s.title = $('aeTitle').value.trim() || '제목 없음'; commitRender('제목 수정됨'); };
+    ks.onchange = () => { const s = getTargetSong(); if (!s) return; const k = KEYS[+ks.value]; snapshot(); s.fifths = k.fifths; s.mode = k.mode; commitRender(`조성을 ${k.label}로 변경`); };
+    $('aeMeter').onchange = () => { const s = getTargetSong(); if (!s) return; snapshot(); s.meter = +$('aeMeter').value; commitRender(`${s.meter}/4박자로 변경`); };
+    $('aeBpm').onchange = () => { const s = getTargetSong(); if (!s) return; snapshot(); s.bpm = Math.max(40, Math.min(220, +$('aeBpm').value || 100)); commitRender(`템포 ${s.bpm} BPM 적용`); };
+
+    // Piano Roll click
+    $('aeRoll').onclick = ev => {
+      const cv = $('aeRoll'), r = cv.getBoundingClientRect();
+      const x = (ev.clientX - r.left) * (cv.width / r.width), y = (ev.clientY - r.top) * (cv.height / r.height);
+      const hit = rollHits.find(h => x >= h.x && x <= h.x + h.w && y >= h.y - 4 && y <= h.y + h.h + 4);
+      const song = getTargetSong();
+      if (hit && song) {
+        selNoteIdx = hit.idx;
+        curBar = Math.floor(hit.u0 / barLenOf(song));
+        playTone(song.notes[hit.idx].pitch, 0.25);
+        renderPanel();
+      } else if (song) {
+        curBar = Math.max(0, Math.min(nBarsOf(song) - 1, Math.floor((x / cv.width) * nBarsOf(song))));
+        renderPanel();
+      }
+    };
+
+    // Piano keys C4..B5
+    const piano = $('aePiano'), black = new Set([1, 3, 6, 8, 10]);
     for (let m = 60; m <= 83; m++) {
       const b = document.createElement('button');
-      const isB = black.has(m % 12);
-      b.className = 'ae-key ' + (isB ? 'blk' : 'wht');
+      b.className = 'ae-key ' + (black.has(m % 12) ? 'blk' : 'wht');
       b.textContent = midiName(m);
       b.onclick = () => addNoteAtCursor(m);
       piano.appendChild(b);
     }
 
-    // Bind static buttons
     $('aePlayBtn').onclick = playPreview;
     $('aeUndo').onclick = undo;
     $('aeModeBtn').onclick = () => {
@@ -491,7 +627,6 @@ const AnnieEditor = (() => {
     $('aePitchDn').onclick = () => shiftPitch(-1);
     $('aeBulkBtn').onclick = () => applyBulkLyrics($('aeBulkLyr').value);
 
-    // Repeat buttons
     const repDefs = [
       ['fwd', '‖: 시작'], ['bwd', ':‖ 끝'], ['end1', '1번 괄호'], ['end2', '2번 괄호'],
       ['segno', '𝄋 Segno'], ['tocoda', 'To Coda'], ['ds', 'D.S. al Coda'], ['coda', '𝄌 Coda'], ['clear', '기호 지우기']
@@ -499,14 +634,29 @@ const AnnieEditor = (() => {
     $('aeRepeats').innerHTML = repDefs.map(([k, l]) => `<button class="btn" data-rep="${k}">${l}</button>`).join('');
     $('aeRepeats').querySelectorAll('[data-rep]').forEach(b => b.onclick = () => toggleMark(b.dataset.rep));
 
-    // Chord progressions
     $('aeProgs').innerHTML = '<span style="font-size:.85rem;color:var(--sub)">진행 프리셋:</span>' + Object.entries(PROGS).map(([k, v]) => `<button class="btn" data-prog="${k}">${v.label}</button>`).join('');
     $('aeProgs').querySelectorAll('[data-prog]').forEach(b => b.onclick = () => applyProgression(b.dataset.prog));
 
-    // AI Chat
     $('aeChatSend').onclick = () => { const i = $('aeChatIn'); runAnnieCommand(i.value); i.value = ''; };
     $('aeChatIn').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('aeChatSend').click(); } };
     $('aeChips').querySelectorAll('[data-q]').forEach(b => b.onclick = () => runAnnieCommand(b.dataset.q));
+
+    // Global QWERTY step-input shortcut when editing t1
+    if (!keyBound) {
+      keyBound = true;
+      window.addEventListener('keydown', e => {
+        const t1 = $('t1');
+        if (!t1 || !t1.classList.contains('on')) return;
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (!getTargetSong()) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+        if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); deleteSelectedNote(); return; }
+        if (['1', '2', '3', '4', '5'].includes(e.key)) { curDur = [16, 8, 4, 2, 1][+e.key - 1]; renderPanel(); return; }
+        const m = QWERTY_MIDI[e.key.toLowerCase()];
+        if (m) { e.preventDefault(); addNoteAtCursor(m); }
+      });
+    }
   }
 
   function renderPanel() {
@@ -514,12 +664,15 @@ const AnnieEditor = (() => {
     if (!song) return;
     buildShell();
     $('aePlayBtn').textContent = previewStop ? '■ 미리듣기 정지' : '▶ 편집 악보 미리듣기';
+    $('aeTitle').value = song.title || '제목 없음';
+    $('aeMeter').value = String(song.meter === 3 ? 3 : 4);
+    $('aeBpm').value = Math.round(song.bpm || 100);
+    const ki = KEYS.findIndex(k => k.fifths === (song.fifths || 0) && k.mode === (song.mode || 'major'));
+    $('aeKey').value = String(ki >= 0 ? ki : 0);
 
-    // Durations
     $('aeDurRow').innerHTML = DURS.map(d => `<button class="btn ${curDur === d.u ? 'on' : ''}" data-dur="${d.u}">${d.sym} ${d.label}</button>`).join('');
     $('aeDurRow').querySelectorAll('[data-dur]').forEach(b => b.onclick = () => { curDur = +b.dataset.dur; renderPanel(); });
 
-    // Bars
     const nb = nBarsOf(song);
     if (curBar >= nb) curBar = nb - 1;
     const bl = barLenOf(song);
@@ -532,12 +685,11 @@ const AnnieEditor = (() => {
     }).join('');
     $('aeBars').querySelectorAll('[data-b]').forEach(b => b.onclick = () => { curBar = +b.dataset.b; renderPanel(); });
 
-    // Notes in current bar
     const s = curBar * bl, e = s + bl;
     const barNotes = song.notes.map((n, idx) => ({ n, idx })).filter(x => x.n.u0 >= s && x.n.u0 < e);
     const notesEl = $('aeNotes');
     if (!barNotes.length) {
-      notesEl.innerHTML = `<div class="hint">${curBar + 1}마디가 비어 있어요. 위 피아노 건반을 눌러 음표를 입력해 보세요.</div>`;
+      notesEl.innerHTML = `<div class="hint">${curBar + 1}마디가 비어 있어요. 피아노 건반이나 키보드(A–K)를 눌러 음표를 입력해 보세요.</div>`;
     } else {
       notesEl.innerHTML = barNotes.map(({ n, idx }) => `
         <div class="ae-nchip ${idx === selNoteIdx ? 'on' : ''}" data-ni="${idx}">
@@ -577,7 +729,6 @@ const AnnieEditor = (() => {
       });
     }
 
-    // Diatonic Chord Palette
     const tonic = FIFTHS_TONIC[String(song.fifths || 0)] ?? 0;
     const degs = [[0, ''], [2, 'm'], [4, 'm'], [5, ''], [7, ''], [7, '7'], [9, 'm'], [11, 'dim']];
     $('aeChords').innerHTML = degs.map(([d, q]) => {
@@ -586,6 +737,8 @@ const AnnieEditor = (() => {
     }).join('') + `<button class="btn" id="aeChordClr">코드 지우기</button>`;
     $('aeChords').querySelectorAll('[data-cr]').forEach(b => b.onclick = () => applyChordToBar(+b.dataset.cr, b.dataset.cq));
     $('aeChordClr').onclick = () => applyChordToBar(null, '');
+
+    drawPianoRoll(song);
   }
 
   function mount() {

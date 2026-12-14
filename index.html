@@ -225,7 +225,12 @@
       <div class="takes" id="takes"></div>
     </div>
     <h3>3. 믹스·마스터링 후 저장</h3>
-    <div class="row"><button class="big" id="b4mix" disabled>믹스·마스터링 (보컬 +3 · 반주 −2 · −15 LUFS)</button></div>
+    <div class="row">
+      <div class="field"><span>보컬 음량 <b id="v4vd">+3</b> dB</span><input type="range" id="o4vd" min="-6" max="9" step="0.5" value="3"></div>
+      <div class="field"><span>반주 음량 <b id="v4md">−2</b> dB</span><input type="range" id="o4md" min="-9" max="6" step="0.5" value="-2"></div>
+      <div class="field"><span>보컬 리버브 <b id="v4rv">12</b>%</span><input type="range" id="o4rv" min="0" max="40" step="1" value="12"></div>
+    </div>
+    <div class="row"><button class="big" id="b4mix" disabled>믹스·마스터링 하기 (−15 LUFS)</button></div>
     <div class="prog" id="p4b"><div class="bar"><i></i></div><div class="txt"></div></div>
     <div id="r4b" style="display:none">
       <div class="stats" id="s4b"></div>
