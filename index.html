@@ -143,8 +143,9 @@
     <button class="big huge" id="b3go" disabled>분석하고 반주기 열기</button>
   </div>
   <div class="lyrbox lyrin" style="margin:10px 0">
-    <label class="field" for="o3lyrtext"><span>가사 넣기 (선택) — 입력하면 반주기의 코드·가사 진행과 악보 진행바에 이 가사를 바로 반영해요</span></label>
-    <textarea id="o3lyrtext" rows="3" placeholder="여기에 가사를 쓰거나 붙여 넣으세요 (줄바꿈으로 소절 구분, 예: 이제는 안녕 초록빛 숲으로)"></textarea>
+    <label class="field" for="o3lyrtext"><span>가사 넣기 (선택) — [Intro], [Verse1], [Chorus], [Interlude], [Outro] 형식으로 넣으면 구간별 반주기 화면에 바로 반영해요</span></label>
+    <textarea id="o3lyrtext" rows="5" placeholder="[Intro]&#10;[Verse1]&#10;이제는 안녕 초록빛 숲으로&#10;[Chorus]&#10;시원한 바람을 품에 가득 안고&#10;[Interlude]&#10;[Verse2]&#10;…&#10;[Outro]"></textarea>
+    <div class="hint">구간 이름은 [ ] 안에 써요: <b>[Intro] [Verse1] [Pre-Chorus] [Chorus] [Interlude] [Verse2] [Bridge] [Outro]</b> · <b>1절 · 후렴 · 간주</b>도 돼요 (오타는 알아서 고쳐 읽어요). 가사 없이 이름만 쓴 구간(예: [Intro], [Interlude], [Outro])은 <b>연주 구간</b>이라 가사를 붙이지 않고 마디 칸에 구간 이름만 표시해요.</div>
   </div>
   <div class="note info est" id="est3">⏱ 예상 시간 계산 중…</div>
   <div class="prog" id="p3"><div class="bar"><i></i></div><div class="txt"></div></div>
@@ -175,6 +176,7 @@
       <div class="ctl">
         <button class="btn" id="k3a">구간 A</button><button class="btn" id="k3b">구간 B</button><button class="btn" id="k3ab0">반복 해제</button><span id="k3abv" style="font-size:1rem"></span>
         <label class="chk" style="background:#25365a;border-color:#4a6aa5"><input type="checkbox" id="k3voc">보컬 줄이기 (간이)</label>
+        <div class="ctl" style="background:#25365a;border:1px solid #4a6aa5;border-radius:8px;padding:4px 10px"><span style="font-weight:700">전체 음량 <b id="v3mvol">100</b>%</span><input type="range" id="k3mvol" min="20" max="200" step="5" value="100" style="width:110px"></div>
       </div>
     </div>
     <div id="k3instbar" class="instbar" style="display:none"></div>

@@ -822,28 +822,50 @@ const App = (() => {
   function applyCustomLyrics3(bars, lines, syls) {
     const raw = $('o3lyrtext')?.value?.trim();
     if (!raw || !bars || !bars.length) return { lines, syls };
-    const textLines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    if (!textLines.length) return { lines, syls };
+    const rawLines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (!rawLines.length) return { lines, syls };
+    const LP = Form.parseLyrics(raw);
     const outLines = [], outSyls = [];
-    const nBars = bars.length, nLines = textLines.length;
+    const pushLine = (lineText, b0, b1) => {
+      const t0 = bars[b0].t0, t1 = bars[b1].t1, dur = Math.max(0.2, t1 - t0);
+      const tokens = lineText.split(/\s+/).filter(Boolean);
+      const words = tokens.map((w, wi) => ({ text: w, t0: t0 + (wi / tokens.length) * dur, t1: t0 + ((wi + 1) / tokens.length) * dur }));
+      outLines.push({ t0, t1, text: lineText, words });
+      const chars = Array.from(lineText.replace(/\s+/g, ''));
+      chars.forEach((ch, ci) => outSyls.push({ s: ch, t0: t0 + (ci / Math.max(1, chars.length)) * dur, t1: t0 + ((ci + 1) / Math.max(1, chars.length)) * dur }));
+    };
+    if (LP.hasTags && LP.sections.length) {
+      const secs = [];
+      for (const ln of rawLines) {
+        const tg = Form.tagOf(ln);
+        if (tg) secs.push({ label: tg.c ? tg.c.label : tg.tag, lines: [] });
+        else { if (!secs.length) secs.push({ label: '', lines: [] }); secs[secs.length - 1].lines.push(ln); }
+      }
+      const weights = secs.map(s => s.lines.length ? Math.max(2, s.lines.length * 2) : 4);
+      const totW = weights.reduce((a, b) => a + b, 0) || 1;
+      const nBars = bars.length;
+      let curB = 0;
+      secs.forEach((s, idx) => {
+        const span = idx === secs.length - 1 ? Math.max(1, nBars - curB) : Math.max(1, Math.round(nBars * weights[idx] / totW));
+        const bStart = Math.min(nBars - 1, curB), bEnd = Math.min(nBars - 1, curB + span - 1);
+        if (s.label) bars[bStart].sec = s.label;
+        if (s.lines.length) {
+          const sb = bEnd - bStart + 1;
+          s.lines.forEach((lt, li) => {
+            const lb0 = bStart + Math.min(sb - 1, Math.floor(li * sb / s.lines.length));
+            const lb1 = bStart + Math.min(sb - 1, Math.max(Math.floor(li * sb / s.lines.length), Math.floor((li + 1) * sb / s.lines.length) - 1));
+            pushLine(lt, lb0, lb1);
+          });
+        }
+        curB += span;
+      });
+      return { lines: outLines, syls: outSyls };
+    }
+    const nBars = bars.length, nLines = rawLines.length;
     for (let i = 0; i < nLines; i++) {
       const b0 = Math.min(nBars - 1, Math.floor(i * nBars / nLines));
       const b1 = Math.min(nBars - 1, Math.max(b0, Math.floor((i + 1) * nBars / nLines) - 1));
-      const t0 = bars[b0].t0, t1 = bars[b1].t1, dur = Math.max(0.2, t1 - t0);
-      const lineText = textLines[i];
-      const tokens = lineText.split(/\s+/).filter(Boolean);
-      const words = tokens.map((w, wi) => {
-        const wt0 = t0 + (wi / tokens.length) * dur;
-        const wt1 = t0 + ((wi + 1) / tokens.length) * dur;
-        return { text: w, t0: wt0, t1: wt1 };
-      });
-      outLines.push({ t0, t1, text: lineText, words });
-      const chars = Array.from(lineText.replace(/\s+/g, ''));
-      chars.forEach((ch, ci) => {
-        const ct0 = t0 + (ci / Math.max(1, chars.length)) * dur;
-        const ct1 = t0 + ((ci + 1) / Math.max(1, chars.length)) * dur;
-        outSyls.push({ s: ch, t0: ct0, t1: ct1 });
-      });
+      pushLine(rawLines[i], b0, b1);
     }
     return { lines: outLines, syls: outSyls };
   }
@@ -899,7 +921,7 @@ const App = (() => {
     const S = state.t3 = { ...B, semi: 0, tempo: 1, A: null, Bp: null, vocalCut: false, accStem: B.acc || null };
     { const lab = $('k3voc').parentElement; lab.lastChild.textContent = B.acc ? '목소리 빼기 (AI 분리 반주)' : '보컬 줄이기 (간이)'; }
     const [L, R] = DSP.channels(B.buf), sr = B.buf.sampleRate, dur = B.buf.duration;
-    let ctx = null, node = null, filter = null, st = null, playing = false, pos = 0, timer = null;
+    let ctx = null, node = null, gainNode = null, compNode = null, filter = null, st = null, playing = false, pos = 0, timer = null;
     const fifthsFor = semi => { const f = ((B.H.fifths + semi * 7) % 12 + 12) % 12; return f > 6 ? f - 12 : f; };
     const setUI = () => {
       $('k3kv').textContent = S.semi === 0 ? '원키' : (S.semi > 0 ? '+' : '') + S.semi; $('k3tv').textContent = Math.round(S.tempo * 100) + '%';
@@ -936,9 +958,20 @@ const App = (() => {
       filter = new lib.SimpleFilter(makeSource(L, R, S.vocalCut, S.accStem), st, () => { });
       filter.sourcePosition = Math.round(pos * sr);
       node = lib.getWebAudioNode(ctx, filter, sp => { pos = sp / sr; }, 4096);
+      if (!gainNode) {
+        gainNode = ctx.createGain();
+        compNode = ctx.createDynamicsCompressor();
+        compNode.threshold.value = -2; compNode.knee.value = 6; compNode.ratio.value = 12; compNode.attack.value = 0.002; compNode.release.value = 0.08;
+        gainNode.connect(compNode); compNode.connect(ctx.destination);
+      }
+      gainNode.gain.value = +($('k3mvol')?.value ?? 100) / 100;
     };
+    if ($('k3mvol')) {
+      const fMv3 = () => { const v = +$('k3mvol').value; $('v3mvol').textContent = v; if (gainNode && ctx) { try { gainNode.gain.setTargetAtTime(v / 100, ctx.currentTime, 0.02); } catch { gainNode.gain.value = v / 100; } } };
+      $('k3mvol').oninput = fMv3; fMv3();
+    }
     const play = async () => {
-      await build(); node.connect(ctx.destination); if (ctx.state === 'suspended') await ctx.resume();
+      await build(); node.connect(gainNode); if (ctx.state === 'suspended') await ctx.resume();
       playing = true; $('k3play').textContent = '❚❚ 멈춤';
       timer = setInterval(() => {
         const lag = 4096 / sr * S.tempo * 1.5; const t = Math.max(0, pos - lag);
