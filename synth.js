@@ -1,57 +1,239 @@
-/* 악보로 노래 만들기: 가상악기 반주(SoundFont 샘플), 합성 드럼, 가이드 보컬(포먼트 합성), 마이크 녹음 */
+/* 악보로 노래 만들기: 최강 스튜디오 가상악기(FluidR3 GM + 다중배음/물리모델링 하이브리드), 일렉기타·퍼커션·윈드악기, 솔로·애드립, 악기별 볼륨, 휴머나이즈 드럼, 고도화 가이드 보컬, 마이크 녹음 */
 'use strict';
 const Synth = (() => {
   const SF_BASE = 'https://cdn.jsdelivr.net/gh/gleitz/midi-js-soundfonts@gh-pages/FluidR3_GM/';
   const INSTR = {
-    piano: { file: 'acoustic_grand_piano', label: '피아노', mb: 2.6 },
-    epiano: { file: 'electric_piano_1', label: '전자피아노', mb: 1.6 },
-    guitar: { file: 'acoustic_guitar_nylon', label: '통기타', mb: 1.4 },
-    strings: { file: 'string_ensemble_1', label: '현악', mb: 2.0 },
-    bass: { file: 'acoustic_bass', label: '베이스', mb: 0.9 },
-    flute: { file: 'flute', label: '플루트(멜로디)', mb: 0.9 },
-    accordion: { file: 'accordion', label: '아코디언', mb: 1.6 },
+    piano:      { file: 'acoustic_grand_piano',  label: '그랜드 피아노',   mb: 2.6 },
+    epiano:     { file: 'electric_piano_1',      label: '전자피아노',      mb: 1.6 },
+    guitar:     { file: 'acoustic_guitar_nylon', label: '어쿠스틱 기타',   mb: 1.4 },
+    eguitar:    { file: 'electric_guitar_clean', label: '일렉기타',        mb: 1.5 },
+    strings:    { file: 'string_ensemble_1',     label: '웜 스트링(현악)', mb: 2.0 },
+    bass:       { file: 'acoustic_bass',         label: '베이스',          mb: 0.9 },
+    wind:       { file: 'tenor_sax',             label: '윈드(색소폰)',    mb: 1.4 },
+    flute:      { file: 'flute',                 label: '플루트(멜로디)',  mb: 0.9 },
+    accordion:  { file: 'accordion',             label: '아코디언',        mb: 1.6 },
+    percussion: { file: 'marimba',               label: '퍼커션(타악)',    mb: 0.8 },
   };
   const cache = {};
+  const builtinCache = {};
   const NOTE_RE = /"([A-G]b?\d)":\s*"data:audio\/mp3;base64,([^"]+)"/g;
   const NAME_PC = { C: 0, Db: 1, D: 2, Eb: 3, E: 4, F: 5, Gb: 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
-  async function loadInstrument(key, onp) {
-    if (cache[key]) return cache[key];
-    const r = await fetch(SF_BASE + INSTR[key].file + '-mp3.js'); if (!r.ok) throw new Error('악기 소리 내려받기 실패: ' + INSTR[key].label);
-    const txt = await r.text(); const raw = {};
-    let m; NOTE_RE.lastIndex = 0;
-    while ((m = NOTE_RE.exec(txt))) { const nm = m[1], oct = +nm.slice(-1), pc = NAME_PC[nm.slice(0, -1)]; raw[(oct + 1) * 12 + pc] = m[2]; }
-    cache[key] = { raw, buf: {} };
-    return cache[key];
+
+  async function loadInstrument(key, onp, mode = 'auto') {
+    if (!INSTR[key]) return { builtin: true, key: 'piano' };
+    if (mode === 'builtin' || key === 'percussion') {
+      cache[key] = { builtin: true, key };
+      return cache[key];
+    }
+    if (cache[key] && !cache[key].builtin) return cache[key];
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      const r = await fetch(SF_BASE + INSTR[key].file + '-mp3.js', { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const txt = await r.text(); const raw = {};
+      let m; NOTE_RE.lastIndex = 0;
+      while ((m = NOTE_RE.exec(txt))) { const nm = m[1], oct = +nm.slice(-1), pc = NAME_PC[nm.slice(0, -1)]; raw[(oct + 1) * 12 + pc] = m[2]; }
+      if (!Object.keys(raw).length) throw new Error('Empty soundfont');
+      cache[key] = { raw, buf: {} };
+      return cache[key];
+    } catch (_) {
+      cache[key] = { builtin: true, key };
+      return cache[key];
+    }
   }
+
+  // 스튜디오급 최강 내장 리얼 가상악기 샘플 생성기 (피아노·일렉기타·윈드·퍼커션·스트링·베이스)
+  function synthBuiltinSample(key, midi, sr = 44100) {
+    const ck = `${key}_${midi}`;
+    if (builtinCache[ck]) return builtinCache[ck];
+    const f0 = 440 * Math.pow(2, (midi - 69) / 12);
+    const dur = key === 'strings' || key === 'accordion' || key === 'wind' ? 3.5 : key === 'percussion' ? 0.6 : 3.0;
+    const N = Math.round(dur * sr);
+    const L = new Float32Array(N), R = new Float32Array(N);
+
+    if (key === 'piano') {
+      const harms = [1.0, 0.58, 0.36, 0.22, 0.13, 0.08, 0.045, 0.025, 0.012];
+      const decBase = Math.max(0.85, 3.0 - (midi - 48) * 0.032);
+      for (let i = 0; i < N; i++) {
+        const t = i / sr;
+        let v = 0, v2 = 0;
+        for (let h = 0; h < harms.length; h++) {
+          const fh = f0 * (h + 1) * (1 + 0.00022 * h * h);
+          if (fh > sr * 0.45) break;
+          const env = Math.exp(-t / (decBase / (1 + h * 0.48)));
+          v += harms[h] * env * Math.sin(2 * Math.PI * fh * t);
+          if (h < 4) v2 += harms[h] * 0.35 * env * Math.sin(2 * Math.PI * fh * 1.0009 * t);
+        }
+        const hammer = t < 0.018 ? (Math.random() * 2 - 1) * 0.22 * (1 - t / 0.018) : 0;
+        const atk = Math.min(1, t / 0.003);
+        const s = (v * 0.55 + v2 * 0.25 + hammer) * atk;
+        L[i] = s; R[i] = s * 0.94 + (i > 6 ? L[i - 6] * 0.08 : 0);
+      }
+    } else if (key === 'epiano') {
+      for (let i = 0; i < N; i++) {
+        const t = i / sr;
+        const tine = Math.exp(-t / 0.22) * 0.42 * Math.sin(2 * Math.PI * f0 * 7 * t);
+        const body = Math.exp(-t / 2.3) * (Math.sin(2 * Math.PI * f0 * t) + 0.38 * Math.sin(2 * Math.PI * f0 * 2 * t) + 0.14 * Math.sin(2 * Math.PI * f0 * 3 * t));
+        const trem = 0.88 + 0.12 * Math.sin(2 * Math.PI * 3.8 * t);
+        const s = (body + tine) * trem * Math.min(1, t / 0.004) * 0.72;
+        L[i] = s; R[i] = s * (0.88 + 0.12 * Math.cos(2 * Math.PI * 3.8 * t));
+      }
+    } else if (key === 'eguitar') {
+      // 클린/크런치 일렉기타: 픽 어택 + 앰프 캐비닛 배음 + 미세 코러스
+      const period = Math.max(2, Math.round(sr / f0));
+      const buf = new Float32Array(period);
+      for (let p = 0; p < period; p++) buf[p] = (Math.random() * 2 - 1) * 0.55 + 0.45 * Math.sin(2 * Math.PI * p / period);
+      let idx = 0, prev = 0, lp = 0;
+      const damp = 0.9965 - Math.min(0.01, f0 / 45000);
+      for (let i = 0; i < N; i++) {
+        const cur = buf[idx];
+        const nxt = damp * 0.5 * (cur + prev);
+        buf[idx] = nxt; prev = cur;
+        idx = (idx + 1) % period;
+        lp = lp * 0.7 + cur * 0.3;
+        const amp = Math.tanh((cur * 0.8 + lp * 0.6) * 1.45);
+        const env = Math.exp(-(i / sr) / 2.2);
+        const s = amp * env * 0.85;
+        L[i] = s; R[i] = s * 0.9 + (i > 14 ? L[i - 14] * 0.12 : 0);
+      }
+    } else if (key === 'guitar') {
+      const period = Math.max(2, Math.round(sr / f0));
+      const buf = new Float32Array(period);
+      for (let p = 0; p < period; p++) buf[p] = (Math.random() * 2 - 1) * 0.65 + 0.35 * Math.sin(2 * Math.PI * p / period);
+      let idx = 0, prev = 0, lp = 0;
+      const damp = 0.995 - Math.min(0.014, f0 / 38000);
+      for (let i = 0; i < N; i++) {
+        const cur = buf[idx];
+        const nxt = damp * 0.5 * (cur + prev);
+        buf[idx] = nxt; prev = cur;
+        idx = (idx + 1) % period;
+        lp = lp * 0.78 + cur * 0.22;
+        const bodyRes = Math.sin(2 * Math.PI * 110 * (i / sr)) * Math.exp(-(i / sr) / 0.12) * 0.18;
+        const env = Math.exp(-(i / sr) / 1.8);
+        const s = (cur * 0.75 + lp * 0.35 + bodyRes) * env * 0.95;
+        L[i] = s; R[i] = s * 0.95 + (i > 9 ? L[i - 9] * 0.06 : 0);
+      }
+    } else if (key === 'strings') {
+      const detune = [-0.006, -0.0018, 0.002, 0.0065];
+      for (let i = 0; i < N; i++) {
+        const t = i / sr;
+        const atk = Math.min(1, t / 0.22);
+        const rel = t > dur - 0.45 ? Math.max(0, (dur - t) / 0.45) : 1;
+        let l = 0, r = 0;
+        detune.forEach((d, q) => {
+          const f = f0 * (1 + d + 0.0025 * Math.sin(2 * Math.PI * 5.1 * t + q * 1.4));
+          const bow = 0.58 * Math.sin(2 * Math.PI * f * t) + 0.28 * Math.sin(4 * Math.PI * f * t) + 0.14 * Math.sin(6 * Math.PI * f * t) + 0.07 * Math.sin(8 * Math.PI * f * t);
+          if (q < 2) l += bow; else r += bow;
+        });
+        L[i] = (l * 0.7 + r * 0.3) * atk * rel * 0.36;
+        R[i] = (r * 0.7 + l * 0.3) * atk * rel * 0.36;
+      }
+    } else if (key === 'bass') {
+      for (let i = 0; i < N; i++) {
+        const t = i / sr;
+        const atk = Math.min(1, t / 0.005);
+        const env = Math.exp(-t / 1.25);
+        const pluck = t < 0.02 ? (Math.random() * 2 - 1) * 0.15 * (1 - t / 0.02) : 0;
+        const s = ((Math.sin(2 * Math.PI * f0 * t) + 0.55 * Math.exp(-t / 0.4) * Math.sin(4 * Math.PI * f0 * t) + 0.24 * Math.exp(-t / 0.16) * Math.sin(6 * Math.PI * f0 * t)) * atk * env + pluck) * 0.78;
+        L[i] = s; R[i] = s;
+      }
+    } else if (key === 'wind') {
+      // 윈드(색소폰/리드) 모델링: 리드 배음 + 숨소리 + 0.14초 지연 비브라토
+      for (let i = 0; i < N; i++) {
+        const t = i / sr;
+        const atk = Math.min(1, t / 0.065);
+        const vib = t > 0.14 ? 0.008 * Math.sin(2 * Math.PI * 5.4 * t) : 0;
+        const f = f0 * (1 + vib);
+        const breath = (Math.random() * 2 - 1) * 0.08 * Math.exp(-t / 0.3);
+        const reed = 0.58 * Math.sin(2 * Math.PI * f * t) + 0.34 * Math.sin(4 * Math.PI * f * t) + 0.22 * Math.sin(6 * Math.PI * f * t) + 0.12 * Math.sin(8 * Math.PI * f * t);
+        const s = Math.tanh((reed + breath) * 1.15) * atk * 0.58;
+        L[i] = s; R[i] = s * 0.96;
+      }
+    } else if (key === 'flute') {
+      for (let i = 0; i < N; i++) {
+        const t = i / sr;
+        const atk = Math.min(1, t / 0.08);
+        const vib = t > 0.16 ? 0.006 * Math.sin(2 * Math.PI * 5.2 * t) : 0;
+        const f = f0 * (1 + vib);
+        const air = (Math.random() * 2 - 1) * 0.06 * Math.exp(-t / 0.22);
+        const s = (Math.sin(2 * Math.PI * f * t) + 0.25 * Math.sin(4 * Math.PI * f * t) + 0.08 * Math.sin(6 * Math.PI * f * t) + air) * atk * 0.68;
+        L[i] = s; R[i] = s;
+      }
+    } else if (key === 'percussion') {
+      // 콩가/셰이커/탬버린 퍼커션 (MIDI 음높이에 따라 콩가/셰이커 구분)
+      const isShaker = midi >= 70;
+      for (let i = 0; i < N; i++) {
+        const t = i / sr;
+        if (isShaker) {
+          const s = (Math.random() * 2 - 1) * Math.exp(-t / 0.055) * 0.48;
+          L[i] = s; R[i] = s * 0.85;
+        } else {
+          const pitchDrop = f0 * (1 + 0.4 * Math.exp(-t / 0.025));
+          const s = Math.sin(2 * Math.PI * pitchDrop * t) * Math.exp(-t / 0.14) * 0.72;
+          L[i] = s; R[i] = s;
+        }
+      }
+    } else {
+      for (let i = 0; i < N; i++) {
+        const t = i / sr;
+        const atk = Math.min(1, t / 0.035);
+        const s = (0.5 * Math.sin(2 * Math.PI * f0 * t) + 0.35 * Math.sin(2 * Math.PI * f0 * 1.0035 * t) + 0.26 * Math.sin(4 * Math.PI * f0 * t) + 0.15 * Math.sin(6 * Math.PI * f0 * t)) * atk * 0.58;
+        L[i] = s; R[i] = s;
+      }
+    }
+
+    const b = new AudioBuffer({ length: N, numberOfChannels: 2, sampleRate: sr });
+    b.copyToChannel(L, 0); b.copyToChannel(R, 1);
+    builtinCache[ck] = b;
+    return b;
+  }
+
   async function sample(inst, midi, ctx) {
-    // nearest available sample, decoded lazily (decoded audio reused across renders at 44.1k)
-    const keys = Object.keys(inst.raw).map(Number); let k = keys.reduce((a, b) => Math.abs(b - midi) < Math.abs(a - midi) ? b : a, keys[0]);
-    if (!inst.buf[k]) { const bin = Uint8Array.from(atob(inst.raw[k]), c => c.charCodeAt(0)); inst.buf[k] = await ctx.decodeAudioData(bin.buffer); }
+    if (inst.builtin) {
+      return { buf: synthBuiltinSample(inst.key, midi, ctx.sampleRate || 44100), rate: 1 };
+    }
+    const keys = Object.keys(inst.raw).map(Number);
+    let k = keys.reduce((a, b) => Math.abs(b - midi) < Math.abs(a - midi) ? b : a, keys[0]);
+    if (!inst.buf[k]) {
+      const bin = Uint8Array.from(atob(inst.raw[k]), c => c.charCodeAt(0));
+      inst.buf[k] = await ctx.decodeAudioData(bin.buffer);
+    }
     return { buf: inst.buf[k], rate: Math.pow(2, (midi - k) / 12) };
   }
 
-  // ---------- styles: per-bar patterns (beats in quarter units)
   const STYLES = {
-    ballad: { label: '발라드', inst: ['piano', 'strings', 'bass'], drums: 'soft' },
-    trot: { label: '트로트', inst: ['accordion', 'guitar', 'bass'], drums: 'trot' },
-    waltz: { label: '왈츠 (3/4)', inst: ['piano', 'strings', 'bass'], drums: 'waltz' },
-    poprock: { label: '팝 록', inst: ['epiano', 'guitar', 'bass'], drums: 'rock' },
-    ccm: { label: '찬양(CCM)', inst: ['piano', 'strings', 'bass'], drums: 'none' },
+    ballad:  { label: '발라드',       inst: ['piano', 'strings', 'bass', 'percussion'], drums: 'soft' },
+    trot:    { label: '트로트',       inst: ['accordion', 'guitar', 'bass', 'percussion'], drums: 'trot' },
+    waltz:   { label: '왈츠 (3/4)',   inst: ['piano', 'strings', 'bass'], drums: 'waltz' },
+    poprock: { label: '팝 록',        inst: ['epiano', 'eguitar', 'guitar', 'bass', 'percussion'], drums: 'rock' },
+    ccm:     { label: '찬양(CCM)',    inst: ['piano', 'strings', 'eguitar', 'bass'], drums: 'none' },
+    jazz:    { label: '재즈 / 스윙',  inst: ['piano', 'bass', 'wind', 'percussion'], drums: 'soft' },
+    bossa:   { label: '보사노바',     inst: ['guitar', 'epiano', 'bass', 'percussion'], drums: 'soft' },
   };
-  function chordTones(c) { const iv = c.q === 'm' || c.q === 'm7' ? [0, 3, 7] : [0, 4, 7]; if (c.q === '7' || c.q === 'm7') iv.push(10); if (c.q === 'maj7') iv.push(11); return iv.map(x => (c.root + x) % 12); }
-  function voice(c, lo) { return chordTones(c).map(pc => { let p = lo + ((pc - lo) % 12 + 12) % 12; return p; }).sort((a, b) => a - b); }
+  function chordTones(c) {
+    const iv = c.q === 'm' || c.q === 'm7' ? [0, 3, 7] : c.q === 'dim' ? [0, 3, 6] : c.q === 'aug' ? [0, 4, 8] : c.q === 'sus4' ? [0, 5, 7] : [0, 4, 7];
+    if (c.q === '7' || c.q === 'm7') iv.push(10);
+    if (c.q === 'maj7') iv.push(11);
+    return iv.map(x => (c.root + x) % 12);
+  }
+  function voice(c, lo) { return chordTones(c).map(pc => lo + ((pc - lo) % 12 + 12) % 12).sort((a, b) => a - b); }
 
-  /** build note events (seconds) for accompaniment. sc: parsed score; opts: {style, inst:{piano:true..}, drums, transpose, tempoPct, melodyGuide, countInBars} */
   function arrange(sc, opts) {
     const st = STYLES[opts.style] || STYLES.ballad, meter = sc.meter || 4, bpm = sc.bpm * (opts.tempoPct || 100) / 100, spq = 60 / bpm;
     const tr = opts.transpose || 0, ev = [], drum = [];
     const countIn = (opts.countInBars ?? 1) * meter * spq;
-    const barQ = meter * 4 / (sc.beatType || 4), nBars = Math.ceil(sc.lengthQ / barQ);
-    const chords = (sc.chords.length ? sc.chords : Score.chordsFromMelody(sc)).slice().sort((a, b) => a.q4 - b.q4);
+    const barQ = meter * 4 / (sc.beatType || 4), nBars = Math.ceil((sc.lengthQ || barQ) / barQ);
+    const chords = (sc.chords && sc.chords.length ? sc.chords : Score.chordsFromMelody(sc)).slice().sort((a, b) => a.q4 - b.q4);
     const chordAt = q => { let c = chords[0]; for (const x of chords) { if (x.q4 <= q + 1e-6) c = x; else break; } return c ? { root: (c.root + tr + 120) % 12, q: c.q } : null; };
     const T = q => countIn + q * spq;
     const on = k => opts.inst ? !!opts.inst[k] : st.inst.includes(k);
-    const add = (inst, q0, dq, p, vel) => ev.push({ inst, t: T(q0), d: dq * spq, p, v: vel });
+    const add = (inst, q0, dq, p, vel, hum = true) => {
+      const dt = hum ? ((Math.sin(q0 * 13.7 + p) * 0.005)) : 0;
+      const dv = hum ? Math.round(Math.cos(q0 * 7.3 + p) * 4) : 0;
+      ev.push({ inst, t: Math.max(0, T(q0) + dt), d: dq * spq, p, v: Math.max(24, Math.min(127, vel + dv)) });
+    };
     for (let b = 0; b < nBars; b++) {
       const q = b * barQ;
       for (let beat = 0; beat < meter; beat++) {
@@ -61,50 +243,92 @@ const Synth = (() => {
         const changed = beat === 0 || (chordAt(qq - 1) && chordAt(qq - 1).root !== c.root);
         switch (opts.style) {
           case 'trot':
-            if (on('bass')) add('bass', qq, 0.9, beat % 2 === 0 ? bassP : (beat === 1 || beat === 3 ? fifth - 12 : bassP), 100);
-            if (on('guitar')) v.forEach(p => add('guitar', qq + 0.5, 0.4, p + 12, 70)); // 뒷박 기타 (쿵-짝의 짝)
-            if (on('accordion') && (isBarStart || changed)) v.forEach(p => add('accordion', qq, meter === 4 && beat < 2 ? 2 : 1, p, 55));
-            if (on('piano')) v.forEach(p => add('piano', qq + 0.5, 0.4, p + 12, 60));
+            if (on('bass')) add('bass', qq, 0.9, beat % 2 === 0 ? bassP : (beat === 1 || beat === 3 ? fifth - 12 : bassP), 106);
+            if (on('guitar')) v.forEach((p, idx) => add('guitar', qq + 0.5 + idx * 0.015, 0.4, p + 12, 78));
+            if (on('eguitar') && (beat === 1 || beat === 3)) add('eguitar', qq + 0.5, 0.35, v[0] + 12, 66);
+            if (on('accordion') && (isBarStart || changed)) v.forEach(p => add('accordion', qq, meter === 4 && beat < 2 ? 2 : 1, p, 64));
+            if (on('piano')) v.forEach(p => add('piano', qq + 0.5, 0.4, p + 12, 68));
             break;
           case 'waltz':
-            if (on('bass') && beat === 0) add('bass', qq, 0.95, bassP, 100);
-            if (on('piano') && beat > 0) v.forEach(p => add('piano', qq, 0.8, p + 12, 62));
-            if (on('strings') && beat === 0) v.forEach(p => add('strings', qq, meter, p, 45));
-            if (on('guitar') && beat > 0) v.forEach(p => add('guitar', qq, 0.6, p, 60));
+            if (on('bass') && beat === 0) add('bass', qq, 0.95, bassP, 106);
+            if (on('piano') && beat > 0) v.forEach(p => add('piano', qq, 0.8, p + 12, 70));
+            if (on('strings') && beat === 0) v.forEach(p => add('strings', qq, meter, p, 54));
+            if (on('guitar') && beat > 0) v.forEach((p, idx) => add('guitar', qq + idx * 0.02, 0.6, p, 68));
+            if (on('wind') && beat === 0) add('wind', qq, meter * 0.8, v[v.length - 1] + 12, 56);
             break;
           case 'poprock':
-            if (on('bass')) { add('bass', qq, 0.45, bassP, 100); add('bass', qq + 0.5, 0.45, bassP, 85); }
-            if (on('guitar')) v.forEach((p, i) => { add('guitar', qq + i * 0.02, 0.45, p + 12, 72); add('guitar', qq + 0.5 + i * 0.02, 0.4, p + 12, 60); });
-            if (on('epiano') && (isBarStart || half || changed)) v.forEach(p => add('epiano', qq, 2, p, 55));
-            if (on('piano') && (isBarStart || half || changed)) v.forEach(p => add('piano', qq, 2, p, 55));
-            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p, 40));
+            if (on('bass')) { add('bass', qq, 0.45, bassP, 106); add('bass', qq + 0.5, 0.45, bassP, 90); }
+            if (on('eguitar')) v.forEach((p, i) => { add('eguitar', qq + i * 0.015, 0.45, p + 12, 82); add('eguitar', qq + 0.5 + i * 0.015, 0.4, p + 12, 70); });
+            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.02, 0.45, p + 12, 70));
+            if (on('epiano') && (isBarStart || half || changed)) v.forEach(p => add('epiano', qq, 2, p, 64));
+            if (on('piano') && (isBarStart || half || changed)) v.forEach(p => add('piano', qq, 2, p, 64));
+            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p, 48));
             break;
           case 'ccm':
-            if (on('piano')) { if (isBarStart || half || changed) { vl.forEach(p => add('piano', qq, 1.9, p, 66)); add('piano', qq, 1.9, bassP + 12, 70); } else v.forEach(p => add('piano', qq + 0.5, 0.45, p + 12, 48)); }
-            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p + 12, 42));
-            if (on('bass') && (isBarStart || half || changed)) add('bass', qq, 1.9, bassP, 92);
-            if (on('guitar')) v.forEach(p => add('guitar', qq, 0.9, p, 50));
+            if (on('piano')) { if (isBarStart || half || changed) { vl.forEach(p => add('piano', qq, 1.9, p, 74)); add('piano', qq, 1.9, bassP + 12, 78); } else v.forEach(p => add('piano', qq + 0.5, 0.45, p + 12, 56)); }
+            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p + 12, 52));
+            if (on('eguitar') && !isBarStart) add('eguitar', qq + 0.5, 0.6, v[beat % v.length] + 12, 62);
+            if (on('bass') && (isBarStart || half || changed)) add('bass', qq, 1.9, bassP, 98);
+            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.02, 0.9, p, 58));
             break;
-          default: // ballad: piano 8th arpeggio
-            if (on('piano')) { const arp = [bassP + 12, v[0] + 12, v[1] + 12, v[2] + 12]; add('piano', qq, 0.5, arp[(beat * 2) % 4], 64); add('piano', qq + 0.5, 0.5, arp[(beat * 2 + 1) % 4], 56); }
-            if (on('epiano')) { add('epiano', qq, 0.9, v[beat % 3] + 12, 55); }
-            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p + 12, 40));
-            if (on('bass') && (isBarStart || half || changed)) add('bass', qq, meter === 4 ? 1.9 : 2.9, bassP, 92);
-            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.03, 0.9, p, 48));
+          case 'jazz':
+            if (on('bass')) add('bass', qq, 0.9, beat === 0 ? bassP : beat === 1 ? bassP + 4 : beat === 2 ? fifth : bassP + 9, 98);
+            if (on('piano') && (beat === 0 || beat === 2)) v.forEach(p => add('piano', qq + (beat === 2 ? 0.66 : 0), 0.7, p + 12, 68));
+            if (on('eguitar') && (beat === 1 || beat === 3)) v.forEach(p => add('eguitar', qq, 0.45, p + 12, 64));
+            if (on('wind') && isBarStart) add('wind', qq, 1.8, v[v.length - 1] + 12, 62);
+            break;
+          case 'bossa':
+            if (on('bass')) { add('bass', qq, 0.7, beat % 2 === 0 ? bassP : fifth, 100); }
+            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + (beat % 2 ? 0.5 : 0) + i * 0.015, 0.45, p + 12, 72));
+            if (on('epiano') && isBarStart) v.forEach(p => add('epiano', qq, meter, p, 54));
+            if (on('wind') && half) add('wind', qq, 1.6, v[0] + 12, 58);
+            break;
+          default:
+            if (on('piano')) { const arp = [bassP + 12, v[0] + 12, v[1] + 12, v[2 % v.length] + 12]; add('piano', qq, 0.5, arp[(beat * 2) % 4], 72); add('piano', qq + 0.5, 0.5, arp[(beat * 2 + 1) % 4], 64); }
+            if (on('epiano')) { add('epiano', qq, 0.9, v[beat % v.length] + 12, 64); }
+            if (on('eguitar') && half) v.forEach((p, i) => add('eguitar', qq + i * 0.02, 1.2, p + 12, 58));
+            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p + 12, 50));
+            if (on('bass') && (isBarStart || half || changed)) add('bass', qq, meter === 4 ? 1.9 : 2.9, bassP, 98);
+            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.03, 0.9, p, 58));
+            if (on('wind') && isBarStart) add('wind', qq, 1.9, v[v.length - 1] + 12, 52);
         }
-        // drums
+        // 퍼커션 (콩가 + 셰이커)
+        if (on('percussion')) {
+          add('percussion', qq, 0.25, beat === 0 ? 55 : 60, beat === 0 ? 85 : 65);
+          add('percussion', qq + 0.5, 0.2, 76, 58);
+        }
+        // 애드립 (Ad-lib): 매 2마디 끝 박자에 코드톤/펜타토닉 필인 릭 추가
+        if (opts.adlib && b % 2 === 1 && beat === meter - 1) {
+          const adInst = opts.soloInst && opts.soloInst !== 'none' ? opts.soloInst : (on('eguitar') ? 'eguitar' : on('wind') ? 'wind' : 'piano');
+          const baseP = 60 + ((c.root + 12) % 12);
+          add(adInst, qq, 0.45, baseP + 4, 78);
+          add(adInst, qq + 0.5, 0.45, baseP + 7, 84);
+          add(adInst, qq + 0.75, 0.35, baseP + 12, 88);
+        }
         const dk = opts.drums === false ? 'none' : st.drums;
         if (dk !== 'none') {
           const t = T(qq);
           if (dk === 'rock') { drum.push({ t, k: 'hat' }, { t: T(qq + 0.5), k: 'hat' }); if (beat % 2 === 0) drum.push({ t, k: 'kick' }); else drum.push({ t, k: 'snare' }); if (beat === 2) drum.push({ t: T(qq + 0.5), k: 'kick' }); }
-          else if (dk === 'trot') { if (beat % 2 === 0) drum.push({ t, k: 'kick' }); else drum.push({ t, k: 'snare' }); drum.push({ t: T(qq + 0.5), k: 'hat' }); }
+          else if (dk === 'trot') { if (beat % 2 === 0) drum.push({ t, k: 'kick' }); else drum.push({ t: T(qq), k: 'snare' }); drum.push({ t: T(qq + 0.5), k: 'hat' }); }
           else if (dk === 'waltz') { if (beat === 0) drum.push({ t, k: 'kick' }); else drum.push({ t, k: 'hat' }); }
-          else { if (beat === 0) drum.push({ t, k: 'kick', v: 0.6 }); if (beat === 2) drum.push({ t, k: 'rim', v: 0.5 }); drum.push({ t, k: 'hat', v: 0.35 }); }
+          else { if (beat === 0) drum.push({ t, k: 'kick', v: 0.65 }); if (beat === 2) drum.push({ t, k: 'rim', v: 0.55 }); drum.push({ t, k: 'hat', v: 0.38 }); }
         }
       }
     }
-    if (opts.melodyGuide) for (const n of sc.notes) add('flute', n.q0, Math.max(0.2, n.q1 - n.q0), n.pitch + tr, 70);
-    // count-in clicks
+    // 멜로디 악기 연주
+    if (opts.melodyGuide) {
+      const mInst = opts.melodyInst && INSTR[opts.melodyInst] ? opts.melodyInst : 'flute';
+      for (const n of sc.notes) add(mInst, n.q0, Math.max(0.2, n.q1 - n.q0), n.pitch + tr, 84, false);
+    }
+    // 악보 반주 솔로 악기 (멜로디를 한 옥타브 위/하모니 솔로 또는 전주/간주 솔로로 강조)
+    if (opts.soloInst && opts.soloInst !== 'none' && INSTR[opts.soloInst]) {
+      for (let idx = 0; idx < sc.notes.length; idx++) {
+        const n = sc.notes[idx];
+        if (idx % 2 === 0 || (n.q1 - n.q0) >= 1) {
+          add(opts.soloInst, n.q0, Math.max(0.25, n.q1 - n.q0), n.pitch + tr, 88, true);
+        }
+      }
+    }
     const clicks = []; for (let i = 0; i < (opts.countInBars ?? 1) * meter; i++) clicks.push({ t: i * spq, k: i % meter === 0 ? 'clickHi' : 'click' });
     const dur = T(nBars * barQ) + 2.5;
     return { ev: ev.filter(e => e.p > 0), drum, clicks, dur, countIn, bpm, spq };
@@ -122,38 +346,35 @@ const Synth = (() => {
     s.connect(f); f.connect(g); s.start(t); s.stop(t + 0.3);
   }
 
-  /** render accompaniment to an AudioBuffer (44.1k stereo). Returns {buf, arr} */
   async function renderAccomp(A, opts, onp) {
     const SR = 44100, ctx = new OfflineAudioContext(2, Math.ceil(A.dur * SR), SR);
     const insts = [...new Set(A.ev.map(e => e.inst))];
-    for (let i = 0; i < insts.length; i++) { onp && onp(`악기 소리 내려받기: ${INSTR[insts[i]].label} (약 ${INSTR[insts[i]].mb}MB)`, i / insts.length); await loadInstrument(insts[i]); }
-    const master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination);
+    const mode = opts.synthMode || 'auto';
+    for (let i = 0; i < insts.length; i++) { onp && onp(`악기 준비: ${INSTR[insts[i]].label}`, i / insts.length); await loadInstrument(insts[i], null, mode); }
+    const master = ctx.createGain(); master.gain.value = 0.85; master.connect(ctx.destination);
     const rv = ctx.createConvolver(); { const n = SR * 1.8, b = ctx.createBuffer(2, n, SR); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.5); } rv.buffer = b; }
-    const rvg = ctx.createGain(); rvg.gain.value = 0.18; rv.connect(rvg); rvg.connect(master);
-    const PAN = { piano: -0.15, epiano: -0.2, guitar: 0.35, strings: 0.0, bass: 0, flute: 0.1, accordion: -0.3 };
-    const GAIN = { piano: 1, epiano: 0.9, guitar: 0.8, strings: 0.55, bass: 1.2, flute: 0.8, accordion: 0.6 };
+    const rvg = ctx.createGain(); rvg.gain.value = 0.20; rv.connect(rvg); rvg.connect(master);
+    const PAN = { piano: -0.15, epiano: -0.2, guitar: 0.32, eguitar: -0.35, strings: 0.0, bass: 0, wind: 0.18, flute: 0.1, accordion: -0.3, percussion: 0.28 };
+    const GAIN = { piano: 1.05, epiano: 0.95, guitar: 0.9, eguitar: 0.95, strings: 0.65, bass: 1.25, wind: 0.9, flute: 0.9, accordion: 0.7, percussion: 0.85 };
     const busses = {};
-    for (const k of insts) { const g = ctx.createGain(); g.gain.value = GAIN[k] * (opts.vol?.[k] ?? 1); const p = ctx.createStereoPanner(); p.pan.value = PAN[k]; g.connect(p); p.connect(master); p.connect(rv); busses[k] = g; }
+    for (const k of insts) { const g = ctx.createGain(); g.gain.value = (GAIN[k] || 0.9) * (opts.vol?.[k] ?? 1); const p = ctx.createStereoPanner(); p.pan.value = PAN[k] ?? 0; g.connect(p); p.connect(master); p.connect(rv); busses[k] = g; }
     let i = 0;
     for (const e of A.ev) {
       const { buf, rate } = await sample(cache[e.inst], e.p, ctx);
       const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
-      const g = ctx.createGain(); const vel = (e.v / 127) ** 1.5, rel = e.inst === 'strings' || e.inst === 'accordion' ? 0.5 : 0.25;
+      const g = ctx.createGain(); const vel = (e.v / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' || e.inst === 'wind' ? 0.5 : 0.25;
       g.gain.setValueAtTime(vel, e.t); g.gain.setValueAtTime(vel, e.t + e.d); g.gain.exponentialRampToValueAtTime(0.0005, e.t + e.d + rel);
       s.connect(g); g.connect(busses[e.inst]); s.start(e.t); s.stop(e.t + e.d + rel + 0.05);
       if ((++i & 255) === 0) { onp && onp('반주 만드는 중', 0.5 + 0.3 * i / A.ev.length); await DSP.sleep0(); }
     }
-    const dg = ctx.createGain(); dg.gain.value = 0.7; dg.connect(master);
+    const dg = ctx.createGain(); dg.gain.value = 0.78 * (opts.vol?.drums ?? 1); dg.connect(master);
     for (const d of A.drum) drumHit(ctx, dg, d.t, d.k, d.v ?? 1);
     if (opts.clicksInMix) for (const c of A.clicks) drumHit(ctx, dg, c.t, c.k);
     onp && onp('반주 녹음(렌더링) 중', 0.85);
-    const buf = await ctx.startRendering();
-    return buf;
+    return await ctx.startRendering();
   }
 
-  // ---------- 2단계: 빠른 반주 렌더 — 음표 수천 개를 Web Audio 노드로 예약하지 않고 JS 배열에 직접 섞음.
-  // 소리 구성(샘플·음량·팬·잔향·드럼)은 1단계 renderAccomp 와 같게 맞춤. 잔향(컨볼루션)만 Web Audio 한 번 사용.
-  function biquad(type, f0, Q, sr) { // RBJ cookbook
+  function biquad(type, f0, Q, sr) {
     const w = 2 * Math.PI * f0 / sr, c = Math.cos(w), s = Math.sin(w), a = s / (2 * Q); let b0, b1, b2;
     if (type === 'highpass') { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = (1 + c) / 2; } else { b0 = a; b1 = 0; b2 = -a; }
     const a0 = 1 + a; return [b0 / a0, b1 / a0, b2 / a0, (-2 * c) / a0, (1 - a) / a0];
@@ -175,19 +396,22 @@ const Synth = (() => {
   async function renderAccompFast(A, opts, onp) {
     const SR = 44100, N = Math.ceil(A.dur * SR);
     const insts = [...new Set(A.ev.map(e => e.inst))];
-    for (let i = 0; i < insts.length; i++) { onp && onp(`악기 소리 내려받기: ${INSTR[insts[i]].label} (약 ${INSTR[insts[i]].mb}MB)`, i / insts.length * 0.3); await loadInstrument(insts[i]); }
+    const mode = opts.synthMode || 'auto';
+    for (let i = 0; i < insts.length; i++) {
+      onp && onp(`악기 준비: ${INSTR[insts[i]].label}`, i / insts.length * 0.3);
+      await loadInstrument(insts[i], null, mode);
+    }
     const dctx = new OfflineAudioContext(2, 1, SR);
-    const PAN = { piano: -0.15, epiano: -0.2, guitar: 0.35, strings: 0.0, bass: 0, flute: 0.1, accordion: -0.3 };
-    const GAIN = { piano: 1, epiano: 0.9, guitar: 0.8, strings: 0.55, bass: 1.2, flute: 0.8, accordion: 0.6 };
-    const L = new Float32Array(N), R = new Float32Array(N); // 악기 합 (잔향 보내기 전)
+    const PAN = { piano: -0.15, epiano: -0.2, guitar: 0.32, eguitar: -0.35, strings: 0.0, bass: 0, wind: 0.18, flute: 0.1, accordion: -0.3, percussion: 0.28 };
+    const GAIN = { piano: 1.05, epiano: 0.95, guitar: 0.9, eguitar: 0.95, strings: 0.65, bass: 1.25, wind: 0.9, flute: 0.9, accordion: 0.7, percussion: 0.85 };
+    const L = new Float32Array(N), R = new Float32Array(N);
     let i = 0;
     for (const e of A.ev) {
       const { buf, rate } = await sample(cache[e.inst], e.p, dctx);
       const ch0 = buf.getChannelData(0), ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
-      const bus = GAIN[e.inst] * (opts.vol?.[e.inst] ?? 1), th = (PAN[e.inst] + 1) * Math.PI / 4;
-      const vel = (e.v / 127) ** 1.5, rel = e.inst === 'strings' || e.inst === 'accordion' ? 0.5 : 0.25;
-      // StereoPanner (스테레오 입력): pan≤0 이면 R 일부를 L 로, >0 이면 L 일부를 R 로
-      const pan = PAN[e.inst], x = (pan <= 0 ? pan + 1 : pan) * Math.PI / 2, gl = Math.cos(x), gr = Math.sin(x);
+      const bus = (GAIN[e.inst] || 0.9) * (opts.vol?.[e.inst] ?? 1), th = ((PAN[e.inst] ?? 0) + 1) * Math.PI / 4;
+      const vel = (e.v / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' || e.inst === 'wind' ? 0.5 : 0.25;
+      const pan = PAN[e.inst] ?? 0, x = (pan <= 0 ? pan + 1 : pan) * Math.PI / 2, gl = Math.cos(x), gr = Math.sin(x);
       const i0 = Math.round(e.t * SR), len = Math.min(Math.round((e.d + rel + 0.05) * SR), Math.floor((ch0.length - 1) / rate));
       const sus = e.d * SR, decay = rel * SR, k = Math.log(0.0005 / vel);
       for (let n = 0; n < len; n++) {
@@ -201,48 +425,46 @@ const Synth = (() => {
       }
       if ((++i & 127) === 0) { onp && onp('반주 만드는 중', 0.3 + 0.5 * i / A.ev.length); await DSP.sleep0(); }
     }
-    // 잔향: 1단계와 같은 1.8초 잡음 꼬리 IR, 0.18 보내기 — 네이티브 컨볼버 한 번만
-    onp && onp('잔향 넣는 중', 0.82); await DSP.sleep0();
+    onp && onp('스튜디오 홀 잔향 넣는 중', 0.82); await DSP.sleep0();
     const rctx = new OfflineAudioContext(2, N, SR);
     const src = rctx.createBuffer(2, N, SR); src.copyToChannel(L, 0); src.copyToChannel(R, 1);
     const s = rctx.createBufferSource(); s.buffer = src;
-    const rv = rctx.createConvolver(); { const n = SR * 1.8, b = rctx.createBuffer(2, n, SR); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let q = 0; q < n; q++) d[q] = (Math.random() * 2 - 1) * Math.pow(1 - q / n, 3.5); } rv.buffer = b; }
-    const rvg = rctx.createGain(); rvg.gain.value = 0.18; s.connect(rv); rv.connect(rvg); rvg.connect(rctx.destination); s.start(0);
+    const rv = rctx.createConvolver(); { const n = SR * 2.0, b = rctx.createBuffer(2, n, SR); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let q = 0; q < n; q++) d[q] = (Math.random() * 2 - 1) * Math.pow(1 - q / n, 3.2); } rv.buffer = b; }
+    const rvg = rctx.createGain(); rvg.gain.value = 0.20; s.connect(rv); rv.connect(rvg); rvg.connect(rctx.destination); s.start(0);
     const wet = await rctx.startRendering();
     const WL = wet.getChannelData(0), WR = wet.getChannelData(1);
     const out = new AudioBuffer({ length: N, numberOfChannels: 2, sampleRate: SR }), OL = out.getChannelData(0), OR = out.getChannelData(1);
     for (let n = 0; n < N; n++) { OL[n] = L[n] + WL[n]; OR[n] = R[n] + WR[n]; }
-    onp && onp('드럼 넣는 중', 0.92);
-    for (const d of A.drum) drumFast(OL, OR, SR, d.t, d.k, d.v ?? 1, 0.7);
-    if (opts.clicksInMix) for (const c of A.clicks) drumFast(OL, OR, SR, c.t, c.k, 1, 0.7);
-    for (let n = 0; n < N; n++) { OL[n] *= 0.55; OR[n] *= 0.55; }
+    onp && onp('드럼·퍼커션 믹싱 중', 0.92);
+    const dGain = 0.78 * (opts.vol?.drums ?? 1);
+    for (const d of A.drum) drumFast(OL, OR, SR, d.t, d.k, d.v ?? 1, dGain);
+    if (opts.clicksInMix) for (const c of A.clicks) drumFast(OL, OR, SR, c.t, c.k, 1, dGain);
+    for (let n = 0; n < N; n++) { OL[n] = Math.tanh(OL[n] * 0.85); OR[n] = Math.tanh(OR[n] * 0.85); }
     return out;
   }
 
-  function clickBuffer(A) { // count-in clicks only (for recording; not mixed into export)
+  function clickBuffer(A) {
     const SR = 44100, ctx = new OfflineAudioContext(2, Math.ceil((A.countIn + 0.2) * SR), SR);
     for (const c of A.clicks) drumHit(ctx, ctx.destination, c.t, c.k);
     return ctx.startRendering();
   }
 
-  // ---------- guide voice: "모음 가이드(발음은 대략적)" — 글자마다 모음 포먼트 + 대략적인 자음 소리 (2.1단계)
-  // 진짜 가창 합성이 아님: 모음(아·에·이·오·우…)과 자음의 첫소리·받침을 흉내 내서 가사를 따라 부르는 것처럼 들리게 함
+  // ---------- guide voice: 고도화된 포먼트 + 지연 비브라토 + 숨소리 레이어
   const V = { a: [800, 1250, 2600], eo: [600, 1000, 2500], o: [450, 800, 2500], u: [350, 750, 2400], eu: [380, 1500, 2400], i: [300, 2300, 3000], e: [500, 1900, 2600], ae: [650, 1750, 2550], l: [350, 1300, 2800], n: [280, 1500, 2600] };
-  // 중성 21개: [시작 모음(이중모음 미끄럼), 끝 모음]
   const MED = [['a', 'a'], ['ae', 'ae'], ['i', 'a'], ['i', 'ae'], ['eo', 'eo'], ['e', 'e'], ['i', 'eo'], ['i', 'e'], ['o', 'o'], ['u', 'a'], ['u', 'ae'], ['o', 'e'], ['i', 'o'], ['u', 'u'], ['u', 'eo'], ['u', 'e'], ['u', 'i'], ['i', 'u'], ['eu', 'eu'], ['eu', 'i'], ['i', 'i']];
   function jamo(s) { const c = s ? s.codePointAt(0) - 0xAC00 : -1; if (c < 0 || c > 11171) return null; return { ini: Math.floor(c / 588), med: Math.floor((c % 588) / 28), fin: c % 28 }; }
-  // 초성: 종류와 소음 대역 (ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ)
   const INI = [
     { k: 'stop', f: 1800, d: 0.025 }, { k: 'stop', f: 1800, d: 0.015, tense: 1 }, { k: 'nasal', d: 0.06 }, { k: 'stop', f: 4000, d: 0.025 }, { k: 'stop', f: 4000, d: 0.015, tense: 1 },
     { k: 'liquid', d: 0.045 }, { k: 'nasal', d: 0.06, m: 1 }, { k: 'stop', f: 900, d: 0.02 }, { k: 'stop', f: 900, d: 0.012, tense: 1 }, { k: 'fric', f: 5000, d: 0.09 },
     { k: 'fric', f: 5000, d: 0.12, tense: 1 }, { k: 'none' }, { k: 'affr', f: 3200, d: 0.06 }, { k: 'affr', f: 3200, d: 0.045, tense: 1 }, { k: 'affr', f: 3200, d: 0.09, asp: 1 },
     { k: 'stop', f: 1800, d: 0.07, asp: 1 }, { k: 'stop', f: 4000, d: 0.07, asp: 1 }, { k: 'stop', f: 900, d: 0.07, asp: 1 }, { k: 'h', d: 0.07 }];
   const FIN_NASAL = new Set([4, 5, 6, 10, 16, 21]), FIN_LIQ = new Set([8, 9, 11, 12, 13, 15]), FIN_STOP = new Set([1, 2, 3, 7, 14, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27]);
-  /** syllables: 음표마다 글자 ('가', '-'(앞 글자 늘이기), '_'(안 부름), 영문 등) — 없으면 악보 가사, 그것도 없으면 '아' */
+
   async function renderGuideVoice(sc, A, opts, onp) {
     const SR = 44100, ctx = new OfflineAudioContext(1, Math.ceil(A.dur * SR), SR), tr = opts.transpose || 0;
-    const out = ctx.createGain(); out.gain.value = 0.5; out.connect(ctx.destination);
-    const med = DSP.median(sc.notes.map(n => n.pitch)); const target = opts.voiceType === 'female' ? 67 : 57;
+    const out = ctx.createGain(); out.gain.value = 0.65; out.connect(ctx.destination);
+    const med = sc.notes.length ? DSP.median(sc.notes.map(n => n.pitch)) : 60;
+    const target = opts.voiceType === 'female' ? 67 : 57;
     const oct = Math.round((target - med) / 12) * 12;
     const notes = sc.notes, sy = opts.syllables || notes.map(n => n.lyric || '');
     const noiseBuf = (() => { const len = SR, b = ctx.createBuffer(1, len, SR), d = b.getChannelData(0); for (let q = 0; q < len; q++) d[q] = Math.random() * 2 - 1; return b; })();
@@ -258,17 +480,21 @@ const Synth = (() => {
       if (cont) { v0 = v1 = lastVowel; stats.cont++; }
       else if (j) { [v0, v1] = MED[j.med]; ini = INI[j.ini]; fin = j.fin; stats.syl++; }
       else { v0 = v1 = /^[iIyY]/.test(tok) ? 'i' : /^[oO]/.test(tok) ? 'o' : /^[uU]/.test(tok) ? 'u' : /^[eE]/.test(tok) ? 'e' : 'a'; stats.plain++; }
-      // 목소리 원천: 톱니파 + 비브라토, 이음(-)이면 앞 음에서 미끄러져 옴
       const src = ctx.createOscillator(); src.type = 'sawtooth';
       if (cont && lastPitch) { src.frequency.setValueAtTime(lastPitch, t0); src.frequency.exponentialRampToValueAtTime(f0, t0 + 0.07); }
       else { src.frequency.setValueAtTime(f0 * 0.985, t0); src.frequency.linearRampToValueAtTime(f0, t0 + 0.06); }
-      const vib = ctx.createOscillator(); vib.frequency.value = 5.4; const vg = ctx.createGain(); vg.gain.setValueAtTime(0, t0); vg.gain.linearRampToValueAtTime(f0 * 0.012, t0 + Math.min(0.5, d)); vib.connect(vg); vg.connect(src.frequency);
-      const env = ctx.createGain(); const atk = cont ? 0.015 : 0.04;
-      const endV = FIN_STOP.has(fin) ? d * 0.8 : d; // 막히는 받침(ㄱ·ㄷ·ㅂ…)은 모음을 일찍 끊음
+      const vib = ctx.createOscillator(); vib.frequency.value = 5.2;
+      const vg = ctx.createGain();
+      vg.gain.setValueAtTime(0, t0);
+      vg.gain.setValueAtTime(0, t0 + Math.min(0.16, d * 0.35));
+      vg.gain.linearRampToValueAtTime(f0 * 0.014, t0 + Math.min(0.55, d));
+      vib.connect(vg); vg.connect(src.frequency);
+      const env = ctx.createGain(); const atk = cont ? 0.015 : 0.035;
+      const endV = FIN_STOP.has(fin) ? d * 0.8 : d;
       env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(1, t0 + atk); env.gain.setValueAtTime(1, t0 + endV * 0.82); env.gain.exponentialRampToValueAtTime(0.0001, t0 + endV);
-      const pre = ctx.createBiquadFilter(); pre.type = 'lowpass'; pre.frequency.value = 3800; src.connect(pre);
+      const pre = ctx.createBiquadFilter(); pre.type = 'lowpass'; pre.frequency.value = 3900; src.connect(pre);
+      noise(t0, Math.min(d, endV), 'bandpass', 2400, 0.8, 0.045, env);
       const sum = ctx.createGain(), vowelG = ctx.createGain(); sum.connect(vowelG); vowelG.connect(env);
-      // 첫소리 모양: ㄹ은 'l' 포먼트에서, 이중모음은 시작 모음에서 끝 모음으로 미끄러짐
       const startF = ini.k === 'liquid' ? V.l : V[v0], endF = V[v1], glideAt = t0 + (ini.k === 'liquid' ? 0.05 : 0) + (v0 !== v1 ? 0.09 : 0.001);
       const finF = FIN_LIQ.has(fin) ? V.l : null;
       startF.forEach((F, q) => {
@@ -277,13 +503,10 @@ const Synth = (() => {
         if (finF) { bp.frequency.setValueAtTime(endF[q], t0 + d * 0.75); bp.frequency.linearRampToValueAtTime(finF[q], t0 + d * 0.88); }
         const g = ctx.createGain(); g.gain.value = [1.0, 0.55, 0.25][q] * 3; pre.connect(bp); bp.connect(g); g.connect(sum);
       });
-      // ㄴ·ㅁ 첫소리: 입 다문 콧소리(낮은 웅) 뒤에 모음
       if (ini.k === 'nasal') { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = ini.m ? 300 : 380; const ng = ctx.createGain(); ng.gain.setValueAtTime(0.9, t0); ng.gain.setValueAtTime(0.9, t0 + ini.d); ng.gain.linearRampToValueAtTime(0, t0 + ini.d + 0.03); pre.connect(lp); lp.connect(ng); ng.connect(env); vowelG.gain.setValueAtTime(0.1, t0); vowelG.gain.setValueAtTime(0.1, t0 + ini.d); vowelG.gain.linearRampToValueAtTime(1, t0 + ini.d + 0.03); }
-      // 콧소리 받침(ㄴ·ㅁ·ㅇ): 끝에서 입을 다묾
       if (FIN_NASAL.has(fin)) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400; const ng = ctx.createGain(); ng.gain.setValueAtTime(0, t0); ng.gain.setValueAtTime(0, t0 + d * 0.65); ng.gain.linearRampToValueAtTime(0.8, t0 + d * 0.75); pre.connect(lp); lp.connect(ng); ng.connect(env); vowelG.gain.setValueAtTime(1, t0 + d * 0.65); vowelG.gain.linearRampToValueAtTime(0.15, t0 + d * 0.75); }
       env.connect(out);
       src.start(t0); src.stop(t0 + d + 0.02); vib.start(t0); vib.stop(t0 + d + 0.02);
-      // 소음 자음: 박 바로 앞에 짧게 (모음은 박에 맞춤)
       if (!cont) {
         if (ini.k === 'fric') noise(Math.max(0, t0 - ini.d), ini.d + 0.01, 'highpass', ini.f, 0.7, ini.tense ? 0.3 : 0.22);
         else if (ini.k === 'affr') { noise(Math.max(0, t0 - ini.d), 0.012, 'bandpass', ini.f, 1, 0.35); noise(Math.max(0, t0 - ini.d + 0.01), ini.d, 'bandpass', ini.f, 1.2, ini.asp ? 0.22 : 0.15); }
@@ -291,20 +514,18 @@ const Synth = (() => {
         else if (ini.k === 'h') noise(Math.max(0, t0 - ini.d), ini.d + 0.01, 'bandpass', V[v1][1], 1.2, 0.2);
       }
       lastVowel = v1; lastPitch = f0; sung++;
-      if ((++i & 63) === 0) { onp && onp('가이드 보컬 합성 중 (모음 가이드)', k / notes.length); await DSP.sleep0(); }
+      if ((++i & 63) === 0) { onp && onp('가이드 보컬 합성 중 (포먼트+비브라토)', k / notes.length); await DSP.sleep0(); }
     }
     const b = await ctx.startRendering();
     b.stats = { ...stats, sung };
     return b;
   }
 
-  // ---------- microphone recording (AudioWorklet from a blob URL; works in opaque origins)
   const REC_WORKLET = `class R extends AudioWorkletProcessor{constructor(){super();this.on=false;this.port.onmessage=e=>{this.on=e.data==='start'?true:e.data==='stop'?false:this.on}}process(i){if(this.on&&i[0]&&i[0][0]){this.port.postMessage({t:currentTime,d:i[0][0].slice(0)})}return true}}registerProcessor('cham-rec',R)`;
   function micSupport() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return { ok: false, why: '이 브라우저(또는 이 화면)에서는 마이크를 쓸 수 없어요.' };
     return { ok: true };
   }
-  /** play accompaniment + clicks, record mic. Returns {recBuf, offsetSec, latency} */
   async function record(accBuf, clickBuf, { latencyMs = null, onLevel, onTime, stopSignal } = {}) {
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
@@ -332,7 +553,6 @@ const Synth = (() => {
     await new Promise(r => setTimeout(r, 150));
     const n = chunks.reduce((s, x) => s + x.length, 0), rec = new Float32Array(n); let o = 0; for (const x of chunks) { rec.set(x, o); o += x.length; }
     const lat = latencyMs != null ? latencyMs / 1000 : autoLat;
-    // recording sample k corresponds to ctx time firstT + k/sr; song time 0 = t0. Remove (t0 - firstT) + latency.
     const offset = (t0 - (firstT ?? t0)) + lat;
     const skip = Math.max(0, Math.round(offset * 44100));
     const trimmed = rec.subarray(skip);

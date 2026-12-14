@@ -1,0 +1,592 @@
+/* 악보 데이터: 음표 양자화, 가사 배치(한 음절 = 한 음표), MusicXML/MIDI 쓰기·읽기 */
+'use strict';
+const Score = (() => {
+  const isHangul = c => c >= 0xAC00 && c <= 0xD7A3;
+
+  // words [{text, t0, t1}] -> syllables [{s, t0, t1, w}]
+  function toSyllables(words) {
+    const out = [];
+    words.forEach((w, wi) => {
+      const units = [];
+      const txt = (w.text || '').trim();
+      let latin = '';
+      for (const ch of txt) {
+        const c = ch.codePointAt(0);
+        if (isHangul(c)) { if (latin) { units.push(latin); latin = ''; } units.push(ch); }
+        else if (/[A-Za-z0-9]/.test(ch)) latin += ch;
+        else if (latin) { units.push(latin); latin = ''; }
+      }
+      if (latin) units.push(latin);
+      if (!units.length) return;
+      const t0 = w.t0, t1 = Math.max(w.t1, w.t0 + 0.05 * units.length), d = (t1 - t0) / units.length;
+      units.forEach((u, i) => out.push({ s: u, t0: t0 + i * d, t1: t0 + (i + 1) * d, w: wi }));
+    });
+    return out;
+  }
+
+  // split notes so every syllable onset inside a long note starts a new note
+  // margin 0.3초: Whisper 음절 시각이 부정확해서 음표 끝 가까이에서 자르면 오히려 나빠짐 (2.1단계 시험: 0.09→0.3)
+  function splitForSyllables(notes, syl, margin = 0.3) {
+    const out = [];
+    for (const n of notes) {
+      const cuts = syl.map(s => s.t0).filter(t => t > n.on + margin && t < n.off - margin);
+      let a = n.on;
+      for (const c of cuts) { out.push({ ...n, on: a, off: c }); a = c; }
+      out.push({ ...n, on: a, off: n.off });
+    }
+    return out;
+  }
+
+  // monotonic DP: each syllable -> a distinct note, increasing; notes may stay without lyric
+  // 2.2단계: opts.skip — 사용자가 넣은 가사는 글자를 버리지 않도록 큰 값(3). 음표에 sylIdx(몇 번째 글자) 기록
+  function alignSyllables(notes, syl, opts = {}) {
+    const S = syl.length, N = notes.length;
+    notes.forEach(n => { delete n.lyric; delete n.sylIdx; });
+    if (!S || !N) return 0;
+    const INF = 1e9, SKIP_SYL = opts.skip ?? 1.2, CAP = opts.cap ?? 1.0;
+    const dp = Array.from({ length: S + 1 }, () => new Float32Array(N + 1).fill(INF));
+    const bk = Array.from({ length: S + 1 }, () => new Uint8Array(N + 1));
+    for (let j = 0; j <= N; j++) dp[0][j] = 0;
+    for (let i = 1; i <= S; i++) {
+      dp[i][0] = dp[i - 1][0] + SKIP_SYL; bk[i][0] = 2;
+      for (let j = 1; j <= N; j++) {
+        const c = Math.min(CAP, Math.abs(syl[i - 1].t0 - notes[j - 1].on) / 0.6);
+        let best = dp[i - 1][j - 1] + c, b = 1;           // match
+        if (dp[i][j - 1] < best) { best = dp[i][j - 1]; b = 0; }   // note without lyric
+        if (dp[i - 1][j] + SKIP_SYL < best) { best = dp[i - 1][j] + SKIP_SYL; b = 2; } // drop syllable
+        dp[i][j] = best; bk[i][j] = b;
+      }
+    }
+    let i = S, j = N, placed = 0;
+    while (i > 0 && j > 0) {
+      const b = bk[i][j];
+      if (b === 1) { notes[j - 1].lyric = syl[i - 1].s; notes[j - 1].sylIdx = syl[i - 1].ui ?? (i - 1); placed++; i--; j--; }
+      else if (b === 0) j--; else i--;
+    }
+    return placed;
+  }
+
+  // natural octave: one global shift so the median sits near B4 (desktop app rule), plus octave blips
+  function fixOctaves(notes, phraseFix = false) {
+    if (!notes.length) return 0;
+    for (let i = 0; i < notes.length; i++) {
+      const nb = [notes[i - 1], notes[i + 1]].filter(Boolean).map(n => n.pitch);
+      if (!nb.length) continue;
+      const ref = nb.reduce((a, b) => a + b, 0) / nb.length;
+      for (const sh of [-12, 12]) if (Math.abs(notes[i].pitch - ref) >= 9 && Math.abs(notes[i].pitch + sh - ref) <= 5) { notes[i].pitch += sh; break; }
+    }
+    // phrase-level: split at gaps > 0.6 s, move phrases that sit an octave away from the song median
+    // 2.1단계: 기본 끔 — 41곡 시험에서 구절 옮기기를 빼는 편이 정확음 F가 높음(0.372→0.386). 실제로 부른 구절 높이를 그대로 둠
+    if (phraseFix) {
+    const gmed = DSP.median(notes.map(n => n.pitch)); let ph = [[notes[0]]];
+    for (let i = 1; i < notes.length; i++) { if (notes[i].on - notes[i - 1].off > 0.6) ph.push([notes[i]]); else ph[ph.length - 1].push(notes[i]); }
+    for (const p of ph) { const m = DSP.median(p.map(n => n.pitch)); if (Math.abs(m - gmed) >= 9) { const sh = m > gmed ? -12 : 12; if (Math.abs(m + sh - gmed) < Math.abs(m - gmed)) p.forEach(n => n.pitch += sh); } }
+    }
+    // 옥타브 통째 옮기기: 가운데 레(62)보다 낮게 부르면(남자 목소리) 한 옥타브 올려 높은음자리표에 맞춤,
+    // 너무 높으면 내림. 그 사이면 원래 높이 그대로 (그리운 이름: 원래 높이가 사용자 악보와 같음, 2026-12-07)
+    const med = DSP.median(notes.map(n => n.pitch));
+    let g = 0; while (med + g < 62) g += 12; while (med + g > 83) g -= 12;
+    notes.forEach(n => n.pitch += g);
+    return g;
+  }
+
+  // snap out-of-key pitches that are probably intonation errors (only when raw pitch was close to a scale tone)
+  // strict (기본): 사용자 규칙 '조표 정확, 임시표 금지' — 남은 반음 밖 음도 가장 가까운 음계음으로 옮김 (단조는 자연단음계)
+  function snapToKey(notes, key, strict = true) {
+    const scale = key.mode === 'major' ? [0, 2, 4, 5, 7, 9, 11] : strict ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 3, 5, 7, 8, 10, 11];
+    let snapped = 0;
+    for (const n of notes) {
+      const rel = ((n.pitch - key.tonic) % 12 + 12) % 12;
+      if (scale.includes(rel)) continue;
+      const r = n.raw ?? n.pitch, up = n.pitch + 1, dn = n.pitch - 1;
+      const inU = scale.includes(((up - key.tonic) % 12 + 12) % 12), inD = scale.includes(((dn - key.tonic) % 12 + 12) % 12);
+      const p0 = n.pitch;
+      if (inU && (!inD || r - n.pitch > 0)) { if (Math.abs(r - up) < 0.75) n.pitch = up; }
+      else if (inD && Math.abs(r - dn) < 0.75) n.pitch = dn;
+      if (n.pitch === p0 && strict) n.pitch = inU && (!inD || r >= p0) ? up : dn;
+      if (n.pitch !== p0) snapped++;
+    }
+    return snapped;
+  }
+
+  // quantize notes (seconds) to sixteenth grid on tracked beats; returns [{p0,p1,pitch,lyric}] in 16ths
+  function quantize(notes, grid, sub = 4, keepLyr = false) {
+    let q = notes.map(n => ({ ...n, u0: Math.round(grid.pos(n.on) * sub), u1: Math.round(grid.pos(n.off) * sub) }));
+    q.sort((a, b) => a.u0 - b.u0);
+    const out = [];
+    for (const n of q) {
+      if (n.u1 <= n.u0) n.u1 = n.u0 + 1;
+      const last = out[out.length - 1];
+      if (last && n.u0 <= last.u0) { // same slot: keep the one with lyric or longer
+        if (keepLyr && last.lyric && n.lyric) { // 2.2단계: 가사 글자가 둘 다 있으면 뒤 음을 16분 하나 뒤로 (글자를 잃지 않게)
+          n.u0 = last.u0 + 1; if (n.u1 <= n.u0) n.u1 = n.u0 + 1; last.u1 = n.u0; out.push(n); continue;
+        }
+        if (!last.lyric && (n.lyric || n.u1 - n.u0 > last.u1 - last.u0)) out[out.length - 1] = n;
+        continue;
+      }
+      if (last && last.u1 > n.u0) last.u1 = n.u0;
+      out.push(n);
+    }
+    // legato: close small gaps (< 1 beat) so the score reads cleanly
+    for (let i = 0; i + 1 < out.length; i++) { const g = out[i + 1].u0 - out[i].u1; if (g > 0 && g < sub) out[i].u1 = out[i + 1].u0; }
+    // merge same-pitch fragments without lyric into previous note
+    const m = [];
+    for (const n of out) { const l = m[m.length - 1]; if (l && !n.lyric && l.pitch === n.pitch && l.u1 === n.u0 && l.lyric !== undefined) { l.u1 = n.u1; continue; } m.push(n); }
+    return m;
+  }
+
+  // ---------------- spelling in key
+  const STEPS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'], STEP_PC = [0, 2, 4, 5, 7, 9, 11];
+  const SHARP_ORDER = ['F', 'C', 'G', 'D', 'A', 'E', 'B'];
+  function keyAlters(fifths) { const a = { C: 0, D: 0, E: 0, F: 0, G: 0, A: 0, B: 0 }; if (fifths > 0) SHARP_ORDER.slice(0, fifths).forEach(s => a[s] = 1); if (fifths < 0) SHARP_ORDER.slice().reverse().slice(0, -fifths).forEach(s => a[s] = -1); return a; }
+  function spell(midi, fifths) {
+    const ka = keyAlters(fifths), pc = ((midi % 12) + 12) % 12;
+    for (let i = 0; i < 7; i++) { const s = STEPS[i]; if ((STEP_PC[i] + ka[s] + 12) % 12 === pc) return mk(s, ka[s]); }
+    // chromatic: prefer sharps in sharp keys/C, flats in flat keys
+    const pref = fifths < 0 ? [0, -1, 1] : [0, 1, -1];
+    for (const alt of pref) for (let i = 0; i < 7; i++) if ((STEP_PC[i] + alt + 12) % 12 === pc) return mk(STEPS[i], alt);
+    function mk(step, alter) { const oct = Math.floor((midi - alter) / 12) - 1; return { step, alter, octave: oct }; }
+  }
+  const TYPES = { 1: ['16th', 0], 2: ['eighth', 0], 3: ['eighth', 1], 4: ['quarter', 0], 6: ['quarter', 1], 8: ['half', 0], 12: ['half', 1], 16: ['whole', 0] };
+  // 2.4단계: 데스크톱 v1.7.6 (Finale / Songscription 식) 박 나누기 — 4/4에서 마디 가운데(3박)를 넘는 음은 붙임줄로 나눔
+  //   (1박에서 시작하는 2분·점2분·온음표, 2박에서 시작하는 점2분음표는 그대로). 8-4-8 당김음은 그대로.
+  const VALS = [16, 12, 8, 6, 4, 3, 2, 1];
+  function pieces(a, b, barLen) {
+    const ok = (v, p) => {
+      const r = p % 4;
+      if (barLen === 16 && p < 8 && 8 < p + v && !(p === 0 || (v === 12 && p === 4))) return false;
+      if (v === 16) return p === 0;
+      if (v === 12) return p === 0 || p === 4;
+      if (v === 8) return r === 0;
+      if (v === 6 || v === 4) return p % 2 === 0;
+      if (v === 3) return r === 0 || r === 1;
+      if (v === 2) return r <= 2;
+      return true;
+    };
+    const out = []; let p = a;
+    while (p < b) {
+      // 2.4: 뒷박(8분)에서 시작해 다음 박부터 한 음표(2분·점2분)로 끝까지 가면 8분 + 그 음표 (Songscription 77마디처럼)
+      if (p % 4 === 2 && p + 2 < b && b - (p + 2) >= 8 && VALS.includes(b - (p + 2)) && b <= barLen && ok(b - (p + 2), p + 2)) { out.push([p, p + 2]); p += 2; continue; }
+      let d = 1; for (const v of VALS) if (p + v <= b && p + v <= barLen && ok(v, p)) { d = v; break; } out.push([p, p + d]); p += d;
+    }
+    return out;
+  }
+  // 쉼표는 점 없이 박 단위로 (2분쉼표는 1·3박에서만, 4분쉼표는 박 위에서만) — 데스크톱 v1.7.6 rest_pieces_r
+  function restPieces(a, b, barLen) {
+    const out = []; let p = a;
+    while (p < b) {
+      let d = 1;
+      for (const v of [16, 8, 4, 2, 1]) {
+        if (p + v > b || p + v > barLen || p % v) continue;
+        if (v === 16 && !(p === 0 && barLen === 16)) continue;
+        if (v === 8 && !(p === 0 || (p === 8 && barLen === 16))) continue;
+        d = v; break;
+      }
+      out.push([p, p + d]); p += d;
+    }
+    return out;
+  }
+  // 빔 묶기 (데스크톱 v1.7.6 beam_marks): 한 박씩. 4/4에서 반 마디가 모두 점 없는 8분음표(쉼표 포함)면 한 묶음(최대 4개),
+  // 2/4는 마디 전체, 3/4는 8분음표 여섯 개면 한 묶음. 쉼표에서 끊김. 16분음표 둘째 빔은 이웃끼리, 외톨이는 갈고리.
+  //   items: [{p, len, t, dot, rest}] (마디 안 위치·16분 단위) → Map(index → [[level, 'begin'|'continue'|'end'|'forward hook'|'backward hook']])
+  const BLEV = { eighth: 1, '16th': 2 };
+  function beamMarks(items, full, q4 = 4) {
+    const plain8 = it => it.t === 'eighth' && !it.dot;
+    const segLen = full % q4 ? ((full / (q4 / 2)) % 3 === 0 ? 3 * (q4 / 2) : q4) : q4;
+    const seg = i => {
+      const mp = items[i].p;
+      if (full === 4 * q4) { const h = Math.floor(mp / (2 * q4)); if (items.filter(it => Math.floor(it.p / (2 * q4)) === h).every(plain8)) return 'h' + h; }
+      else if (full === 2 * q4) { if (items.every(plain8)) return 'bar'; }
+      else if (full === 3 * q4) { if (items.every(it => plain8(it) && !it.rest)) return 'bar'; }
+      return 'b' + Math.floor(mp / segLen);
+    };
+    const groups = []; let cur = [], curSeg = null;
+    items.forEach((it, i) => {
+      const lev = BLEV[it.t] || 0;
+      if (it.rest || !lev) { if (cur.length > 1) groups.push(cur); cur = []; curSeg = null; return; }
+      const sg = seg(i);
+      if (cur.length && sg !== curSeg) { if (cur.length > 1) groups.push(cur); cur = []; }
+      cur.push(i); curSeg = sg;
+    });
+    if (cur.length > 1) groups.push(cur);
+    const marks = new Map();
+    for (const g of groups) {
+      g.forEach((i, k) => marks.set(i, [[1, k === 0 ? 'begin' : k === g.length - 1 ? 'end' : 'continue']]));
+      const top = Math.max(...g.map(i => BLEV[items[i].t]));
+      for (let lv = 2; lv <= top; lv++) {
+        const has = g.map(i => BLEV[items[i].t] >= lv);
+        let j = 0;
+        while (j < g.length) {
+          if (!has[j]) { j++; continue; }
+          let r = j; while (r + 1 < g.length && has[r + 1]) r++;
+          if (r > j) for (let t = j; t <= r; t++) marks.get(g[t]).push([lv, t === j ? 'begin' : t === r ? 'end' : 'continue']);
+          else {
+            const unit = q4 / (2 ** lv);
+            const hk = j === 0 ? 'forward hook' : j === g.length - 1 ? 'backward hook' : (items[g[j]].p % (2 * unit) === 0 ? 'forward hook' : 'backward hook');
+            marks.get(g[j]).push([lv, hk]);
+          }
+          j = r + 1;
+        }
+      }
+    }
+    return marks;
+  }
+  // 화면 악보 다듬기 (데스크톱 v1.7.6 engrave_prep — 음표·MIDI는 그대로, 악보 그림만):
+  //  · 길게 끄는 소리: 가사 없는 음이 바로 앞 가사 음과 같은 높이로 틈 없이 이어지고 뒤가 다음 가사이거나 쉼표 → 붙임줄
+  //  · 멜리스마: 한 글자를 여러 음으로 (뒤 음들에 어느 줄에도 가사 없음, 틈 없음, 바로 다음 가사, 2박 안 3음 이하) → 이음줄
+  const sungN = n => [n.lyric, n.lyric2, ...Object.values(n.lyricN || {})].some(x => x && x !== MEL2_);
+  const MEL2_ = '\u2027';
+  const lastEngrave = { beams: 0, held: 0, slurs: 0 };
+  function engravePrep(notes, marks, barLen) {
+    let held = 0, slurs = 0;
+    if (!notes.some(n => n.lyric)) return { held, slurs };
+    const N = notes.length, stopAt = new Set();
+    for (const [b, m] of Object.entries(marks || {})) if (m.bwd || m.endStop || m.ds || m.tocoda || m.fine) stopAt.add((+b + 1) * barLen);
+    for (const [b, m] of Object.entries(marks || {})) if (m.fwd || m.endStart || m.coda || m.segno) stopAt.add(+b * barLen);
+    for (let i = 1; i < N; i++) {
+      const a = notes[i - 1], b = notes[i];
+      if (b.tiePrev || a.tieNext || a.inst || b.inst) continue;
+      if (a.u1 !== b.u0 || a.pitch !== b.pitch || !a.lyric || sungN(b) || stopAt.has(b.u0)) continue;
+      const c = notes[i + 1];
+      if (c && c.u0 === b.u1 && !sungN(c)) continue;
+      a.tieNext = true; b.tiePrev = true; a._held = true; held++;
+    }
+    let i = 0;
+    while (i < N) {
+      const a = notes[i];
+      if (!a.lyric || a.inst) { i++; continue; }
+      let j = i;
+      while (j + 1 < N && notes[j + 1].u0 === notes[j].u1 && !notes[j + 1].inst && !sungN(notes[j + 1]) && !stopAt.has(notes[j + 1].u0)) j++;
+      if (j > i) {
+        const run = notes.slice(i, j + 1);
+        let moves = 0, cnt = 0;
+        for (let k = 1; k < run.length; k++) { if (run[k].pitch !== run[k - 1].pitch) moves++; if (!(run[k].tiePrev && run[k].pitch === run[k - 1].pitch)) cnt++; }
+        const nxt = notes[j + 1];
+        const bounded = !!nxt && nxt.u0 === notes[j].u1 && !!nxt.lyric;
+        const tail = (!nxt || nxt.u0 > notes[j].u1) && cnt <= 2 && notes[j].u1 - notes[i + 1].u0 <= 8;
+        const short = cnt <= 3 && notes[j].u1 - notes[i + 1].u0 <= 8;
+        if (moves && short && (bounded || tail)) { a._slurStart = true; notes[j]._slurStop = true; slurs++; }
+      }
+      i = j > i ? j + 1 : i + 1;
+    }
+    return { held, slurs };
+  }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  const KIND = { '': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh', 'sus4': 'suspended-fourth', 'sus2': 'suspended-second', '6': 'major-sixth', 'm6': 'minor-sixth', 'dim': 'diminished', 'aug': 'augmented', '9': 'dominant-ninth' };
+  const MEL2 = '\u2027'; // 2.3단계: 2절에서 새 글자 없이 앞 글자를 늘이는 음표
+
+  /** song: {title, fifths, mode, meter, bpm, notes:[{u0,u1,pitch,lyric}], chords:[{u, root, q}] } (16ths from bar 1 start) */
+  function toMusicXML(song, opts = {}) {
+    const M = song.meter || 4, barLen = M * 4, fifths = song.fifths;
+    const lastU = Math.max(barLen, ...song.notes.map(n => n.u1), ...(song.chords || []).map(c => c.u + 1));
+    const nBars = Math.max(song.nBars || 0, Math.ceil(lastU / barLen));
+    let x = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0">\n<work><work-title>${esc(song.title || '제목 없음')}</work-title></work>\n<identification><encoding><software>참아찌뮤직스튜디오 Web (데모)</software></encoding></identification>\n<defaults><word-font font-family="Noto Sans KR" font-weight="bold" font-size="13"/><lyric-font font-family="Noto Sans KR" font-weight="bold" font-size="13"/></defaults>\n<part-list><score-part id="P1"><part-name print-object="no">멜로디</part-name></score-part></part-list>\n<part id="P1">\n`;
+    const notes = song.notes.map(n => ({ ...n })).sort((a, b) => a.u0 - b.u0), chords = (song.chords || []).slice().sort((a, b) => a.u - b.u);
+    // 2.4단계: 악보 그림 다듬기 (붙임줄·이음줄) — 펼친 확인용 복사본(engrave:false)에는 안 함
+    const eg = opts.engrave === false ? { held: 0, slurs: 0 } : engravePrep(notes, song.marks, barLen);
+    let nBeam = 0;
+    for (let m = 0; m < nBars; m++) {
+      const s = m * barLen, e = s + barLen;
+      const mk = (song.marks || {})[m] || {};
+      x += `<measure number="${m + 1}">\n`;
+      // 2.2단계: 왼쪽 세로줄 — 도돌이 시작 ‖: · 1·2번 괄호 시작
+      if (mk.fwd || mk.endStart) x += `<barline location="left">${mk.fwd ? '<bar-style>heavy-light</bar-style>' : ''}${mk.endStart ? `<ending number="${mk.endStart}" type="start">${mk.endTxt || mk.endStart + '.'}</ending>` : ''}${mk.fwd ? '<repeat direction="forward"/>' : ''}</barline>\n`;
+      if (m === 0) x += `<attributes><divisions>4</divisions><key><fifths>${fifths}</fifths><mode>${song.mode || 'major'}</mode></key><time><beats>${M}</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line>${song.clefOct ? `<clef-octave-change>${song.clefOct}</clef-octave-change>` : ''}</clef></attributes>\n<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${Math.round(song.bpm)}</per-minute></metronome></direction-type><sound tempo="${Math.round(song.bpm)}"/></direction>\n`;
+      if (m > 0 && (m % 4 === 0 || mk.coda || mk.sysBreak)) x += `<print new-system="yes"/>\n`;
+      if (mk.reh) x += `<direction placement="above"><direction-type><rehearsal font-weight="bold" font-size="14" enclosure="rectangle">${esc(mk.reh)}</rehearsal></direction-type></direction>\n`;
+      if (mk.segno) x += `<direction placement="above"><direction-type><segno/></direction-type><sound segno="segno"/></direction>\n`;
+      if (mk.coda) x += `<direction placement="above"><direction-type><coda/></direction-type><direction-type><words font-weight="bold" font-size="13">Coda</words></direction-type><sound coda="coda"/></direction>\n`;
+      // events inside bar
+      const ev = [];
+      for (const n of notes) { const a = Math.max(n.u0, s), b = Math.min(n.u1, e); if (b > a) ev.push({ a, b, n, first: a === n.u0, last: b === n.u1 }); }
+      const els = []; let p = s;
+      const curAlt = {};
+      for (const v of ev) {
+        if (v.a > p) restPieces(p - s, v.a - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true }));
+        const ps = pieces(v.a - s, v.b - s, barLen);
+        ps.forEach(([a, b], i) => els.push({ a: a + s, b: b + s, n: v.n, tieStart: !(v.last && i === ps.length - 1) || !!(v.n.tieNext && v.last && i === ps.length - 1), tieStop: !(v.first && i === 0) || !!(v.n.tiePrev && v.first && i === 0), lyric: v.first && i === 0 ? v.n.lyric : null, lyric2: v.first && i === 0 ? v.n.lyric2 : null, lyricN: v.first && i === 0 ? v.n.lyricN : null, slurStart: v.first && i === 0 && !!v.n._slurStart, slurStop: v.last && i === ps.length - 1 && !!v.n._slurStop }));
+        p = v.b;
+      }
+      if (p < e) { if (p === s) els.push({ a: s, b: e, rest: true, whole: true }); else restPieces(p - s, e - s, barLen).forEach(([a, b]) => els.push({ a: a + s, b: b + s, rest: true })); }
+      // 2.4단계: 빔 (박 단위 묶음)
+      const bm = beamMarks(els.map(el => { const d = el.b - el.a, T = TYPES[d] || ['16th', 0]; return { p: el.a - s, len: d, t: el.whole ? 'whole' : T[0], dot: T[1], rest: !!el.rest }; }), barLen);
+      for (const lst of bm.values()) if (lst.some(([lv, t]) => lv === 1 && t === 'begin')) nBeam++;
+      // harmony placement
+      const hs = chords.filter(c => c.u >= s && c.u < e);
+      let hi = 0;
+      let rp = mk.rehPick || null;
+      els.forEach((el, ei) => {
+        if (rp && el.a >= s + rp.u) { x += `<direction placement="above"><direction-type><rehearsal font-weight="bold" font-size="14" enclosure="rectangle">${esc(rp.label)}</rehearsal></direction-type></direction>\n`; rp = null; }
+        while (hi < hs.length && hs[hi].u < el.b) {
+          const c = hs[hi], off = c.u - el.a, sp = spell(60 + c.root, fifths);
+          x += `<harmony print-frame="no"><root><root-step>${sp.step}</root-step>${sp.alter ? `<root-alter>${sp.alter}</root-alter>` : ''}</root><kind text="${esc(c.q)}">${KIND[c.q] || 'major'}</kind>${off > 0 ? `<offset>${off}</offset>` : ''}</harmony>\n`;
+          hi++;
+        }
+        const d = el.b - el.a;
+        if (el.rest) {
+          if (el.whole) x += `<note><rest measure="yes"/><duration>${d}</duration></note>\n`;
+          else { const [t, dot] = TYPES[d]; x += `<note><rest/><duration>${d}</duration><type>${t}</type>${dot ? '<dot/>' : ''}</note>\n`; }
+          return;
+        }
+        const sp = spell(el.n.pitch, fifths), ka = keyAlters(fifths)[sp.step], k = sp.step + sp.octave;
+        const cur = k in curAlt ? curAlt[k] : ka;
+        const acc = sp.alter !== cur ? `<accidental>${sp.alter === 1 ? 'sharp' : sp.alter === -1 ? 'flat' : 'natural'}</accidental>` : '';
+        curAlt[k] = sp.alter;
+        const [t, dot] = TYPES[d];
+        x += `<note><pitch><step>${sp.step}</step>${sp.alter ? `<alter>${sp.alter}</alter>` : ''}<octave>${sp.octave}</octave></pitch><duration>${d}</duration>${el.tieStop ? '<tie type="stop"/>' : ''}${el.tieStart ? '<tie type="start"/>' : ''}<type>${t}</type>${dot ? '<dot/>' : ''}${acc}`;
+        if (bm.has(ei)) x += bm.get(ei).map(([lv, tx]) => `<beam number="${lv}">${tx}</beam>`).join('');
+        if (el.tieStop || el.tieStart || el.slurStart || el.slurStop) x += `<notations>${el.tieStop ? '<tied type="stop"/>' : ''}${el.tieStart ? '<tied type="start"/>' : ''}${el.slurStart ? '<slur type="start" number="1" placement="above"/>' : ''}${el.slurStop ? '<slur type="stop" number="1"/>' : ''}</notations>`;
+        if (el.lyric) x += `<lyric number="1"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric)}</text></lyric>`;
+        if (el.lyric2 === MEL2) x += `<lyric number="2"><extend/></lyric>`;
+        else if (el.lyric2) x += `<lyric number="2"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric2)}</text></lyric>`;
+        if (el.lyricN) for (const [t, ly] of Object.entries(el.lyricN)) x += ly === MEL2 ? `<lyric number="${t}"><extend/></lyric>` : `<lyric number="${t}"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(ly)}</text></lyric>`;
+        x += `</note>\n`;
+      });
+      // 2.2단계: 마디 끝 — To Coda · D.S. al Coda 글자(연주 정보 sound 포함) · 괄호 끝 · 도돌이 끝 :‖
+      if (mk.tocoda) x += `<direction placement="above"><direction-type><words font-weight="bold" font-size="13" halign="right">To Coda</words></direction-type><direction-type><coda/></direction-type><sound tocoda="coda"/></direction>\n`;
+      if (mk.fine) x += `<direction placement="above"><direction-type><words font-weight="bold" font-size="13" halign="right">Fine</words></direction-type><sound fine="yes"/></direction>\n`;
+      if (mk.ds) x += `<direction placement="above"><direction-type><words font-weight="bold" font-size="13" halign="right">${typeof mk.ds === 'string' ? esc(mk.ds) : 'D.S. al Coda'}</words></direction-type><sound dalsegno="segno"/></direction>\n`;
+      if (mk.bwd || mk.endStop) x += `<barline location="right"><bar-style>${mk.bwd ? 'light-heavy' : 'light-light'}</bar-style>${mk.endStop ? `<ending number="${mk.endStop[0]}" type="${mk.endStop[1]}"/>` : ''}${mk.bwd ? `<repeat direction="backward"${mk.times > 2 ? ` times="${mk.times}"` : ''}/>` : ''}</barline>\n`;
+      else if (m === nBars - 1) x += `<barline location="right"><bar-style>light-heavy</bar-style></barline>\n`;
+      else if (mk.ds || (song.marks && song.marks[m + 1] && song.marks[m + 1].coda)) x += `<barline location="right"><bar-style>light-light</bar-style></barline>\n`;
+      x += `</measure>\n`;
+    }
+    lastEngrave.beams = nBeam; lastEngrave.held = eg.held; lastEngrave.slurs = eg.slurs;
+    return x + `</part>\n</score-partwise>\n`;
+  }
+
+  // ---------------- ④ 가사 글자 나누기 (2.1단계)
+  // 한글 한 글자 = 음표 하나 · '-' 또는 '~' = 앞 글자 늘이기(이음줄) · '_' = 부르지 않음(전주·간주)
+  // 영문·숫자 덩어리 = 음표 하나 · 띄어쓰기·줄바꿈·문장부호는 무시. 각 글자의 글상자 안 위치(pos, len)도 돌려줌
+  function lyricTokens(text) {
+    const out = []; let latin = '', lpos = 0, i = 0;
+    const flush = () => { if (latin) { out.push({ t: latin, pos: lpos, len: latin.length }); latin = ''; } };
+    for (const ch of text) {
+      const c = ch.codePointAt(0);
+      if (isHangul(c)) { flush(); out.push({ t: ch, pos: i, len: ch.length }); }
+      else if (ch === '-' || ch === '~' || ch === '_') { flush(); out.push({ t: ch === '_' ? '_' : '-', pos: i, len: 1 }); }
+      else if (/[A-Za-z0-9']/.test(ch)) { if (!latin) lpos = i; latin += ch; }
+      else flush();
+      i += ch.length;
+    }
+    flush(); return out;
+  }
+  // 악보 음표의 가사 → 글상자 글: 쉼표(1박 이상)에서 줄바꿈, 가사 없는 음표는 앞 글자에 이어지면 '-', 전주·간주처럼 떨어져 있으면 '_'
+  function lyricsFromScore(notes) {
+    if (!notes.some(n => n.lyric && n.lyric.trim())) return '';
+    const parts = []; let prevKind = null;
+    notes.forEach((n, i) => {
+      const prev = notes[i - 1], gap = prev ? n.q0 - prev.q1 : 99, rest = gap >= 1 - 1e-6;
+      if (prev && rest) parts.push('\n');
+      const ly = (n.lyric || '').trim();
+      let tok;
+      if (ly) tok = ly; else tok = (!rest && (prevKind === 'syl' || prevKind === '-')) ? '-' : '_';
+      prevKind = ly ? 'syl' : tok;
+      parts.push(tok === '-' || tok === '_' ? ' ' + tok + ' ' : tok);
+    });
+    // '_' 만 있는 줄(전주·간주)은 이어서 한 줄로 묶음
+    const lines = parts.join('').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l), out = [];
+    for (const l of lines) { const only = /^[_ ]+$/.test(l), prev = out[out.length - 1]; if (only && prev && /^[_ ]+$/.test(prev)) out[out.length - 1] = prev + ' ' + l; else out.push(l); }
+    return out.join('\n');
+  }
+  // ---------------- MIDI writer (format 1: tempo / melody+lyrics / chords)
+  function vlq(n) { const b = [n & 0x7f]; while ((n >>= 7)) b.unshift((n & 0x7f) | 0x80); return b; }
+  function u32(n) { return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]; }
+  function track(events) { // events [{t, bytes}]
+    events.sort((a, b) => a.t - b.t || (a.o || 0) - (b.o || 0));
+    const d = []; let last = 0;
+    for (const e of events) { d.push(...vlq(Math.max(0, e.t - last)), ...e.bytes); last = e.t; }
+    d.push(0, 0xff, 0x2f, 0);
+    return [0x4d, 0x54, 0x72, 0x6b, ...u32(d.length), ...d];
+  }
+  function meta(type, bytes) { return [0xff, type, ...vlq(bytes.length), ...bytes]; }
+  function toMIDI(song, opts = {}) {
+    const TPQ = 480, tpu = TPQ / 4, enc = new TextEncoder();
+    const tempo = Math.round(60000000 / song.bpm), M = song.meter || 4;
+    const t0 = [{ t: 0, bytes: meta(0x51, [(tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255]) }, { t: 0, bytes: meta(0x58, [M, 2, 24, 8]) }, { t: 0, bytes: meta(0x59, [(song.fifths + 256) & 255, song.mode === 'minor' ? 1 : 0]) }, { t: 0, bytes: meta(0x03, Array.from(enc.encode(song.title || '곡'))) }];
+    const mel = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('멜로디'))) }, { t: 0, bytes: [0xc0, opts.melodyProgram ?? 0] }];
+    for (const n of song.notes) {
+      const a = n.u0 * tpu, b = n.u1 * tpu;
+      if (n.lyric) mel.push({ t: a, o: 0, bytes: meta(0x05, Array.from(enc.encode(n.lyric))) });
+      mel.push({ t: a, o: 1, bytes: [0x90, n.pitch, 90] }, { t: b, o: -1, bytes: [0x80, n.pitch, 0] });
+    }
+    const ch = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('코드'))) }, { t: 0, bytes: [0xc1, 0] }];
+    const cs = (song.chords || []).slice().sort((a, b) => a.u - b.u);
+    cs.forEach((c, i) => {
+      const a = c.u * tpu, b = (i + 1 < cs.length ? cs[i + 1].u : c.u + 16) * tpu;
+      const iv = c.q === 'm' ? [0, 3, 7] : c.q === '7' ? [0, 4, 7, 10] : [0, 4, 7];
+      ch.push({ t: a, o: 0, bytes: meta(0x01, Array.from(enc.encode(DSP.pcName(c.root, song.fifths) + c.q))) });
+      for (const x of iv) { const p = 48 + ((c.root + x) % 12); ch.push({ t: a, o: 1, bytes: [0x91, p, 60] }, { t: b, o: -1, bytes: [0x81, p, 0] }); }
+    });
+    const tracks = [track(t0), track(mel), track(ch)];
+    const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, (TPQ >> 8) & 255, TPQ & 255];
+    return new Uint8Array([...head, ...tracks.flat()]);
+  }
+
+  // ---------------- readers (feature 4)
+  // 2.2단계: 되돌이표(‖: :‖)·1·2번 괄호·D.S./D.C. al Coda/al Fine·𝄋·To Coda·𝄌 를 따라 연주 순서대로 펼쳐 읽음.
+  //   가사가 여러 줄(1절·2절)이면 반복 회차에 맞는 줄을 씀. 결과의 unroll = {order:[[악보 마디, 회차]], folded}
+  function parseMusicXML(text) {
+    const doc = new DOMParser().parseFromString(text, 'application/xml');
+    if (doc.querySelector('parsererror')) throw new Error('MusicXML 해석 실패');
+    const title = doc.querySelector('work-title')?.textContent || doc.querySelector('movement-title')?.textContent || '';
+    const part = doc.querySelector('part'); if (!part) throw new Error('파트 없음');
+    let div = 1, fifths = 0, mode = 'major', beats = 4, beatType = 4, bpm = 0;
+    const meas = [];
+    let openEnding = null;
+    for (const me of part.querySelectorAll(':scope > measure')) {
+      let mpos = 0, maxPos = 0, lastStart = 0; const notes = [], chords = []; let reh = '';
+      const info = { fwd: false, bwd: false, times: 2, ending: null };
+      for (const el of me.children) {
+        const tn = el.tagName;
+        if (tn === 'attributes') {
+          const d = el.querySelector('divisions'); if (d) div = +d.textContent;
+          const f = el.querySelector('key fifths'); if (f) fifths = +f.textContent;
+          const mo = el.querySelector('key mode'); if (mo) mode = mo.textContent.trim();
+          const b = el.querySelector('time beats'); if (b) beats = +b.textContent;
+          const bt = el.querySelector('time beat-type'); if (bt) beatType = +bt.textContent;
+        } else if (tn === 'barline') {
+          const r = el.querySelector('repeat');
+          if (r) { if (r.getAttribute('direction') === 'forward') info.fwd = true; if (r.getAttribute('direction') === 'backward') { info.bwd = true; if (r.getAttribute('times')) info.times = Math.max(2, +r.getAttribute('times') || 2); } }
+          const e = el.querySelector('ending');
+          if (e) {
+            const nums = ((e.getAttribute('number') || '1').match(/\d+/g) || ['1']).map(Number);
+            if (e.getAttribute('type') === 'start') openEnding = nums;
+            info.ending = openEnding || nums;
+            if (/stop|discontinue/.test(e.getAttribute('type'))) { info.ending = info.ending || nums; info._close = true; }
+          }
+        } else if (tn === 'direction' || tn === 'sound') {
+          const s = tn === 'sound' ? el : el.querySelector('sound');
+          if (s && s.getAttribute('tempo') && !bpm) bpm = +s.getAttribute('tempo');
+          const pm = el.querySelector('per-minute'); if (pm && !bpm) bpm = +pm.textContent;
+          let hasSnd = false;
+          if (s) for (const k of ['segno', 'coda', 'tocoda', 'dalsegno', 'dacapo', 'fine']) if (s.getAttribute(k)) { hasSnd = true; info[k === 'dalsegno' ? 'ds' : k === 'dacapo' ? 'dc' : k] = true; }
+          if (tn === 'direction') {
+            const w = [...el.querySelectorAll('words')].map(x => x.textContent).join(' ').trim();
+            const rh = el.querySelector('rehearsal'); if (rh) reh = rh.textContent.trim();
+            if (!hasSnd) { // 소리 정보가 없으면 적힌 글자로 판단
+              if (/\bD\.?\s?S\.?|dal\s+segno/i.test(w)) info.ds = true;
+              else if (/\bD\.?\s?C\.?|da\s+capo/i.test(w)) info.dc = true;
+              else if (/to\s+coda/i.test(w)) info.tocoda = true;
+              else if (/^\s*fine\s*$/i.test(w)) info.fine = true;
+              else if (el.querySelector('segno')) info.segno = true;
+              else if (el.querySelector('coda') || /^\s*coda\s*$/i.test(w)) info.coda = true;
+            }
+          }
+        } else if (tn === 'harmony') {
+          const step = el.querySelector('root-step')?.textContent, alt = +(el.querySelector('root-alter')?.textContent || 0);
+          if (step) {
+            const kind = el.querySelector('kind'); const k = kind?.textContent || 'major';
+            const q = /minor/.test(k) ? (/seventh/.test(k) ? 'm7' : 'm') : k === 'dominant' ? '7' : k === 'major-seventh' ? 'maj7' : '';
+            const off = +(el.querySelector('offset')?.textContent || 0) / div;
+            chords.push({ q4: mpos + off, root: (STEP_PC[STEPS.indexOf(step)] + alt + 12) % 12, q });
+          }
+        } else if (tn === 'backup') { mpos -= +el.querySelector('duration').textContent / div; }
+        else if (tn === 'forward') { mpos += +el.querySelector('duration').textContent / div; }
+        else if (tn === 'note') {
+          const dur = +(el.querySelector('duration')?.textContent || 0) / div;
+          const isChord = !!el.querySelector('chord'), voice = el.querySelector('voice')?.textContent || '1', staff = el.querySelector('staff')?.textContent || '1';
+          const start = isChord ? lastStart : mpos;
+          if (!isChord) { lastStart = mpos; mpos += dur; }
+          if (el.querySelector('grace')) continue;
+          if (voice !== '1' || staff !== '1' || isChord) { maxPos = Math.max(maxPos, mpos); continue; }
+          const p = el.querySelector('pitch');
+          if (p) {
+            const step = p.querySelector('step').textContent, alt = +(p.querySelector('alter')?.textContent || 0), oct = +p.querySelector('octave').textContent;
+            const midi = (oct + 1) * 12 + STEP_PC[STEPS.indexOf(step)] + alt;
+            const ties = [...el.querySelectorAll('tie')].map(t => t.getAttribute('type'));
+            const lys = {}; for (const ly of el.querySelectorAll('lyric')) { const t = (ly.querySelector('text')?.textContent || '').trim(), num = ly.getAttribute('number') || '1'; if (t && !/^[-_~—–]$/.test(t)) lys[num] = t; else if (ly.querySelector('extend') && !(num in lys)) lys[num] = ''; }
+            notes.push({ q0: start, q1: start + dur, pitch: midi, lys, tieStop: ties.includes('stop') });
+          }
+        }
+        maxPos = Math.max(maxPos, mpos);
+      }
+      if (!info.ending && openEnding) info.ending = openEnding;
+      if (info._close) openEnding = null;
+      meas.push({ notes, chords, len: maxPos > 0 ? maxPos : beats * 4 / beatType, info, reh });
+    }
+    const info = meas.map(m => m.info);
+    const folded = info.some(f => f.fwd || f.bwd || f.ending || f.ds || f.dc || f.segno || f.coda || f.tocoda);
+    const order = folded ? Form.playbackOrder(info) : meas.map((_, i) => [i, 1]);
+    const notes = [], chords = [], measureStarts = [], sections = []; let pos = 0;
+    for (const [mi, pass] of order) {
+      const m = meas[mi]; measureStarts.push(pos);
+      if (m.reh) sections.push({ q4: pos, label: m.reh, measure: mi + 1 });
+      for (const n of m.notes) {
+        const keys = Object.keys(n.lys);
+        let ly = n.lys[String(pass)];
+        if (ly == null) ly = keys.length > 1 ? (pass === 1 ? n.lys[keys[0]] : '') : (keys.length === 1 && (keys[0] === '1' || keys[0] === String(pass)) ? n.lys[keys[0]] : '');
+        // 2절 가사가 있는 음은 이음줄을 끊고 다시 부름
+        const prev = notes[notes.length - 1], s0 = pos + n.q0;
+        if (n.tieStop && !ly && prev && prev.pitch === n.pitch && Math.abs(prev.q1 - s0) < 1e-6) { prev.q1 = pos + n.q1; continue; }
+        notes.push({ q0: s0, q1: pos + n.q1, pitch: n.pitch, lyric: ly || '', measure: mi + 1, pass });
+      }
+      for (const c of m.chords) chords.push({ ...c, q4: pos + c.q4 });
+      pos += m.len;
+    }
+    return { title, fifths, mode, meter: beats, beatType, bpm: bpm || 90, notes, chords, lengthQ: pos, measureStarts, sections, unroll: { order: order.map(([i, p]) => [i + 1, p]), folded, printedBars: meas.length } };
+  }
+
+  function parseMIDI(buf) {
+    const d = new DataView(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength); let p = 0;
+    const str = n => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(d.getUint8(p + i)); return s; };
+    if (str(4) !== 'MThd') throw new Error('MIDI 아님');
+    const tpq = d.getUint16(12); p = 8 + d.getUint32(4);
+    const ntr = d.getUint16(10);
+    const tracks = []; let tempo = 500000, beats = 4, fifths = 0, mode = 'major', title = '';
+    const decode = bytes => { const u = new Uint8Array(bytes); try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch { try { return new TextDecoder('euc-kr').decode(u); } catch { return ''; } } };
+    for (let t = 0; t < ntr && p < d.byteLength; t++) {
+      if (str(4) !== 'MTrk') break;
+      const len = d.getUint32(p + 4); let q = p + 8; const end = q + len; p = end;
+      let tick = 0, run = 0; const on = {}, notes = [], lyr = []; let name = '', prog = 0, chn = 0;
+      const rv = () => { let v = 0, b; do { b = d.getUint8(q++); v = (v << 7) | (b & 0x7f); } while (b & 0x80); return v; };
+      while (q < end) {
+        tick += rv(); let st = d.getUint8(q);
+        if (st & 0x80) q++; else st = run;
+        if (st === 0xff) {
+          const ty = d.getUint8(q++), l = rv(); const bytes = []; for (let i = 0; i < l; i++) bytes.push(d.getUint8(q + i)); q += l;
+          if (ty === 0x51 && t <= 1 && tempo === 500000) tempo = (bytes[0] << 16) | (bytes[1] << 8) | bytes[2];
+          else if (ty === 0x58) beats = bytes[0];
+          else if (ty === 0x59) { fifths = bytes[0] > 127 ? bytes[0] - 256 : bytes[0]; mode = bytes[1] ? 'minor' : 'major'; }
+          else if (ty === 0x03) { name = decode(bytes); if (t === 0) title = name; }
+          else if (ty === 0x05 || (ty === 0x01 && /[\uAC00-\uD7A3]/.test(decode(bytes)))) { const s = decode(bytes).replace(/[\r\n\/\\]/g, '').trim(); if (s) lyr.push({ tick, s }); }
+        } else if (st === 0xf0 || st === 0xf7) { q += rv(); }
+        else {
+          run = st; const type = st & 0xf0, c = st & 15; chn = c;
+          const a = d.getUint8(q++), b = (type === 0xc0 || type === 0xd0) ? 0 : d.getUint8(q++);
+          if (type === 0xc0) prog = a;
+          if (type === 0x90 && b > 0) on[c * 128 + a] = tick;
+          else if (type === 0x80 || (type === 0x90 && b === 0)) { const k = c * 128 + a; if (k in on) { notes.push({ t0: on[k], t1: tick, pitch: a, ch: c }); delete on[k]; } }
+        }
+      }
+      tracks.push({ name, notes, lyr, prog, ch: chn });
+    }
+    // melody: track with lyrics, else highest-mean monophonic non-drum track
+    let mel = tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
+    function avg(t) { return t.notes.reduce((s, n) => s + n.pitch, 0) / t.notes.length; }
+    if (!mel) throw new Error('음표 없음');
+    let lyrTrack = mel.lyr.length ? mel : tracks.find(t => t.lyr.length);
+    const ns = mel.notes.slice().sort((a, b) => a.t0 - b.t0 || b.pitch - a.pitch).filter((n, i, A) => i === 0 || n.t0 !== A[i - 1].t0);
+    const notes = ns.map(n => ({ q0: n.t0 / tpq, q1: n.t1 / tpq, pitch: n.pitch, lyric: '' }));
+    if (lyrTrack) for (const l of lyrTrack.lyr) { const n = notes.find(n => Math.abs(n.q0 - l.tick / tpq) < 0.05); if (n && !n.lyric) n.lyric = l.s; }
+    return { title, fifths, mode, meter: beats, beatType: 4, bpm: 60000000 / tempo, notes, chords: [], lengthQ: Math.max(...notes.map(n => n.q1)) };
+  }
+
+  // chords from melody when the score has none: best diatonic triad per bar
+  function chordsFromMelody(sc) {
+    const tonic = sc.mode === 'minor' ? ((([0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12]) + 9) % 12) : [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12];
+    const majTon = sc.mode === 'minor' ? (tonic + 3) % 12 : tonic;
+    const cands = [[0, ''], [5, ''], [7, ''], [9, 'm'], [2, 'm'], [4, 'm'], [7, '7']].map(([r, q]) => ({ root: (majTon + r) % 12, q }));
+    const out = [], barQ = sc.meter * 4 / (sc.beatType || 4);
+    for (let b = 0; b * barQ < sc.lengthQ; b++) {
+      const a = b * barQ, e = a + barQ, w = new Float32Array(12);
+      for (const n of sc.notes) { const o = Math.min(e, n.q1) - Math.max(a, n.q0); if (o > 0) w[n.pitch % 12] += o * (n.q0 >= a && (n.q0 - a) % 1 === 0 ? 1.5 : 1); }
+      let best = out.length ? out[out.length - 1] : cands[0], bs = -1;
+      for (const c of cands) { const iv = c.q === '7' ? [0, 4, 7, 10] : c.q === 'm' ? [0, 3, 7] : [0, 4, 7]; let s = 0; for (const x of iv) s += w[(c.root + x) % 12]; s -= 0.1 * w.reduce((p, v) => p + v, 0) * (c.q === '7' ? 1 : 0); if (out.length && out[out.length - 1].root === c.root && out[out.length - 1].q === c.q) s += 0.05; if (s > bs) { bs = s; best = c; } }
+      out.push({ q4: a, root: best.root, q: best.q });
+    }
+    return out;
+  }
+
+  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
+})();
