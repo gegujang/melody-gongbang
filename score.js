@@ -423,6 +423,84 @@ const Score = (() => {
     return new Uint8Array([...head, ...tracks.flat()]);
   }
 
+  // ---------------- multi-track MIDI writer (feature 4: instrument-separated accompaniment)
+  // song: parsed score (q0/q1 are quarter-note units); arrangement: Synth.arrange() result
+  function toArrangementMIDI(song, arrangement, opts = {}) {
+    if (!song || !Array.isArray(song.notes) || !arrangement || !Array.isArray(arrangement.ev)) {
+      throw new Error('악보와 먼저 만든 반주가 필요해요.');
+    }
+    const TPQ = 480, enc = new TextEncoder();
+    const bpm = Math.max(20, Math.min(300, Number(arrangement.bpm || song.bpm || 90)));
+    const secToTick = sec => Math.max(0, Math.round((sec * bpm / 60) * TPQ));
+    const qToTick = q => Math.max(0, Math.round(q * TPQ));
+    const countIn = Number(arrangement.countIn || 0);
+    const trimSec = sec => Math.max(0, Number(sec || 0) - countIn);
+    const tempo = Math.round(60000000 / bpm);
+    const M = song.meter || 4;
+    const tracks = [];
+
+    const tempoTrack = [
+      { t: 0, bytes: meta(0x03, Array.from(enc.encode((song.title || '멜로디공방') + ' - 템포'))) },
+      { t: 0, bytes: meta(0x51, [(tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255]) },
+      { t: 0, bytes: meta(0x58, [M, 2, 24, 8]) },
+      { t: 0, bytes: meta(0x59, [(Number(song.fifths || 0) + 256) & 255, song.mode === 'minor' ? 1 : 0]) }
+    ];
+    tracks.push(track(tempoTrack));
+
+    // Original melody: retain the score's note positions and apply the selected transpose.
+    const melody = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('원곡 멜로디'))) }, { t: 0, bytes: [0xC0, 0] }];
+    const transpose = Number(opts.transpose || 0);
+    for (const n of song.notes) {
+      if (!Number.isFinite(n.q0) || !Number.isFinite(n.q1) || !Number.isFinite(n.pitch)) continue;
+      const a = qToTick(n.q0), b = Math.max(a + 1, qToTick(n.q1));
+      const pitch = Math.max(0, Math.min(127, Math.round(n.pitch + transpose)));
+      if (n.lyric) melody.push({ t: a, o: 0, bytes: meta(0x05, Array.from(enc.encode(n.lyric))) });
+      melody.push({ t: a, o: 1, bytes: [0x90, pitch, 90] }, { t: b, o: -1, bytes: [0x80, pitch, 0] });
+    }
+    tracks.push(track(melody));
+
+    // Chord symbols are included as text markers, not extra sounding notes.
+    const chords = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('코드 표기'))) }];
+    const chordList = (song.chords && song.chords.length ? song.chords : chordsFromMelody(song)).slice().sort((a, b) => a.q4 - b.q4);
+    for (const c of chordList) {
+      const name = (typeof DSP !== 'undefined' && DSP.pcName ? DSP.pcName(c.root, song.fifths) : String(c.root)) + (c.q || '');
+      chords.push({ t: qToTick(c.q4), bytes: meta(0x01, Array.from(enc.encode(name))) });
+    }
+    tracks.push(track(chords));
+
+    const programs = { piano: 0, epiano: 4, guitar: 24, strings: 48, bass: 32, flute: 73, accordion: 21 };
+    const channels = { piano: 0, epiano: 1, guitar: 2, strings: 3, bass: 4, flute: 5, accordion: 6 };
+    const labels = { piano: '피아노', epiano: '전자피아노', guitar: '통기타', strings: '현악', bass: '베이스', flute: '플루트', accordion: '아코디언' };
+    const instKeys = [...new Set(arrangement.ev.map(e => e.inst).filter(k => programs[k] != null))];
+    for (const key of instKeys) {
+      const ch = channels[key], evs = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode(labels[key] || key))) }, { t: 0, bytes: [0xC0 | ch, programs[key]] }];
+      for (const e of arrangement.ev) {
+        if (e.inst !== key || !Number.isFinite(e.p) || !Number.isFinite(e.t)) continue;
+        const a = secToTick(trimSec(e.t)), b = Math.max(a + 1, secToTick(trimSec(e.t + Math.max(0.04, e.d || 0.2))));
+        const pitch = Math.max(0, Math.min(127, Math.round(e.p)));
+        const velocity = Math.max(1, Math.min(127, Math.round(e.v || 70)));
+        evs.push({ t: a, o: 1, bytes: [0x90 | ch, pitch, velocity] }, { t: b, o: -1, bytes: [0x80 | ch, pitch, 0] });
+      }
+      if (evs.length > 2) tracks.push(track(evs));
+    }
+
+    // GM percussion uses MIDI channel 10 (zero-based channel 9).
+    if (arrangement.drum && arrangement.drum.length) {
+      const drum = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('드럼 (GM 타악기)'))) }];
+      const drumNotes = { kick: 36, snare: 38, hat: 42, rim: 37 };
+      for (const d of arrangement.drum) {
+        const pitch = drumNotes[d.k]; if (pitch == null) continue;
+        const a = secToTick(trimSec(d.t)), b = a + 60;
+        const velocity = Math.max(1, Math.min(127, Math.round((d.v || 0.8) * 100)));
+        drum.push({ t: a, o: 1, bytes: [0x99, pitch, velocity] }, { t: b, o: -1, bytes: [0x89, pitch, 0] });
+      }
+      if (drum.length > 1) tracks.push(track(drum));
+    }
+
+    const head = [0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, (tracks.length >> 8) & 255, tracks.length & 255, (TPQ >> 8) & 255, TPQ & 255];
+    return new Uint8Array([...head, ...tracks.flat()]);
+  }
+
   // ---------------- readers (feature 4)
   // 2.2단계: 되돌이표(‖: :‖)·1·2번 괄호·D.S./D.C. al Coda/al Fine·𝄋·To Coda·𝄌 를 따라 연주 순서대로 펼쳐 읽음.
   //   가사가 여러 줄(1절·2절)이면 반복 회차에 맞는 줄을 씀. 결과의 unroll = {order:[[악보 마디, 회차]], folded}
@@ -588,5 +666,5 @@ const Score = (() => {
     return out;
   }
 
-  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
+  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
 })();
