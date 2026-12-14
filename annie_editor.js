@@ -105,6 +105,7 @@ const AnnieEditor = (() => {
   async function commitRender(msg) {
     const S = App.state.t1;
     if (!S || !S.shown) return;
+    S._edited = true;
     S.song = S.shown;
     S.title = S.shown.title || S.title;
     S.xml = Score.toMusicXML(S.shown);
@@ -169,6 +170,18 @@ const AnnieEditor = (() => {
     renderPanel();
   }
 
+  function tidyScore() {
+    const song = getTargetSong(); if (!song) return;
+    snapshot();
+    song.notes.sort((a, b) => a.u0 - b.u0);
+    for (let i = 0; i < song.notes.length - 1; i++) {
+      if (song.notes[i].u1 > song.notes[i + 1].u0) {
+        song.notes[i].u1 = Math.max(song.notes[i].u0 + 1, song.notes[i + 1].u0);
+      }
+    }
+    song.notes = song.notes.filter(n => n.u1 > n.u0);
+    commitRender('겹친 음표와 마디 리듬을 깔끔하게 정리했어요.');
+  }
   function deleteSelectedNote() {
     const song = getTargetSong();
     if (!song || selNoteIdx < 0 || !song.notes[selNoteIdx]) return;
@@ -509,6 +522,7 @@ const AnnieEditor = (() => {
                 <button class="btn" id="aeAddBar">+ 마디 추가</button>
                 <button class="btn" id="aeDelBar">− 마지막 마디</button>
                 <button class="btn" id="aeDelNote">선택 음표 삭제</button>
+                <button class="btn" id="aeTidyBtn">✨ 악보 자동 정리</button>
                 <button class="btn" id="aePitchUp">음정 ▲</button>
                 <button class="btn" id="aePitchDn">음정 ▼</button>
               </div>
@@ -623,6 +637,7 @@ const AnnieEditor = (() => {
       commitRender(`마지막 마디(${nb}마디)를 삭제했어요.`);
     };
     $('aeDelNote').onclick = deleteSelectedNote;
+    $('aeTidyBtn').onclick = tidyScore;
     $('aePitchUp').onclick = () => shiftPitch(1);
     $('aePitchDn').onclick = () => shiftPitch(-1);
     $('aeBulkBtn').onclick = () => applyBulkLyrics($('aeBulkLyr').value);

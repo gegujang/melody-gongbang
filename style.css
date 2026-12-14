@@ -292,3 +292,9 @@ footer{padding:0 16px 20px;font-size:.8rem}
 .ae-meta select,.ae-meta input[type=number]{padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:.88rem}
 .ae-roll-wrap{background:#0f172a;border-radius:10px;overflow-x:auto;margin-bottom:10px;border:1px solid #334155}
 .ae-roll-wrap canvas{display:block;height:136px;cursor:pointer}
+
+.instbar{background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;padding:10px 14px;margin:10px 0}
+.instbar h4{margin:0 0 8px;font-size:.95rem;color:#1e293b}
+.inst-grid{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.inst-item{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:5px 9px;font-size:.86rem}
+.inst-item input[type=range]{width:70px;accent-color:#2563eb}

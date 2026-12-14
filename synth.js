@@ -1,4 +1,4 @@
-/* 악보로 노래 만들기: 리얼 가상악기(FluidR3 GM SoundFont + 내장 물리모델링/다중배음 신스), 휴머나이즈 드럼, 고도화 가이드 보컬, 마이크 녹음 */
+/* 악보로 노래 만들기: 리얼 가상악기(FluidR3 GM SoundFont + 고품질 물리모델링/다중배음 신스), 악기별 볼륨, 휴머나이즈 드럼, 고도화 가이드 보컬, 마이크 녹음 */
 'use strict';
 const Synth = (() => {
   const SF_BASE = 'https://cdn.jsdelivr.net/gh/gleitz/midi-js-soundfonts@gh-pages/FluidR3_GM/';
@@ -35,13 +35,12 @@ const Synth = (() => {
       cache[key] = { raw, buf: {} };
       return cache[key];
     } catch (_) {
-      // CDN 접속 불가/오프라인 시 내장 리얼 물리모델링 신스로 자동 폴백
       cache[key] = { builtin: true, key };
       return cache[key];
     }
   }
 
-  // 내장 리얼 가상악기 샘플 생성기 (피아노 해머, 기타 플럭, 3보이스 스트링, 펀치 베이스 등)
+  // 스튜디오급 내장 리얼 가상악기 샘플 생성기 (풍부한 배음·공명·어택·스테레오감)
   function synthBuiltinSample(key, midi, sr = 44100) {
     const ck = `${key}_${midi}`;
     if (builtinCache[ck]) return builtinCache[ck];
@@ -51,84 +50,88 @@ const Synth = (() => {
     const L = new Float32Array(N), R = new Float32Array(N);
 
     if (key === 'piano') {
-      const harms = [1.0, 0.52, 0.31, 0.18, 0.10, 0.05, 0.025];
-      const decBase = Math.max(0.7, 2.8 - (midi - 48) * 0.035);
+      const harms = [1.0, 0.58, 0.36, 0.22, 0.13, 0.08, 0.045, 0.025, 0.012];
+      const decBase = Math.max(0.85, 3.0 - (midi - 48) * 0.032);
       for (let i = 0; i < N; i++) {
         const t = i / sr;
-        let v = 0;
+        let v = 0, v2 = 0;
         for (let h = 0; h < harms.length; h++) {
-          const fh = f0 * (h + 1) * (1 + 0.00018 * h * h);
+          const fh = f0 * (h + 1) * (1 + 0.00022 * h * h);
           if (fh > sr * 0.45) break;
-          const env = Math.exp(-t / (decBase / (1 + h * 0.55)));
+          const env = Math.exp(-t / (decBase / (1 + h * 0.48)));
           v += harms[h] * env * Math.sin(2 * Math.PI * fh * t);
+          if (h < 4) v2 += harms[h] * 0.35 * env * Math.sin(2 * Math.PI * fh * 1.0009 * t);
         }
-        // 해머 어택 트랜지언트
-        const hammer = t < 0.015 ? (Math.random() * 2 - 1) * 0.18 * (1 - t / 0.015) : 0;
-        const atk = Math.min(1, t / 0.004);
-        const s = (v * 0.38 + hammer) * atk;
-        L[i] = s; R[i] = s * 0.96 + (i > 4 ? L[i - 4] * 0.04 : 0);
+        const hammer = t < 0.018 ? (Math.random() * 2 - 1) * 0.22 * (1 - t / 0.018) : 0;
+        const atk = Math.min(1, t / 0.003);
+        const s = (v * 0.55 + v2 * 0.25 + hammer) * atk;
+        L[i] = s; R[i] = s * 0.94 + (i > 6 ? L[i - 6] * 0.08 : 0);
       }
     } else if (key === 'epiano') {
       for (let i = 0; i < N; i++) {
         const t = i / sr;
-        const tine = Math.exp(-t / 0.18) * 0.35 * Math.sin(2 * Math.PI * f0 * 7 * t);
-        const body = Math.exp(-t / 2.2) * (Math.sin(2 * Math.PI * f0 * t) + 0.35 * Math.sin(2 * Math.PI * f0 * 2 * t));
-        const s = (body + tine) * Math.min(1, t / 0.005) * 0.45;
-        L[i] = s; R[i] = s;
+        const tine = Math.exp(-t / 0.22) * 0.42 * Math.sin(2 * Math.PI * f0 * 7 * t);
+        const body = Math.exp(-t / 2.3) * (Math.sin(2 * Math.PI * f0 * t) + 0.38 * Math.sin(2 * Math.PI * f0 * 2 * t) + 0.14 * Math.sin(2 * Math.PI * f0 * 3 * t));
+        const trem = 0.88 + 0.12 * Math.sin(2 * Math.PI * 3.8 * t);
+        const s = (body + tine) * trem * Math.min(1, t / 0.004) * 0.72;
+        L[i] = s; R[i] = s * (0.88 + 0.12 * Math.cos(2 * Math.PI * 3.8 * t));
       }
     } else if (key === 'guitar') {
-      // Karplus-Strong 변형 + 나일론 바디 공명
       const period = Math.max(2, Math.round(sr / f0));
       const buf = new Float32Array(period);
-      for (let p = 0; p < period; p++) buf[p] = (Math.random() * 2 - 1) * 0.6 + 0.4 * Math.sin(2 * Math.PI * p / period);
-      let idx = 0, prev = 0;
-      const damp = 0.994 - Math.min(0.015, f0 / 35000);
+      for (let p = 0; p < period; p++) buf[p] = (Math.random() * 2 - 1) * 0.65 + 0.35 * Math.sin(2 * Math.PI * p / period);
+      let idx = 0, prev = 0, lp = 0;
+      const damp = 0.995 - Math.min(0.014, f0 / 38000);
       for (let i = 0; i < N; i++) {
         const cur = buf[idx];
         const nxt = damp * 0.5 * (cur + prev);
         buf[idx] = nxt; prev = cur;
         idx = (idx + 1) % period;
-        const env = Math.exp(-(i / sr) / 1.6);
-        const s = cur * env * 0.75;
-        L[i] = s; R[i] = s;
+        lp = lp * 0.78 + cur * 0.22;
+        const bodyRes = Math.sin(2 * Math.PI * 110 * (i / sr)) * Math.exp(-(i / sr) / 0.12) * 0.18;
+        const env = Math.exp(-(i / sr) / 1.8);
+        const s = (cur * 0.75 + lp * 0.35 + bodyRes) * env * 0.95;
+        L[i] = s; R[i] = s * 0.95 + (i > 9 ? L[i - 9] * 0.06 : 0);
       }
     } else if (key === 'strings') {
-      const detune = [-0.005, 0, 0.0055];
+      const detune = [-0.006, -0.0018, 0.002, 0.0065];
       for (let i = 0; i < N; i++) {
         const t = i / sr;
-        const atk = Math.min(1, t / 0.24);
-        const rel = t > dur - 0.4 ? Math.max(0, (dur - t) / 0.4) : 1;
+        const atk = Math.min(1, t / 0.22);
+        const rel = t > dur - 0.45 ? Math.max(0, (dur - t) / 0.45) : 1;
         let l = 0, r = 0;
         detune.forEach((d, q) => {
-          const f = f0 * (1 + d + 0.002 * Math.sin(2 * Math.PI * 4.8 * t + q));
-          const saw = 0.6 * Math.sin(2 * Math.PI * f * t) + 0.25 * Math.sin(4 * Math.PI * f * t) + 0.12 * Math.sin(6 * Math.PI * f * t);
-          if (q === 0) l += saw; else if (q === 2) r += saw; else { l += saw * 0.7; r += saw * 0.7; }
+          const f = f0 * (1 + d + 0.0025 * Math.sin(2 * Math.PI * 5.1 * t + q * 1.4));
+          const bow = 0.58 * Math.sin(2 * Math.PI * f * t) + 0.28 * Math.sin(4 * Math.PI * f * t) + 0.14 * Math.sin(6 * Math.PI * f * t) + 0.07 * Math.sin(8 * Math.PI * f * t);
+          if (q < 2) l += bow; else r += bow;
         });
-        L[i] = l * atk * rel * 0.24; R[i] = r * atk * rel * 0.24;
+        L[i] = (l * 0.7 + r * 0.3) * atk * rel * 0.36;
+        R[i] = (r * 0.7 + l * 0.3) * atk * rel * 0.36;
       }
     } else if (key === 'bass') {
       for (let i = 0; i < N; i++) {
         const t = i / sr;
-        const atk = Math.min(1, t / 0.006);
-        const env = Math.exp(-t / 1.1);
-        const s = (Math.sin(2 * Math.PI * f0 * t) + 0.48 * Math.exp(-t / 0.35) * Math.sin(4 * Math.PI * f0 * t) + 0.18 * Math.exp(-t / 0.12) * Math.sin(6 * Math.PI * f0 * t)) * atk * env * 0.52;
+        const atk = Math.min(1, t / 0.005);
+        const env = Math.exp(-t / 1.25);
+        const pluck = t < 0.02 ? (Math.random() * 2 - 1) * 0.15 * (1 - t / 0.02) : 0;
+        const s = ((Math.sin(2 * Math.PI * f0 * t) + 0.55 * Math.exp(-t / 0.4) * Math.sin(4 * Math.PI * f0 * t) + 0.24 * Math.exp(-t / 0.16) * Math.sin(6 * Math.PI * f0 * t)) * atk * env + pluck) * 0.78;
         L[i] = s; R[i] = s;
       }
     } else if (key === 'flute') {
       for (let i = 0; i < N; i++) {
         const t = i / sr;
-        const atk = Math.min(1, t / 0.09);
-        const vib = t > 0.2 ? 0.005 * Math.sin(2 * Math.PI * 5.2 * t) : 0;
+        const atk = Math.min(1, t / 0.08);
+        const vib = t > 0.16 ? 0.006 * Math.sin(2 * Math.PI * 5.2 * t) : 0;
         const f = f0 * (1 + vib);
-        const air = (Math.random() * 2 - 1) * 0.04 * Math.exp(-t / 0.25);
-        const s = (Math.sin(2 * Math.PI * f * t) + 0.2 * Math.sin(4 * Math.PI * f * t) + air) * atk * 0.4;
+        const air = (Math.random() * 2 - 1) * 0.06 * Math.exp(-t / 0.22);
+        const s = (Math.sin(2 * Math.PI * f * t) + 0.25 * Math.sin(4 * Math.PI * f * t) + 0.08 * Math.sin(6 * Math.PI * f * t) + air) * atk * 0.68;
         L[i] = s; R[i] = s;
       }
-    } else { // accordion
+    } else {
       for (let i = 0; i < N; i++) {
         const t = i / sr;
-        const atk = Math.min(1, t / 0.04);
-        const s = (0.5 * Math.sin(2 * Math.PI * f0 * t) + 0.3 * Math.sin(2 * Math.PI * f0 * 1.003 * t) + 0.22 * Math.sin(4 * Math.PI * f0 * t) + 0.12 * Math.sin(6 * Math.PI * f0 * t)) * atk * 0.32;
+        const atk = Math.min(1, t / 0.035);
+        const s = (0.5 * Math.sin(2 * Math.PI * f0 * t) + 0.35 * Math.sin(2 * Math.PI * f0 * 1.0035 * t) + 0.26 * Math.sin(4 * Math.PI * f0 * t) + 0.15 * Math.sin(6 * Math.PI * f0 * t)) * atk * 0.58;
         L[i] = s; R[i] = s;
       }
     }
@@ -152,7 +155,6 @@ const Synth = (() => {
     return { buf: inst.buf[k], rate: Math.pow(2, (midi - k) / 12) };
   }
 
-  // ---------- styles: per-bar patterns
   const STYLES = {
     ballad:  { label: '발라드',       inst: ['piano', 'strings', 'bass'], drums: 'soft' },
     trot:    { label: '트로트',       inst: ['accordion', 'guitar', 'bass'], drums: 'trot' },
@@ -179,11 +181,10 @@ const Synth = (() => {
     const chordAt = q => { let c = chords[0]; for (const x of chords) { if (x.q4 <= q + 1e-6) c = x; else break; } return c ? { root: (c.root + tr + 120) % 12, q: c.q } : null; };
     const T = q => countIn + q * spq;
     const on = k => opts.inst ? !!opts.inst[k] : st.inst.includes(k);
-    // 미세 휴머나이징 (±5ms, 벨로시티 ±4)
     const add = (inst, q0, dq, p, vel, hum = true) => {
       const dt = hum ? ((Math.sin(q0 * 13.7 + p) * 0.005)) : 0;
       const dv = hum ? Math.round(Math.cos(q0 * 7.3 + p) * 4) : 0;
-      ev.push({ inst, t: Math.max(0, T(q0) + dt), d: dq * spq, p, v: Math.max(20, Math.min(127, vel + dv)) });
+      ev.push({ inst, t: Math.max(0, T(q0) + dt), d: dq * spq, p, v: Math.max(24, Math.min(127, vel + dv)) });
     };
     for (let b = 0; b < nBars; b++) {
       const q = b * barQ;
@@ -194,46 +195,46 @@ const Synth = (() => {
         const changed = beat === 0 || (chordAt(qq - 1) && chordAt(qq - 1).root !== c.root);
         switch (opts.style) {
           case 'trot':
-            if (on('bass')) add('bass', qq, 0.9, beat % 2 === 0 ? bassP : (beat === 1 || beat === 3 ? fifth - 12 : bassP), 100);
-            if (on('guitar')) v.forEach((p, idx) => add('guitar', qq + 0.5 + idx * 0.015, 0.4, p + 12, 70));
-            if (on('accordion') && (isBarStart || changed)) v.forEach(p => add('accordion', qq, meter === 4 && beat < 2 ? 2 : 1, p, 55));
-            if (on('piano')) v.forEach(p => add('piano', qq + 0.5, 0.4, p + 12, 60));
+            if (on('bass')) add('bass', qq, 0.9, beat % 2 === 0 ? bassP : (beat === 1 || beat === 3 ? fifth - 12 : bassP), 106);
+            if (on('guitar')) v.forEach((p, idx) => add('guitar', qq + 0.5 + idx * 0.015, 0.4, p + 12, 78));
+            if (on('accordion') && (isBarStart || changed)) v.forEach(p => add('accordion', qq, meter === 4 && beat < 2 ? 2 : 1, p, 64));
+            if (on('piano')) v.forEach(p => add('piano', qq + 0.5, 0.4, p + 12, 68));
             break;
           case 'waltz':
-            if (on('bass') && beat === 0) add('bass', qq, 0.95, bassP, 100);
-            if (on('piano') && beat > 0) v.forEach(p => add('piano', qq, 0.8, p + 12, 62));
-            if (on('strings') && beat === 0) v.forEach(p => add('strings', qq, meter, p, 45));
-            if (on('guitar') && beat > 0) v.forEach((p, idx) => add('guitar', qq + idx * 0.02, 0.6, p, 60));
+            if (on('bass') && beat === 0) add('bass', qq, 0.95, bassP, 106);
+            if (on('piano') && beat > 0) v.forEach(p => add('piano', qq, 0.8, p + 12, 70));
+            if (on('strings') && beat === 0) v.forEach(p => add('strings', qq, meter, p, 54));
+            if (on('guitar') && beat > 0) v.forEach((p, idx) => add('guitar', qq + idx * 0.02, 0.6, p, 68));
             break;
           case 'poprock':
-            if (on('bass')) { add('bass', qq, 0.45, bassP, 100); add('bass', qq + 0.5, 0.45, bassP, 85); }
-            if (on('guitar')) v.forEach((p, i) => { add('guitar', qq + i * 0.02, 0.45, p + 12, 72); add('guitar', qq + 0.5 + i * 0.02, 0.4, p + 12, 60); });
-            if (on('epiano') && (isBarStart || half || changed)) v.forEach(p => add('epiano', qq, 2, p, 55));
-            if (on('piano') && (isBarStart || half || changed)) v.forEach(p => add('piano', qq, 2, p, 55));
-            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p, 40));
+            if (on('bass')) { add('bass', qq, 0.45, bassP, 106); add('bass', qq + 0.5, 0.45, bassP, 90); }
+            if (on('guitar')) v.forEach((p, i) => { add('guitar', qq + i * 0.02, 0.45, p + 12, 80); add('guitar', qq + 0.5 + i * 0.02, 0.4, p + 12, 68); });
+            if (on('epiano') && (isBarStart || half || changed)) v.forEach(p => add('epiano', qq, 2, p, 64));
+            if (on('piano') && (isBarStart || half || changed)) v.forEach(p => add('piano', qq, 2, p, 64));
+            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p, 48));
             break;
           case 'ccm':
-            if (on('piano')) { if (isBarStart || half || changed) { vl.forEach(p => add('piano', qq, 1.9, p, 66)); add('piano', qq, 1.9, bassP + 12, 70); } else v.forEach(p => add('piano', qq + 0.5, 0.45, p + 12, 48)); }
-            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p + 12, 42));
-            if (on('bass') && (isBarStart || half || changed)) add('bass', qq, 1.9, bassP, 92);
-            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.02, 0.9, p, 50));
+            if (on('piano')) { if (isBarStart || half || changed) { vl.forEach(p => add('piano', qq, 1.9, p, 74)); add('piano', qq, 1.9, bassP + 12, 78); } else v.forEach(p => add('piano', qq + 0.5, 0.45, p + 12, 56)); }
+            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p + 12, 52));
+            if (on('bass') && (isBarStart || half || changed)) add('bass', qq, 1.9, bassP, 98);
+            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.02, 0.9, p, 58));
             break;
           case 'jazz':
-            if (on('bass')) add('bass', qq, 0.9, beat === 0 ? bassP : beat === 1 ? bassP + 4 : beat === 2 ? fifth : bassP + 9, 92);
-            if (on('piano') && (beat === 0 || beat === 2)) v.forEach(p => add('piano', qq + (beat === 2 ? 0.66 : 0), 0.7, p + 12, 60));
-            if (on('guitar') && (beat === 1 || beat === 3)) v.forEach(p => add('guitar', qq, 0.45, p + 12, 54));
+            if (on('bass')) add('bass', qq, 0.9, beat === 0 ? bassP : beat === 1 ? bassP + 4 : beat === 2 ? fifth : bassP + 9, 98);
+            if (on('piano') && (beat === 0 || beat === 2)) v.forEach(p => add('piano', qq + (beat === 2 ? 0.66 : 0), 0.7, p + 12, 68));
+            if (on('guitar') && (beat === 1 || beat === 3)) v.forEach(p => add('guitar', qq, 0.45, p + 12, 62));
             break;
           case 'bossa':
-            if (on('bass')) { add('bass', qq, 0.7, beat % 2 === 0 ? bassP : fifth, 94); }
-            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + (beat % 2 ? 0.5 : 0) + i * 0.015, 0.45, p + 12, 64));
-            if (on('epiano') && isBarStart) v.forEach(p => add('epiano', qq, meter, p, 46));
+            if (on('bass')) { add('bass', qq, 0.7, beat % 2 === 0 ? bassP : fifth, 100); }
+            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + (beat % 2 ? 0.5 : 0) + i * 0.015, 0.45, p + 12, 72));
+            if (on('epiano') && isBarStart) v.forEach(p => add('epiano', qq, meter, p, 54));
             break;
           default:
-            if (on('piano')) { const arp = [bassP + 12, v[0] + 12, v[1] + 12, v[2 % v.length] + 12]; add('piano', qq, 0.5, arp[(beat * 2) % 4], 64); add('piano', qq + 0.5, 0.5, arp[(beat * 2 + 1) % 4], 56); }
-            if (on('epiano')) { add('epiano', qq, 0.9, v[beat % v.length] + 12, 55); }
-            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p + 12, 40));
-            if (on('bass') && (isBarStart || half || changed)) add('bass', qq, meter === 4 ? 1.9 : 2.9, bassP, 92);
-            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.03, 0.9, p, 48));
+            if (on('piano')) { const arp = [bassP + 12, v[0] + 12, v[1] + 12, v[2 % v.length] + 12]; add('piano', qq, 0.5, arp[(beat * 2) % 4], 72); add('piano', qq + 0.5, 0.5, arp[(beat * 2 + 1) % 4], 64); }
+            if (on('epiano')) { add('epiano', qq, 0.9, v[beat % v.length] + 12, 64); }
+            if (on('strings') && isBarStart) v.forEach(p => add('strings', qq, meter, p + 12, 50));
+            if (on('bass') && (isBarStart || half || changed)) add('bass', qq, meter === 4 ? 1.9 : 2.9, bassP, 98);
+            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.03, 0.9, p, 58));
         }
         const dk = opts.drums === false ? 'none' : st.drums;
         if (dk !== 'none') {
@@ -241,11 +242,11 @@ const Synth = (() => {
           if (dk === 'rock') { drum.push({ t, k: 'hat' }, { t: T(qq + 0.5), k: 'hat' }); if (beat % 2 === 0) drum.push({ t, k: 'kick' }); else drum.push({ t, k: 'snare' }); if (beat === 2) drum.push({ t: T(qq + 0.5), k: 'kick' }); }
           else if (dk === 'trot') { if (beat % 2 === 0) drum.push({ t, k: 'kick' }); else drum.push({ t: T(qq), k: 'snare' }); drum.push({ t: T(qq + 0.5), k: 'hat' }); }
           else if (dk === 'waltz') { if (beat === 0) drum.push({ t, k: 'kick' }); else drum.push({ t, k: 'hat' }); }
-          else { if (beat === 0) drum.push({ t, k: 'kick', v: 0.6 }); if (beat === 2) drum.push({ t, k: 'rim', v: 0.5 }); drum.push({ t, k: 'hat', v: 0.35 }); }
+          else { if (beat === 0) drum.push({ t, k: 'kick', v: 0.65 }); if (beat === 2) drum.push({ t, k: 'rim', v: 0.55 }); drum.push({ t, k: 'hat', v: 0.38 }); }
         }
       }
     }
-    if (opts.melodyGuide) for (const n of sc.notes) add('flute', n.q0, Math.max(0.2, n.q1 - n.q0), n.pitch + tr, 72, false);
+    if (opts.melodyGuide) for (const n of sc.notes) add('flute', n.q0, Math.max(0.2, n.q1 - n.q0), n.pitch + tr, 82, false);
     const clicks = []; for (let i = 0; i < (opts.countInBars ?? 1) * meter; i++) clicks.push({ t: i * spq, k: i % meter === 0 ? 'clickHi' : 'click' });
     const dur = T(nBars * barQ) + 2.5;
     return { ev: ev.filter(e => e.p > 0), drum, clicks, dur, countIn, bpm, spq };
@@ -268,23 +269,23 @@ const Synth = (() => {
     const insts = [...new Set(A.ev.map(e => e.inst))];
     const mode = opts.synthMode || 'auto';
     for (let i = 0; i < insts.length; i++) { onp && onp(`악기 준비: ${INSTR[insts[i]].label}`, i / insts.length); await loadInstrument(insts[i], null, mode); }
-    const master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination);
+    const master = ctx.createGain(); master.gain.value = 0.85; master.connect(ctx.destination);
     const rv = ctx.createConvolver(); { const n = SR * 1.8, b = ctx.createBuffer(2, n, SR); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.5); } rv.buffer = b; }
     const rvg = ctx.createGain(); rvg.gain.value = 0.18; rv.connect(rvg); rvg.connect(master);
     const PAN = { piano: -0.15, epiano: -0.2, guitar: 0.35, strings: 0.0, bass: 0, flute: 0.1, accordion: -0.3 };
-    const GAIN = { piano: 1, epiano: 0.9, guitar: 0.8, strings: 0.55, bass: 1.2, flute: 0.8, accordion: 0.6 };
+    const GAIN = { piano: 1.05, epiano: 0.95, guitar: 0.9, strings: 0.65, bass: 1.25, flute: 0.9, accordion: 0.7 };
     const busses = {};
     for (const k of insts) { const g = ctx.createGain(); g.gain.value = GAIN[k] * (opts.vol?.[k] ?? 1); const p = ctx.createStereoPanner(); p.pan.value = PAN[k]; g.connect(p); p.connect(master); p.connect(rv); busses[k] = g; }
     let i = 0;
     for (const e of A.ev) {
       const { buf, rate } = await sample(cache[e.inst], e.p, ctx);
       const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
-      const g = ctx.createGain(); const vel = (e.v / 127) ** 1.5, rel = e.inst === 'strings' || e.inst === 'accordion' ? 0.5 : 0.25;
+      const g = ctx.createGain(); const vel = (e.v / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' ? 0.5 : 0.25;
       g.gain.setValueAtTime(vel, e.t); g.gain.setValueAtTime(vel, e.t + e.d); g.gain.exponentialRampToValueAtTime(0.0005, e.t + e.d + rel);
       s.connect(g); g.connect(busses[e.inst]); s.start(e.t); s.stop(e.t + e.d + rel + 0.05);
       if ((++i & 255) === 0) { onp && onp('반주 만드는 중', 0.5 + 0.3 * i / A.ev.length); await DSP.sleep0(); }
     }
-    const dg = ctx.createGain(); dg.gain.value = 0.7; dg.connect(master);
+    const dg = ctx.createGain(); dg.gain.value = 0.78 * (opts.vol?.drums ?? 1); dg.connect(master);
     for (const d of A.drum) drumHit(ctx, dg, d.t, d.k, d.v ?? 1);
     if (opts.clicksInMix) for (const c of A.clicks) drumHit(ctx, dg, c.t, c.k);
     onp && onp('반주 녹음(렌더링) 중', 0.85);
@@ -320,14 +321,14 @@ const Synth = (() => {
     }
     const dctx = new OfflineAudioContext(2, 1, SR);
     const PAN = { piano: -0.15, epiano: -0.2, guitar: 0.35, strings: 0.0, bass: 0, flute: 0.1, accordion: -0.3 };
-    const GAIN = { piano: 1, epiano: 0.9, guitar: 0.8, strings: 0.55, bass: 1.2, flute: 0.8, accordion: 0.6 };
+    const GAIN = { piano: 1.05, epiano: 0.95, guitar: 0.9, strings: 0.65, bass: 1.25, flute: 0.9, accordion: 0.7 };
     const L = new Float32Array(N), R = new Float32Array(N);
     let i = 0;
     for (const e of A.ev) {
       const { buf, rate } = await sample(cache[e.inst], e.p, dctx);
       const ch0 = buf.getChannelData(0), ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
       const bus = GAIN[e.inst] * (opts.vol?.[e.inst] ?? 1), th = (PAN[e.inst] + 1) * Math.PI / 4;
-      const vel = (e.v / 127) ** 1.5, rel = e.inst === 'strings' || e.inst === 'accordion' ? 0.5 : 0.25;
+      const vel = (e.v / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' ? 0.5 : 0.25;
       const pan = PAN[e.inst], x = (pan <= 0 ? pan + 1 : pan) * Math.PI / 2, gl = Math.cos(x), gr = Math.sin(x);
       const i0 = Math.round(e.t * SR), len = Math.min(Math.round((e.d + rel + 0.05) * SR), Math.floor((ch0.length - 1) / rate));
       const sus = e.d * SR, decay = rel * SR, k = Math.log(0.0005 / vel);
@@ -353,9 +354,10 @@ const Synth = (() => {
     const out = new AudioBuffer({ length: N, numberOfChannels: 2, sampleRate: SR }), OL = out.getChannelData(0), OR = out.getChannelData(1);
     for (let n = 0; n < N; n++) { OL[n] = L[n] + WL[n]; OR[n] = R[n] + WR[n]; }
     onp && onp('드럼 넣는 중', 0.92);
-    for (const d of A.drum) drumFast(OL, OR, SR, d.t, d.k, d.v ?? 1, 0.7);
-    if (opts.clicksInMix) for (const c of A.clicks) drumFast(OL, OR, SR, c.t, c.k, 1, 0.7);
-    for (let n = 0; n < N; n++) { OL[n] *= 0.55; OR[n] *= 0.55; }
+    const dGain = 0.78 * (opts.vol?.drums ?? 1);
+    for (const d of A.drum) drumFast(OL, OR, SR, d.t, d.k, d.v ?? 1, dGain);
+    if (opts.clicksInMix) for (const c of A.clicks) drumFast(OL, OR, SR, c.t, c.k, 1, dGain);
+    for (let n = 0; n < N; n++) { OL[n] = Math.tanh(OL[n] * 0.85); OR[n] = Math.tanh(OR[n] * 0.85); }
     return out;
   }
 
@@ -378,7 +380,7 @@ const Synth = (() => {
 
   async function renderGuideVoice(sc, A, opts, onp) {
     const SR = 44100, ctx = new OfflineAudioContext(1, Math.ceil(A.dur * SR), SR), tr = opts.transpose || 0;
-    const out = ctx.createGain(); out.gain.value = 0.55; out.connect(ctx.destination);
+    const out = ctx.createGain(); out.gain.value = 0.65; out.connect(ctx.destination);
     const med = sc.notes.length ? DSP.median(sc.notes.map(n => n.pitch)) : 60;
     const target = opts.voiceType === 'female' ? 67 : 57;
     const oct = Math.round((target - med) / 12) * 12;
@@ -399,7 +401,6 @@ const Synth = (() => {
       const src = ctx.createOscillator(); src.type = 'sawtooth';
       if (cont && lastPitch) { src.frequency.setValueAtTime(lastPitch, t0); src.frequency.exponentialRampToValueAtTime(f0, t0 + 0.07); }
       else { src.frequency.setValueAtTime(f0 * 0.985, t0); src.frequency.linearRampToValueAtTime(f0, t0 + 0.06); }
-      // 지연 비브라토 (0.16초 이후 자연스럽게 서서히 증가)
       const vib = ctx.createOscillator(); vib.frequency.value = 5.2;
       const vg = ctx.createGain();
       vg.gain.setValueAtTime(0, t0);
@@ -410,7 +411,6 @@ const Synth = (() => {
       const endV = FIN_STOP.has(fin) ? d * 0.8 : d;
       env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(1, t0 + atk); env.gain.setValueAtTime(1, t0 + endV * 0.82); env.gain.exponentialRampToValueAtTime(0.0001, t0 + endV);
       const pre = ctx.createBiquadFilter(); pre.type = 'lowpass'; pre.frequency.value = 3900; src.connect(pre);
-      // 미세한 숨소리(Airiness) 레이어 추가
       noise(t0, Math.min(d, endV), 'bandpass', 2400, 0.8, 0.045, env);
       const sum = ctx.createGain(), vowelG = ctx.createGain(); sum.connect(vowelG); vowelG.connect(env);
       const startF = ini.k === 'liquid' ? V.l : V[v0], endF = V[v1], glideAt = t0 + (ini.k === 'liquid' ? 0.05 : 0) + (v0 !== v1 ? 0.09 : 0.001);

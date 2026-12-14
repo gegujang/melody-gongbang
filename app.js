@@ -488,7 +488,7 @@ const App = (() => {
       marks: {}
     };
     state.t1 = {
-      title, song, shown: song, flat: song, bars: 4, b0: 0, beatMul: 1,
+      _edited: true, title, song, shown: song, flat: song, bars: 4, b0: 0, beatMul: 1,
       H: { bpm: 100, keyName: 'C', key: { tonic: 0, mode: 'major' }, fifths: 0 },
       syl: [], LP: null, showChords: true, times: { total: 0.1 }, view: 'unfold'
     };
@@ -751,6 +751,7 @@ const App = (() => {
     $('k3seek').oninput = () => { pos = dur * $('k3seek').value / 1000; if (filter) filter.sourcePosition = Math.round(pos * sr); show(pos); };
     S.seek = t => { pos = t; if (filter) filter.sourcePosition = Math.round(t * sr); show(t); };
     S.getPos = () => pos;
+    if ($('k3instbar') && !B.fromScore) $('k3instbar').style.display = 'none';
     $('r3').style.display = ''; setUI(); show(0);
     try { $('r3').scrollIntoView({ block: 'start' }); } catch { } // 2.4단계: 반주기 화면(격자·조절 버튼)이 한 화면에 보이게
     const exportMR = async (fmt) => {
@@ -826,7 +827,15 @@ const App = (() => {
     const k = document.querySelector('#r3 .kara'); k.classList.toggle('gridmode', v === 'grid');
     $('k3vgrid').classList.toggle('on', v === 'grid'); $('k3vbasic').classList.toggle('on', v !== 'grid'); T.results.view3 = v;
   }
-  function openBanjugiFromScore(S1) {
+  async function openBanjugiFromScore(S1) {
+    if (!S1) return;
+    if (S1._edited || !S1.H || !S1.H.beats) {
+      prog('p3', '편집 악보(되돌이표 펼침) 불러오는 중', 0.05);
+      const sc = Score.parseMusicXML(S1.xml);
+      const B = await banjugiFromScoreObj(sc, S1.title);
+      openBanjugi(B);
+      return;
+    }
     if (S1.sheetCtx) return openBanjugiFromSheet(S1);
     // ① 에서 넘어올 때: 넣은 가사(또는 받아쓴 가사)·구간 이름·접은 악보의 마디 번호를 같이 넘김 (소리는 원곡 그대로 = 펼친 순서)
     const lines = S1.words.length ? Lyrics.lines(S1.words) : [];
@@ -872,13 +881,50 @@ const App = (() => {
     prog('p3', '악보 읽는 중', 0.05);
     return banjugiFromScoreObj(await readScoreFile(file), file.name.replace(/\.[^.]+$/, ''));
   }
-  async function banjugiFromScoreObj(sc, title) {
+  function renderK3InstBar(sc, title, curOpts) {
+    const box = $('k3instbar'); if (!box) return;
+    box.style.display = '';
+    const st = Synth.STYLES[curOpts.style] || Synth.STYLES.ballad;
+    const isOn = k => curOpts.inst ? !!curOpts.inst[k] : st.inst.includes(k);
+    const volOf = k => Math.round((curOpts.vol?.[k] ?? 1) * 100);
+    box.innerHTML = `<h4>🎹 반주기 가상악기 · 스타일 · 악기별 볼륨 조절</h4>
+      <div class="inst-grid" style="margin-bottom:8px">
+        <label class="inst-item"><span>스타일</span><select id="k3style">${Object.entries(Synth.STYLES).map(([k, v]) => `<option value="${k}" ${k === curOpts.style ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
+        <button class="big" id="k3applyInst">🎹 악기 설정으로 반주 다시 적용</button>
+      </div>
+      <div class="inst-grid">
+        ${Object.entries(Synth.INSTR).filter(([k]) => k !== 'flute').map(([k, v]) => `<label class="inst-item"><input type="checkbox" data-k3i="${k}" ${isOn(k) ? 'checked' : ''}><span>${v.label}</span><input type="range" min="0" max="150" step="5" value="${volOf(k)}" data-k3v="${k}"></label>`).join('')}
+        <label class="inst-item"><input type="checkbox" id="k3drum" ${curOpts.drums !== false ? 'checked' : ''}><span>드럼</span><input type="range" min="0" max="150" step="5" value="${volOf('drums')}" id="k3drumv"></label>
+        <label class="inst-item"><input type="checkbox" id="k3mel2" ${curOpts.melodyGuide ? 'checked' : ''}><span>멜로디(플루트)</span><input type="range" min="0" max="150" step="5" value="${volOf('flute')}" id="k3melv"></label>
+      </div>`;
+    $('k3style').onchange = () => {
+      const s2 = Synth.STYLES[$('k3style').value];
+      box.querySelectorAll('[data-k3i]').forEach(c => { c.checked = s2.inst.includes(c.dataset.k3i); });
+      $('k3drum').checked = s2.drums !== 'none';
+    };
+    $('k3applyInst').onclick = async () => {
+      if (state.t3?.stop) state.t3.stop();
+      const inst = {}, vol = {};
+      box.querySelectorAll('[data-k3i]').forEach(c => { inst[c.dataset.k3i] = c.checked; });
+      box.querySelectorAll('[data-k3v]').forEach(r => { vol[r.dataset.k3v] = +r.value / 100; });
+      vol.drums = +$('k3drumv').value / 100;
+      vol.flute = +$('k3melv').value / 100;
+      const newOpts = { style: $('k3style').value, inst, vol, drums: $('k3drum').checked, transpose: 0, tempoPct: 100, melodyGuide: $('k3mel2').checked, countInBars: 1, synthMode: $('o3synth')?.value || 'auto' };
+      const B = await banjugiFromScoreObj(sc, title, newOpts);
+      openBanjugi(B);
+    };
+  }
+  async function banjugiFromScoreObj(sc, title, customOpts = null) {
     warn('w3', ''); const t0 = performance.now();
-    const opts = { style: sc.meter === 3 ? 'waltz' : 'ballad', inst: null, drums: true, transpose: 0, tempoPct: 100, melodyGuide: $('o3mel') ? $('o3mel').checked : true, countInBars: 1, synthMode: $('o3synth')?.value || 'auto' };
+    const opts = customOpts || { style: sc.meter === 3 ? 'waltz' : 'ballad', inst: null, vol: {}, drums: true, transpose: 0, tempoPct: 100, melodyGuide: $('o3mel') ? $('o3mel').checked : true, countInBars: 1, synthMode: $('o3synth')?.value || 'auto' };
     const A = Synth.arrange(sc, opts);
     let buf;
-    try { buf = await Synth.renderAccompFast(A, opts, (l, f) => prog('p3', '반주 만드는 중', 0.1 + 0.85 * f)); }
-    catch (e) { log('fast render fail → old', e.message); buf = await Synth.renderAccomp(A, opts, (l, f) => prog('p3', '반주 만드는 중', 0.1 + 0.85 * f)); }
+    try { buf = await Synth.renderAccompFast(A, opts, (l, f) => prog('p3', '반주 만드는 중', 0.1 + 0.7 * f)); }
+    catch (e) { log('fast render fail → old', e.message); buf = await Synth.renderAccomp(A, opts, (l, f) => prog('p3', '반주 만드는 중', 0.1 + 0.7 * f)); }
+    // 가상악기 음량을 -14 LUFS로 정규화해 시원하고 또렷하게 출력
+    const normChs = await Mix.normalizeLimit(Mix.toStereo(buf, buf.length), -14, -1, f => prog('p3', '반주 음량 최적화 (−14 LUFS)', 0.8 + 0.15 * f));
+    buf = Mix.arrToBuffer(normChs, buf.sampleRate);
+    renderK3InstBar(sc, title, opts);
     const spq = A.spq, T0 = A.countIn, ms = sc.measureStarts, order = sc.unroll ? sc.unroll.order : ms.map((_, i) => [i + 1, 1]);
     const chords = (sc.chords.length ? sc.chords : Score.chordsFromMelody(sc)).slice().sort((a, b) => a.q4 - b.q4);
     const keyTonicMaj = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12];
@@ -977,12 +1023,17 @@ const App = (() => {
   }
   function styleChanged() {
     const st = Synth.STYLES[$('o4style').value];
-    $('o4inst').innerHTML = Object.entries(Synth.INSTR).filter(([k]) => k !== 'flute').map(([k, v]) => `<label class="chk"><input type="checkbox" data-inst="${k}" ${st.inst.includes(k) ? 'checked' : ''}>${v.label}</label>`).join('') +
-      `<label class="chk"><input type="checkbox" id="o4drum" ${st.drums !== 'none' ? 'checked' : ''}>드럼</label><label class="chk"><input type="checkbox" id="o4mel">멜로디 악기(플루트)</label>`;
+    $('o4inst').innerHTML = '<div class="inst-grid">' + Object.entries(Synth.INSTR).filter(([k]) => k !== 'flute').map(([k, v]) => `<label class="inst-item"><input type="checkbox" data-inst="${k}" ${st.inst.includes(k) ? 'checked' : ''}><span>${v.label}</span><input type="range" min="0" max="150" step="5" value="100" data-vol="${k}" title="볼륨"></label>`).join('') +
+      `<label class="inst-item"><input type="checkbox" id="o4drum" ${st.drums !== 'none' ? 'checked' : ''}><span>드럼</span><input type="range" min="0" max="150" step="5" value="100" id="o4drumv" title="드럼 볼륨"></label>` +
+      `<label class="inst-item"><input type="checkbox" id="o4mel"><span>멜로디(플루트)</span><input type="range" min="0" max="150" step="5" value="100" id="o4melv" title="플루트 볼륨"></label></div>`;
   }
   function opts4() {
-    const inst = {}; document.querySelectorAll('#o4inst [data-inst]').forEach(c => inst[c.dataset.inst] = c.checked);
-    return { style: $('o4style').value, inst, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: $('o4mel').checked, countInBars: 1, synthMode: $('o4synth')?.value || 'auto' };
+    const inst = {}, vol = {};
+    document.querySelectorAll('#o4inst [data-inst]').forEach(c => inst[c.dataset.inst] = c.checked);
+    document.querySelectorAll('#o4inst [data-vol]').forEach(r => vol[r.dataset.vol] = +r.value / 100);
+    vol.drums = +($('o4drumv')?.value ?? 100) / 100;
+    vol.flute = +($('o4melv')?.value ?? 100) / 100;
+    return { style: $('o4style').value, inst, vol, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: $('o4mel').checked, countInBars: 1, synthMode: $('o4synth')?.value || 'auto' };
   }
   let player4 = null;
   function playBuf(buf, btn, label) {
