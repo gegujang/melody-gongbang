@@ -1272,11 +1272,15 @@ const App = (() => {
   let player4 = null;
   function playBuf(buf, btn, label) {
     if (player4) { player4.stop(); if (player4.btn === btn) { player4 = null; return; } }
-    const ctx = new AudioContext(), s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start();
+    const ctx = new AudioContext(), s = ctx.createBufferSource(), g = ctx.createGain(), comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -2; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = 0.002; comp.release.value = 0.08;
+    g.gain.value = +($('o4mvol')?.value ?? 100) / 100;
+    s.buffer = buf; s.connect(g); g.connect(comp); comp.connect(ctx.destination); s.start();
     btn.textContent = '■ 멈춤';
     const stop = () => { try { s.stop(); } catch { } ctx.close(); btn.textContent = label; };
+    const setGain = v => { try { g.gain.setTargetAtTime(v, ctx.currentTime, 0.02); } catch { g.gain.value = v; } };
     s.onended = () => { if (player4 && player4.btn === btn) { player4 = null; btn.textContent = label; } };
-    player4 = { stop, btn };
+    player4 = { stop, btn, setGain };
   }
   function t4Init() {
     const sel = $('o4style'); for (const [k, v] of Object.entries(Synth.STYLES)) { const o = document.createElement('option'); o.value = k; o.textContent = v.label; sel.appendChild(o); }
@@ -1285,6 +1289,10 @@ const App = (() => {
     sl4('o4vd', 'v4vd', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v));
     sl4('o4md', 'v4md', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v));
     sl4('o4rv', 'v4rv', v => v);
+    if ($('o4mvol')) {
+      const fMv = () => { const v = +$('o4mvol').value; $('v4mvol').textContent = v; if (player4?.setGain) player4.setGain(v / 100); };
+      $('o4mvol').oninput = fMv; fMv();
+    }
     $('o4k').oninput = () => { const v = +$('o4k').value; $('v4k').textContent = v === 0 ? '원키' : (v > 0 ? '+' : '') + v; invalidate(); };
     $('o4t').oninput = () => { $('v4t').textContent = $('o4t').value; const S = state.t4; $('v4bpm').textContent = S.sc ? Math.round(S.sc.bpm * $('o4t').value / 100) : ''; invalidate(); };
     const invalidate = () => { const S = state.t4; if (S && S.acc) { S.acc = null; S.guide = null; $('b4accplay').disabled = true; $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('p4').querySelector('.txt').textContent = '설정이 바뀌었어요 — 반주를 다시 만들어 주세요.'; } };
@@ -1298,8 +1306,10 @@ const App = (() => {
       const S = state.t4; $('b4acc').disabled = true; const t0 = performance.now();
       try {
         S.opts = opts4(); S.A = Synth.arrange(S.sc, S.opts);
-        try { S.acc = await Synth.renderAccompFast(S.A, S.opts, (l, f) => prog('p4', l, f)); S.accEngine = 'fast'; }
-        catch (e) { log('fast render fail → old', e.message); S.acc = await Synth.renderAccomp(S.A, S.opts, (l, f) => prog('p4', l, f)); S.accEngine = 'webaudio'; }
+        try { S.acc = await Synth.renderAccompFast(S.A, S.opts, (l, f) => prog('p4', l, f * 0.85)); S.accEngine = 'fast'; }
+        catch (e) { log('fast render fail → old', e.message); S.acc = await Synth.renderAccomp(S.A, S.opts, (l, f) => prog('p4', l, f * 0.85)); S.accEngine = 'webaudio'; }
+        const normAcc = await Mix.normalizeLimit(Mix.toStereo(S.acc, S.acc.length), -14, -1, f => prog('p4', '반주 음량 최적화 (−14 LUFS)', 0.85 + 0.14 * f));
+        S.acc = Mix.arrToBuffer(normAcc, S.acc.sampleRate);
         S.clicks = await Synth.clickBuffer(S.A);
         const secs = ((performance.now() - t0) / 1000).toFixed(1);
         progDone('p4', `반주 완료 — ${fmtT(S.acc.duration)} 길이 · ${fmtDur(secs)} 걸림 (첫 마디는 카운트인 자리)`);
