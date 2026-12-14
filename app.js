@@ -472,6 +472,36 @@ const App = (() => {
     $('b4from1').disabled = false;
     try { await renderScore(S.xml); } catch (e) { $('scoreBox').innerHTML = `<div class="note bad">악보 그리기 실패: ${e.message}</div>`; log('osmd fail', e.message); }
     T.results.xmlLen = S.xml.length; T.results.foldNow = S.foldInfo;
+    if (typeof AnnieEditor !== 'undefined') AnnieEditor.mount();
+  }
+  async function createBlankSong() {
+    const title = ($('o1title').value || '새 자작곡').trim();
+    const song = {
+      title, fifths: 0, mode: 'major', meter: 4, bpm: 100, nBars: 4,
+      notes: [
+        { u0: 0, u1: 4, pitch: 60, lyric: '도' },
+        { u0: 4, u1: 8, pitch: 62, lyric: '레' },
+        { u0: 8, u1: 12, pitch: 64, lyric: '미' },
+        { u0: 12, u1: 16, pitch: 65, lyric: '파' },
+      ],
+      chords: [{ u: 0, root: 0, q: '' }, { u: 16, root: 5, q: '' }, { u: 32, root: 7, q: '' }, { u: 48, root: 0, q: '' }],
+      marks: {}
+    };
+    state.t1 = {
+      title, song, shown: song, flat: song, bars: 4, b0: 0, beatMul: 1,
+      H: { bpm: 100, keyName: 'C', key: { tonic: 0, mode: 'major' }, fifths: 0 },
+      syl: [], LP: null, showChords: true, times: { total: 0.1 }, view: 'unfold'
+    };
+    state.t1.xml = Score.toMusicXML(song);
+    engraveNote(); applyStatsOnly();
+    $('r1').style.display = ''; $('b4from1').disabled = false; $('tempoRow').style.display = 'none';
+    try { await renderScore(state.t1.xml); } catch (e) { log('osmd fail', e.message); }
+    if (typeof AnnieEditor !== 'undefined') AnnieEditor.mount();
+  }
+  async function applyEditedSong(S) {
+    S.xml = Score.toMusicXML(S.shown);
+    engraveNote(); applyStatsOnly();
+    try { await renderScore(S.xml); } catch (e) { log('osmd fail', e.message); }
   }
   function t1Init() {
     fillLyricOptions('o1lyr');
@@ -503,6 +533,7 @@ const App = (() => {
     });
     $('b1xclear').onclick = () => { xfile = xtext = xparsed = null; $('f1x').value = ''; $('f1xn').textContent = ''; modeUI(); };
     $('b1aclear').onclick = () => { file = null; $('f1').value = ''; $('f1n').textContent = ''; modeUI(); };
+    if ($('b1new')) $('b1new').onclick = createBlankSong;
     $('b1go').onclick = async () => {
       $('b1go').disabled = true;
       try {
@@ -528,7 +559,7 @@ const App = (() => {
     const reStyle = () => { const S = state.t1; if (!S || !S.song) return; S.view = 'fold'; refold(); };
     $('o1rstyle').onchange = reStyle; $('o1unify').onchange = reStyle;
     $('b1unfold').onclick = () => { const S = state.t1; if (!S || !S.song) return; S.view = S.view === 'unfold' ? 'fold' : 'unfold'; refold(); };
-    const refold = async () => { const S = state.t1; foldSong(S); S.xml = Score.toMusicXML(S.shown); engraveNote(); applyStatsOnly(); try { await renderScore(S.xml); } catch (e) { log('osmd fail', e.message); } T.results.foldNow = { ...S.foldInfo, log: undefined, logText: S.foldInfo.log }; T.results.xmlLen = S.xml.length; T.results.refoldN = (T.results.refoldN || 0) + 1; };
+    const refold = async () => { const S = state.t1; foldSong(S); S.xml = Score.toMusicXML(S.shown); engraveNote(); applyStatsOnly(); try { await renderScore(S.xml); } catch (e) { log('osmd fail', e.message); } T.results.foldNow = { ...S.foldInfo, log: undefined, logText: S.foldInfo.log }; T.results.xmlLen = S.xml.length; T.results.refoldN = (T.results.refoldN || 0) + 1; if (typeof AnnieEditor !== 'undefined') AnnieEditor.mount(); };
     const lyrInfo1 = () => { const t = $('o1lyrtext').value; if (!t.trim()) { $('lyr1info').dataset.def = $('lyr1info').dataset.def || $('lyr1info').innerHTML; $('lyr1info').innerHTML = $('lyr1info').dataset.def; T.results.lyr1 = null; est1(); return; }
       $('lyr1info').dataset.def = $('lyr1info').dataset.def || $('lyr1info').innerHTML;
       const P = Form.parseLyrics(t); const tags = P.sections.filter(x => x.label);
@@ -548,13 +579,26 @@ const App = (() => {
     dropInit('d2b', 'f2b', 'f2bn', f => { fm = f; upd(); });
     const sl = (id, out, fmt) => { const s = $(id); const f = () => $(out).textContent = fmt(+s.value); s.oninput = f; f(); };
     sl('o2vd', 'v2vd', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v)); sl('o2md', 'v2md', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v)); sl('o2t', 'v2t', v => '−' + Math.abs(v)); sl('o2rv', 'v2rv', v => v);
+    sl('o2eql', 'v2eql', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v));
+    sl('o2eqm', 'v2eqm', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v));
+    sl('o2eqh', 'v2eqh', v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v));
+    sl('o2width', 'v2width', v => v);
+    if ($('o2preset')) $('o2preset').onchange = () => {
+      const p = Mix.PRESETS[$('o2preset').value]; if (!p) return;
+      $('o2eql').value = p.eqLow; $('o2eql').oninput();
+      $('o2eqm').value = p.eqMid; $('o2eqm').oninput();
+      $('o2eqh').value = p.eqHigh; $('o2eqh').oninput();
+      $('o2width').value = p.width; $('o2width').oninput();
+      $('o2t').value = p.target; $('o2t').oninput();
+      $('o2warm').checked = p.warmth;
+    };
     $('b2go').onclick = async () => {
       $('b2go').disabled = true; const t0 = performance.now();
       try {
         prog('p2', '파일 읽는 중', 0.01);
         const vocal = fv ? await DSP.decodeFile(fv) : null, mr = fm ? await DSP.decodeFile(fm) : null;
         const single = !(vocal && mr);
-        const r = await Mix.mixMaster({ vocal: single ? null : vocal, mr: single ? (vocal || mr) : mr, vocalDb: +$('o2vd').value, mrDb: single ? 0 : +$('o2md').value, target: +$('o2t').value, reverb: single ? 0 : +$('o2rv').value / 100 }, (l, f) => prog('p2', l, f));
+        const r = await Mix.mixMaster({ vocal: single ? null : vocal, mr: single ? (vocal || mr) : mr, vocalDb: +$('o2vd').value, mrDb: single ? 0 : +$('o2md').value, target: +$('o2t').value, reverb: single ? 0 : +$('o2rv').value / 100, eqLow: +($('o2eql')?.value || 0), eqMid: +($('o2eqm')?.value || 0), eqHigh: +($('o2eqh')?.value || 0), stereoWidth: +($('o2width')?.value || 100), warmth: !!$('o2warm')?.checked }, (l, f) => prog('p2', l, f));
         const secs = ((performance.now() - t0) / 1000).toFixed(1);
         // 사용자 규칙: 보컬+반주 믹스는 '곡제목(내목소리 원키)' 이름으로 저장. 한 파일 마스터링은 '_마스터'
         const base = s => s.name.replace(/\.[^.]+$/, '').replace(/[ _-]*(\(?\s*(MR|mr|inst|Inst|반주|instrumental)\s*\)?|\(?\s*(vocal|Vocal|보컬|리드보컬)\s*\)?)$/, '').trim();
@@ -830,7 +874,7 @@ const App = (() => {
   }
   async function banjugiFromScoreObj(sc, title) {
     warn('w3', ''); const t0 = performance.now();
-    const opts = { style: sc.meter === 3 ? 'waltz' : 'ballad', inst: null, drums: true, transpose: 0, tempoPct: 100, melodyGuide: $('o3mel') ? $('o3mel').checked : true, countInBars: 1 };
+    const opts = { style: sc.meter === 3 ? 'waltz' : 'ballad', inst: null, drums: true, transpose: 0, tempoPct: 100, melodyGuide: $('o3mel') ? $('o3mel').checked : true, countInBars: 1, synthMode: $('o3synth')?.value || 'auto' };
     const A = Synth.arrange(sc, opts);
     let buf;
     try { buf = await Synth.renderAccompFast(A, opts, (l, f) => prog('p3', '반주 만드는 중', 0.1 + 0.85 * f)); }
@@ -890,7 +934,7 @@ const App = (() => {
       .map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('');
     $('r4').style.display = ''; $('o4style').value = sc.meter === 3 ? 'waltz' : 'ballad'; styleChanged();
     $('o4k').value = 0; $('o4t').value = 100; $('o4k').oninput(); $('o4t').oninput();
-    $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true; $('b4midi').disabled = true; $('r4b').style.display = 'none'; $('takes').innerHTML = '';
+    $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true; $('r4b').style.display = 'none'; $('takes').innerHTML = '';
     T.results.score4 = { title: S.title, key: S.keyName, bpm: sc.bpm, notes: sc.notes.length, lyrics: nLy, chords: sc.chords.length, meter: sc.meter, unroll: sc.unroll ? { folded: sc.unroll.folded, printedBars: sc.unroll.printedBars, played: sc.unroll.order.length, order: sc.unroll.order.map(o => o.join(':')).join(' ') } : null, lyricText: sc.notes.map(n => n.lyric || '').join('') };
     S.lyrFromScore = Score.lyricsFromScore(sc.notes); $('o4lyr').value = S.lyrFromScore; lyrUpdate();
   }
@@ -938,7 +982,7 @@ const App = (() => {
   }
   function opts4() {
     const inst = {}; document.querySelectorAll('#o4inst [data-inst]').forEach(c => inst[c.dataset.inst] = c.checked);
-    return { style: $('o4style').value, inst, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: $('o4mel').checked, countInBars: 1 };
+    return { style: $('o4style').value, inst, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: $('o4mel').checked, countInBars: 1, synthMode: $('o4synth')?.value || 'auto' };
   }
   let player4 = null;
   function playBuf(buf, btn, label) {
@@ -954,7 +998,7 @@ const App = (() => {
     sel.onchange = styleChanged; styleChanged();
     $('o4k').oninput = () => { const v = +$('o4k').value; $('v4k').textContent = v === 0 ? '원키' : (v > 0 ? '+' : '') + v; invalidate(); };
     $('o4t').oninput = () => { $('v4t').textContent = $('o4t').value; const S = state.t4; $('v4bpm').textContent = S.sc ? Math.round(S.sc.bpm * $('o4t').value / 100) : ''; invalidate(); };
-    const invalidate = () => { const S = state.t4; if (S && S.acc) { S.acc = null; S.guide = null; $('b4accplay').disabled = true; $('b4midi').disabled = true; $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('p4').querySelector('.txt').textContent = '설정이 바뀌었어요 — 반주를 다시 만들어 주세요.'; } };
+    const invalidate = () => { const S = state.t4; if (S && S.acc) { S.acc = null; S.guide = null; $('b4accplay').disabled = true; $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('p4').querySelector('.txt').textContent = '설정이 바뀌었어요 — 반주를 다시 만들어 주세요.'; } };
     dropInit('d4', 'f4', 'f4n', async f => { try { setScore4(await readScoreFile(f), f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${e.message}</div>`; T.results.error4 = e.message; } });
     $('b4from1').onclick = loadScoreFrom1;
     let lyrT = null; $('o4lyr').addEventListener('input', () => { clearTimeout(lyrT); lyrT = setTimeout(lyrChanged, 250); });
@@ -970,26 +1014,12 @@ const App = (() => {
         S.clicks = await Synth.clickBuffer(S.A);
         const secs = ((performance.now() - t0) / 1000).toFixed(1);
         progDone('p4', `반주 완료 — ${fmtT(S.acc.duration)} 길이 · ${fmtDur(secs)} 걸림 (첫 마디는 카운트인 자리)`);
-        $('b4accplay').disabled = false; $('b4midi').disabled = false; $('b4guide').disabled = false; $('b4rec').disabled = !micOK; $('b4mix').disabled = !(S.guide || S.take);
+        $('b4accplay').disabled = false; $('b4guide').disabled = false; $('b4rec').disabled = !micOK; $('b4mix').disabled = !(S.guide || S.take);
         T.results.accomp = { engine: S.accEngine, secs: +secs, dur: S.acc.duration, events: S.A.ev.length, drums: S.A.drum.length, style: S.opts.style, transpose: S.opts.transpose, tempoPct: S.opts.tempoPct };
       } catch (e) { log('t4 acc error', e.stack || e.message); showError('p4', e); T.results.error4 = e.message; }
       $('b4acc').disabled = false;
     };
     $('b4accplay').onclick = () => playBuf(state.t4.acc, $('b4accplay'), '▶ 반주 듣기');
-
-    $('b4midi').onclick = () => {
-      const S = state.t4;
-      if (!S || !S.A) return;
-      try {
-        const midi = Score.toArrangementMIDI(S.sc, S.A, S.opts || {});
-        saveFile(new Blob([midi], { type: 'audio/midi' }), safeName(S.title) + '_악기별.mid', 'fb4');
-        $('p4').querySelector('.txt').textContent = '악기별 MIDI 저장을 시작했어요. Cubase에서 열어 트랙을 확인하세요.';
-      } catch (e) {
-        log('multi-track MIDI export error', e.stack || e.message);
-        showError('p4', e);
-      }
-    };
-
     $('b4guide').onclick = async () => {
       const S = state.t4, t0 = performance.now(); $('b4guide').disabled = true;
       try { lyrUpdate(); S.guide = await Synth.renderGuideVoice(S.sc, S.A, { transpose: S.opts.transpose, voiceType: $('o4vt').value, syllables: S.syllables }, (l, f) => prog('p4', l, f)); progDone('p4', `가이드 보컬 완료 — 모음 가이드(발음은 대략적) · ${S.guide.stats.syl}글자 · ${((performance.now() - t0) / 1000).toFixed(1)}초`); $('b4guideplay').disabled = false; $('b4mix').disabled = false; T.results.guide = { secs: (performance.now() - t0) / 1000, dur: S.guide.duration, stats: S.guide.stats, lyr: T.results.lyr4 }; }
@@ -1065,6 +1095,6 @@ const App = (() => {
     T.dbg = { buildSong, applySong, foldSong }; // 시험용 (헤드리스 시험에서 같은 분석 결과로 다시 그리기)
     T.ready = true; T.sandboxed = sandboxed; log('ready', { sandboxed, origin: location.origin });
   }
-  return { init, loadScript, state, showTab, saveFile, sandboxed, friendly, showError, lyrClick, lyrUpdate, renderScore, setView3 };
+  return { init, loadScript, state, showTab, saveFile, sandboxed, friendly, showError, lyrClick, lyrUpdate, renderScore, setView3, applyEditedSong, createBlankSong };
 })();
 window.addEventListener('DOMContentLoaded', App.init);
