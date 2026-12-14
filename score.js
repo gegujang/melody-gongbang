@@ -423,6 +423,58 @@ const Score = (() => {
     return new Uint8Array([...head, ...tracks.flat()]);
   }
 
+
+  // Export the exact arrangement events as a Type-1 MIDI file with one track per instrument.
+  function toArrangementMIDI(song, arrangement, opts = {}) {
+    if (!song || !arrangement || !Array.isArray(arrangement.ev)) throw new Error('먼저 반주를 만들어 주세요.');
+    const TPQ=480, enc=new TextEncoder(), bpm=arrangement.bpm||song.bpm||90;
+    const countIn=arrangement.countIn||0, spq=arrangement.spq||60/bpm;
+    const toTick=seconds=>Math.max(0,Math.round((seconds-countIn)/spq*TPQ));
+    const nameMeta=name=>meta(0x03,Array.from(enc.encode(name)));
+    const tempo=Math.round(60000000/bpm), meter=song.meter||4, beatType=song.beatType||4;
+    const metaTrack=[
+      {t:0,bytes:meta(0x51,[(tempo>>16)&255,(tempo>>8)&255,tempo&255])},
+      {t:0,bytes:meta(0x58,[meter,Math.round(Math.log2(beatType)),24,8])},
+      {t:0,bytes:meta(0x59,[(song.fifths+256)&255,song.mode==='minor'?1:0])},
+      {t:0,bytes:nameMeta(song.title||'Melody Gongbang')}
+    ];
+    const tracks=[track(metaTrack)];
+    const melody=[{t:0,bytes:nameMeta('원곡 멜로디')}];
+    for(const n of (song.notes||[])){
+      const a=Math.max(0,Math.round(n.q0*TPQ)), b=Math.max(a+1,Math.round(n.q1*TPQ));
+      const pitch=Math.max(0,Math.min(127,Math.round(n.pitch+(opts.transpose||0))));
+      if(n.lyric) melody.push({t:a,o:0,bytes:meta(0x05,Array.from(enc.encode(n.lyric)))});
+      melody.push({t:a,o:1,bytes:[0x90,pitch,92]},{t:b,o:-1,bytes:[0x80,pitch,0]});
+    }
+    tracks.push(track(melody));
+    const gm={piano:0,epiano:4,guitar:24,eguitar:27,strings:48,bass:32,wind:66,flute:73,accordion:21,percussion:12};
+    const names={piano:'피아노',epiano:'전자피아노',guitar:'어쿠스틱 기타',eguitar:'일렉기타',strings:'스트링',bass:'베이스',wind:'색소폰',flute:'플루트',accordion:'아코디언',percussion:'퍼커션'};
+    const instruments=[...new Set(arrangement.ev.map(e=>e.inst))].filter(k=>gm[k]);
+    let channel=1;
+    for(const inst of instruments){
+      if(channel===9) channel++;
+      if(channel>15) throw new Error('MIDI 악기 트랙이 너무 많습니다.');
+      const ch=channel++, events=[{t:0,bytes:nameMeta(names[inst]||inst)},{t:0,bytes:[0xC0|ch,gm[inst]]}];
+      for(const e of arrangement.ev.filter(x=>x.inst===inst)){
+        const a=toTick(e.t), b=Math.max(a+1,toTick(e.t+Math.max(0.03,e.d||0.2)));
+        const p=Math.max(0,Math.min(127,Math.round(e.p))), v=Math.max(1,Math.min(127,Math.round(e.v||88)));
+        events.push({t:a,o:1,bytes:[0x90|ch,p,v]},{t:b,o:-1,bytes:[0x80|ch,p,0]});
+      }
+      tracks.push(track(events));
+    }
+    if(Array.isArray(arrangement.drum)&&arrangement.drum.length){
+      const drum=[{t:0,bytes:nameMeta('드럼')}], notes={kick:36,snare:38,hat:42,rim:37,click:37,clickHi:37};
+      for(const d of arrangement.drum){
+        const p=notes[d.k]; if(p==null) continue;
+        const a=toTick(d.t), b=a+48, v=Math.max(1,Math.min(127,Math.round((d.v==null?0.8:d.v)*100)));
+        drum.push({t:a,o:1,bytes:[0x99,p,v]},{t:b,o:-1,bytes:[0x89,p,0]});
+      }
+      tracks.push(track(drum));
+    }
+    const head=[0x4d,0x54,0x68,0x64,0,0,0,6,0,1,(tracks.length>>8)&255,tracks.length&255,(TPQ>>8)&255,TPQ&255];
+    return new Uint8Array([...head,...tracks.flat()]);
+  }
+
   // ---------------- readers (feature 4)
   // 2.2단계: 되돌이표(‖: :‖)·1·2번 괄호·D.S./D.C. al Coda/al Fine·𝄋·To Coda·𝄌 를 따라 연주 순서대로 펼쳐 읽음.
   //   가사가 여러 줄(1절·2절)이면 반복 회차에 맞는 줄을 씀. 결과의 unroll = {order:[[악보 마디, 회차]], folded}
@@ -588,5 +640,5 @@ const Score = (() => {
     return out;
   }
 
-  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
+  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
 })();
