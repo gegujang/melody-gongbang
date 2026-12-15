@@ -39,6 +39,7 @@ const AnnieEditor = (() => {
   let selNoteIdx = -1;
   let insertMode = 'append';
   let undoStack = [];
+  let undoOwner = null;
   let previewStop = null;
   let audioCtx = null;
   let keyBound = false;
@@ -70,6 +71,13 @@ const AnnieEditor = (() => {
 
   function getTargetSong() {
     const S = App.state.t1;
+    if (S !== undoOwner) {
+      undoOwner = S;
+      undoStack = [];
+      curBar = 0;
+      selNoteIdx = -1;
+      updateUndoBtn();
+    }
     if (!S) return null;
     if (!S.shown) S.shown = S.song;
     return S.shown;
@@ -78,20 +86,19 @@ const AnnieEditor = (() => {
   function snapshot() {
     const song = getTargetSong();
     if (!song) return;
-    undoStack.push(JSON.stringify({
-      title: song.title, fifths: song.fifths, mode: song.mode, meter: song.meter, bpm: song.bpm, nBars: song.nBars,
-      notes: song.notes, chords: song.chords, marks: song.marks || {}
-    }));
+    undoStack.push(JSON.stringify(song));
     if (undoStack.length > 40) undoStack.shift();
     updateUndoBtn();
   }
 
   function undo() {
+    if (!getTargetSong()) return;
     if (!undoStack.length) { addChat('annie', '되돌릴 이전 작업이 없어요.'); return; }
     const S = App.state.t1;
     const prev = JSON.parse(undoStack.pop());
-    Object.assign(S.shown, prev);
-    S.song = JSON.parse(JSON.stringify(prev));
+    S.shown = prev;
+    S.song = prev;
+    selNoteIdx = -1;
     S.title = prev.title || S.title;
     updateUndoBtn();
     commitRender('이전 상태로 되돌렸어요.');
