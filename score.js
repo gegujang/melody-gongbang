@@ -278,9 +278,10 @@ const Score = (() => {
   /** song: {title, fifths, mode, meter, bpm, notes:[{u0,u1,pitch,lyric}], chords:[{u, root, q}] } (16ths from bar 1 start) */
   function toMusicXML(song, opts = {}) {
     const M = song.meter || 4, barLen = M * 4, fifths = song.fifths;
+    const lyricSize = 13 * Math.max(0.6, Math.min(2, Number(song.layout?.lyrics) || 1));
     const lastU = Math.max(barLen, ...song.notes.map(n => n.u1), ...(song.chords || []).map(c => c.u + 1));
     const nBars = Math.max(song.nBars || 0, Math.ceil(lastU / barLen));
-    let x = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0">\n<work><work-title>${esc(song.title || '제목 없음')}</work-title></work>\n<identification><encoding><software>참아찌뮤직스튜디오 Web (데모)</software></encoding></identification>\n<defaults><word-font font-family="Noto Sans KR" font-weight="bold" font-size="13"/><lyric-font font-family="Noto Sans KR" font-weight="bold" font-size="13"/></defaults>\n<part-list><score-part id="P1"><part-name print-object="no">멜로디</part-name></score-part></part-list>\n<part id="P1">\n`;
+    let x = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0">\n<work><work-title>${esc(song.title || '제목 없음')}</work-title></work>\n<identification><encoding><software>참아찌뮤직스튜디오 Web (데모)</software></encoding></identification>\n<defaults><word-font font-family="Noto Sans KR" font-weight="bold" font-size="13"/><lyric-font font-family="Noto Sans KR" font-weight="bold" font-size="${lyricSize}"/></defaults>\n<part-list><score-part id="P1"><part-name print-object="no">멜로디</part-name></score-part></part-list>\n<part id="P1">\n`;
     const notes = song.notes.map(n => ({ ...n })).sort((a, b) => a.u0 - b.u0), chords = (song.chords || []).slice().sort((a, b) => a.u - b.u);
     // 2.4단계: 악보 그림 다듬기 (붙임줄·이음줄) — 펼친 확인용 복사본(engrave:false)에는 안 함
     const eg = opts.engrave === false ? { held: 0, slurs: 0 } : engravePrep(notes, song.marks, barLen);
@@ -336,10 +337,10 @@ const Score = (() => {
         x += `<note><pitch><step>${sp.step}</step>${sp.alter ? `<alter>${sp.alter}</alter>` : ''}<octave>${sp.octave}</octave></pitch><duration>${d}</duration>${el.tieStop ? '<tie type="stop"/>' : ''}${el.tieStart ? '<tie type="start"/>' : ''}<type>${t}</type>${dot ? '<dot/>' : ''}${acc}`;
         if (bm.has(ei)) x += bm.get(ei).map(([lv, tx]) => `<beam number="${lv}">${tx}</beam>`).join('');
         if (el.tieStop || el.tieStart || el.slurStart || el.slurStop) x += `<notations>${el.tieStop ? '<tied type="stop"/>' : ''}${el.tieStart ? '<tied type="start"/>' : ''}${el.slurStart ? '<slur type="start" number="1" placement="above"/>' : ''}${el.slurStop ? '<slur type="stop" number="1"/>' : ''}</notations>`;
-        if (el.lyric) x += `<lyric number="1"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric)}</text></lyric>`;
+        if (el.lyric) x += `<lyric number="1"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="${lyricSize}">${esc(el.lyric)}</text></lyric>`;
         if (el.lyric2 === MEL2) x += `<lyric number="2"><extend/></lyric>`;
-        else if (el.lyric2) x += `<lyric number="2"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(el.lyric2)}</text></lyric>`;
-        if (el.lyricN) for (const [t, ly] of Object.entries(el.lyricN)) x += ly === MEL2 ? `<lyric number="${t}"><extend/></lyric>` : `<lyric number="${t}"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="13">${esc(ly)}</text></lyric>`;
+        else if (el.lyric2) x += `<lyric number="2"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="${lyricSize}">${esc(el.lyric2)}</text></lyric>`;
+        if (el.lyricN) for (const [t, ly] of Object.entries(el.lyricN)) x += ly === MEL2 ? `<lyric number="${t}"><extend/></lyric>` : `<lyric number="${t}"><syllabic>single</syllabic><text font-family="Noto Sans KR" font-weight="bold" font-size="${lyricSize}">${esc(ly)}</text></lyric>`;
         x += `</note>\n`;
       });
       // 2.2단계: 마디 끝 — To Coda · D.S. al Coda 글자(연주 정보 sound 포함) · 괄호 끝 · 도돌이 끝 :‖
