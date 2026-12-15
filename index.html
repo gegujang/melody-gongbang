@@ -207,8 +207,44 @@
       <div class="field"><span>가상악기 엔진</span><select id="o4synth"><option value="auto">최강 스튜디오 엔진 (FluidR3 GM + DSP)</option><option value="builtin">내장 리얼 신스 (즉시 실행)</option></select></div>
     </div>
     <div class="row" id="o4inst"></div>
-    <div class="row"><button class="big" id="b4acc">반주 만들기</button><button class="btn" id="b4accplay" disabled>▶ 반주 듣기</button><button class="big" id="b4midi" disabled>악기별 MIDI 저장</button><div class="field" style="flex:0 1 220px"><span>전체 음량 <b id="v4mvol">100</b>%</span><input type="range" id="o4mvol" min="20" max="200" step="5" value="100"></div>
-    <div class="row" style="margin-top:6px"><button class="big" id="b4stems" disabled>악기별 WAV 출력</button><div class="row" id="b4stemFiles"></div></div></div>
+    <div class="row">
+      <button class="big" id="b4acc">반주 만들기</button>
+      <button class="btn" id="b4accplay" disabled>▶ 반주 듣기</button>
+      <button class="big" id="b4midi" disabled>악기별 MIDI 저장</button>
+      <button class="big" id="b4stems" disabled>악기별 WAV 출력</button>
+      <div class="field" style="flex:0 1 220px"><span>전체 음량 <b id="v4mvol">100</b>%</span><input type="range" id="o4mvol" min="20" max="200" step="5" value="100"></div>
+    </div>
+    <div class="row" id="b4stemFiles" style="margin-top:6px"></div>
+
+    <!-- 🎛️ 악기별 트랙 믹서 · 이펙트 · 마스터링 · WAV/MP3 출력 -->
+    <div id="t4MixerPanel" class="stembox" style="margin-top:12px">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h3 style="margin:0">🎛️ 악기별 트랙 믹서 · 이펙트(EQ·리버브·딜레이) · 마스터링</h3>
+        <label class="chk"><input type="checkbox" id="t4DryMode">Cubase 후속 작업용 Dry(이펙트 끄기)</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <div class="field"><span>리버브 잔향 <b id="v4RevDec">1.8</b>s</span><input type="range" id="t4RevDec" min="0.5" max="4.0" step="0.1" value="1.8"></div>
+        <div class="field"><span>리버브 리턴 <b id="v4RevRet">30</b>%</span><input type="range" id="t4RevRet" min="0" max="100" step="5" value="30"></div>
+        <div class="field"><span>딜레이 시간 <b id="v4DlyTime">0.30</b>s</span><input type="range" id="t4DlyTime" min="0.05" max="1.0" step="0.05" value="0.3"></div>
+        <div class="field"><span>딜레이 피드백 <b id="v4DlyFb">35</b>%</span><input type="range" id="t4DlyFb" min="0" max="75" step="5" value="35"></div>
+        <div class="field"><span>딜레이 리턴 <b id="v4DlyRet">25</b>%</span><input type="range" id="t4DlyRet" min="0" max="100" step="5" value="25"></div>
+      </div>
+      <div id="t4ChannelsGrid" class="inst-grid" style="margin-top:8px">
+        <div class="hint">반주를 만들면 악기별 믹서(볼륨·좌우 패닝·M/S·3밴드 EQ·리버브/딜레이 센드)가 나타납니다.</div>
+      </div>
+      <div class="row" style="margin-top:10px;align-items:center">
+        <label class="chk"><input type="checkbox" id="t4MasterLim" checked>마스터 컴프레서/리미터</label>
+        <div class="field"><span>마스터 Low EQ <b id="v4MLow">0</b> dB</span><input type="range" id="t4MLow" min="-6" max="6" step="0.5" value="0"></div>
+        <div class="field"><span>마스터 High EQ <b id="v4MHigh">0</b> dB</span><input type="range" id="t4MHigh" min="-6" max="6" step="0.5" value="0"></div>
+        <div class="field"><span>컴프 임계값 <b id="v4MComp">-14</b> dB</span><input type="range" id="t4MComp" min="-30" max="0" step="1" value="-14"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="big" id="b4MixPlay" disabled>▶ 믹스·마스터 반주 듣기</button>
+        <button class="big" id="b4MixWav" disabled>믹스·마스터 WAV 저장</button>
+        <button class="big" id="b4MixMp3" disabled>믹스·마스터 MP3 저장</button>
+        <button class="big" id="b4MixStems" disabled>Cubase용 전체 스템 일괄 WAV 저장</button>
+      </div>
+    </div>
     <div class="row" style="align-items:center;margin-top:4px"><button class="btn on" id="b4scoretog">🎼 악보 진행바 숨기기</button><span class="hint">반주·가이드·완성곡 재생 시 진행선이 움직이며, 키(♭/♯)를 조정하면 악보도 자동으로 이조됩니다.</span></div>
     <div class="kscore-wrap" id="t4scoreWrap" style="display:block;margin-top:6px"><div class="kscore-inner" id="t4scoreInner"><div id="t4scoreBox"></div><div class="k3mhl" id="t4mhl"></div><div class="k3playhead" id="t4playhead"></div></div></div>
     <div class="prog" id="p4"><div class="bar"><i></i></div><div class="txt"></div></div>
