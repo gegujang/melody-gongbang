@@ -104,7 +104,7 @@ const Lyrics = (() => {
       const seg = audio16k.slice(Math.floor(cs * sr), Math.min(audio16k.length, Math.floor(ce * sr)));
       if (seg.length < sr * 0.5) { done += ce - cs; continue; }
       let out;
-      try { out = await asr(seg, { language: 'korean', task: 'transcribe', return_timestamps: 'word', no_repeat_ngram_size: 3 }); }
+      try { out = await asr(seg, { language: 'korean', task: 'transcribe', return_timestamps: 'word' }); }
       catch (e) { console.log('[cham] asr chunk fail', e.message); done += ce - cs; continue; }
       let skip = 0; // Whisper 가 지어낸 [설명]·(설명)·♪ 같은 것은 버림
       for (const c of (out.chunks || [])) {
@@ -114,7 +114,7 @@ const Lyrics = (() => {
         if (/[♪♫]/.test(raw)) continue;
         const a = (c.timestamp[0] ?? 0) + cs, b = (c.timestamp[1] ?? (c.timestamp[0] ?? 0) + 0.3) + cs;
         const w = c.text.trim(); if (!w) continue;
-        if (words.length >= 3 && words.slice(-3).every(x => x.text === w)) continue; // hallucination loop guard
+        if (words.length && words[words.length - 1].text === w && Math.abs(words[words.length - 1].t0 - a) < 0.04) continue; // only duplicate timestamps, not sung repetitions
         words.push({ text: w, t0: a, t1: Math.max(b, a + 0.05) });
       }
       done += ce - cs;
