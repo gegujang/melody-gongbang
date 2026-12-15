@@ -110,7 +110,7 @@ const Score = (() => {
   }
 
   // quantize notes (seconds) to sixteenth grid on tracked beats; returns [{p0,p1,pitch,lyric}] in 16ths
-  function quantize(notes, grid, sub = 4, keepLyr = false) {
+  function quantize(notes, grid, sub = 4, keepLyr = false, preserveRhythm = false) {
     let q = notes.map(n => ({ ...n, u0: Math.round(grid.pos(n.on) * sub), u1: Math.round(grid.pos(n.off) * sub) }));
     q.sort((a, b) => a.u0 - b.u0);
     const out = [];
@@ -127,6 +127,7 @@ const Score = (() => {
       if (last && last.u1 > n.u0) last.u1 = n.u0;
       out.push(n);
     }
+    if (preserveRhythm) return out;
     // legato: close small gaps (< 1 beat) so the score reads cleanly
     for (let i = 0; i + 1 < out.length; i++) { const g = out[i + 1].u0 - out[i].u1; if (g > 0 && g < sub) out[i].u1 = out[i + 1].u0; }
     // merge same-pitch fragments without lyric into previous note

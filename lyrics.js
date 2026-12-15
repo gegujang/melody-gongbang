@@ -96,7 +96,7 @@ const Lyrics = (() => {
     }
     const sr = 16000, words = []; let text = '';
     const chunks = opt.fixed ? Array.from({ length: Math.ceil(audio16k.length / sr / 30) }, (_, i) => [i * 30, Math.min(audio16k.length / sr, (i + 1) * 30)]) : vocalChunks(audio16k, sr);
-    const total = chunks.reduce((s, c) => s + c[1] - c[0], 0); let done = 0; const t0 = performance.now();
+    const total = chunks.reduce((s, c) => s + c[1] - c[0], 0); let done = 0, failedChunks = 0; const t0 = performance.now();
     for (let i = 0; i < chunks.length; i++) {
       const [cs, ce] = chunks[i];
       const el = (performance.now() - t0) / 1000, eta = done > 0 ? el / done * (total - done) : 0;
@@ -104,18 +104,25 @@ const Lyrics = (() => {
       const seg = audio16k.slice(Math.floor(cs * sr), Math.min(audio16k.length, Math.floor(ce * sr)));
       if (seg.length < sr * 0.5) { done += ce - cs; continue; }
       let out;
-      try { out = await asr(seg, { language: 'korean', task: 'transcribe', return_timestamps: 'word' }); }
-      catch (e) { console.log('[cham] asr chunk fail', e.message); done += ce - cs; continue; }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try { out = await asr(seg, { language: 'korean', task: 'transcribe', return_timestamps: 'word' }); break; }
+        catch (e) { console.log('[cham] asr chunk fail', attempt + 1, e.message); }
+      }
+      if (!out) { failedChunks++; done += ce - cs; continue; }
       let skip = 0; // Whisper 가 지어낸 [설명]·(설명)·♪ 같은 것은 버림
       for (const c of (out.chunks || [])) {
-        const raw = c.text;
+        const raw = typeof c.text === 'string' ? c.text : '';
         const opens = (raw.match(/[\[(（【]/g) || []).length, closes = (raw.match(/[\])）】]/g) || []).length;
         if (skip > 0 || opens > 0) { skip += opens - closes; if (skip < 0) skip = 0; continue; }
         if (/[♪♫]/.test(raw)) continue;
-        const a = (c.timestamp[0] ?? 0) + cs, b = (c.timestamp[1] ?? (c.timestamp[0] ?? 0) + 0.3) + cs;
+        if (!Array.isArray(c.timestamp) || !Number.isFinite(c.timestamp[0])) continue;
+        const start = c.timestamp[0];
+        if (start < 0 || start >= ce - cs) continue;
+        const end = Number.isFinite(c.timestamp[1]) ? c.timestamp[1] : start + 0.3;
+        const a = cs + start, b = Math.min(ce, cs + Math.max(start + 0.05, end));
         const w = c.text.trim(); if (!w) continue;
         if (words.length && words[words.length - 1].text === w && Math.abs(words[words.length - 1].t0 - a) < 0.04) continue; // only duplicate timestamps, not sung repetitions
-        words.push({ text: w, t0: a, t1: Math.max(b, a + 0.05) });
+        words.push({ text: w, t0: a, t1: b });
       }
       done += ce - cs;
     }
@@ -126,7 +133,8 @@ const Lyrics = (() => {
     for (let i = words.length - 1; i >= 0; i--) if (filler(words[i]) && ((i > 0 && filler(words[i - 1])) || (i + 1 < words.length && filler(words[i + 1])))) words[i]._f = 1;
     for (let i = words.length - 1; i >= 0; i--) if (words[i]._f) words.splice(i, 1);
     text = words.map(w => w.text).join(' ');
-    return { words, text, model: size, device, chunks: chunks.length, secs: (performance.now() - t0) / 1000 };
+    if (failedChunks && !words.length) throw new Error('가사 인식 구간 처리 실패 (' + failedChunks + '개)');
+    return { words, text, model: size, device, chunks: chunks.length, failedChunks, secs: (performance.now() - t0) / 1000 };
   }
   // lines for karaoke: split at pauses > 0.8 s or 16 syllables
   function lines(words) {

@@ -250,18 +250,40 @@ const AnnieEditor = (() => {
     commitRender(`${curBar + 1}마디 반복/기호를 업데이트했어요.`);
   }
 
+  // Conservative rhythm cleanup: only fill a one-unit gap between equal pitches
+  // within a bar, without crossing a lyric onset or changing note count.
+  function tidyRhythm(notes, barLen) {
+    const out = notes.map(n => ({...n})).sort((a,b)=>a.u0-b.u0);
+    let count = 0;
+    for (let i=0; i+1<out.length; i++) {
+      const a=out[i], b=out[i+1];
+      if (!Number.isFinite(a.u0) || !Number.isFinite(a.u1) || !Number.isFinite(b.u0) || !Number.isFinite(b.u1) || a.u1<=a.u0 || b.u1<=b.u0) continue;
+      if (a.pitch !== b.pitch || b.lyric || a.tie || b.tie || a.tieStart || b.tieStop) continue;
+      if (b.u0-a.u1 !== 1 || Math.floor(a.u0/barLen)!==Math.floor(b.u0/barLen)) continue;
+      if (out.some((n,j)=>j!==i && j!==i+1 && n.u0<b.u0 && n.u1>a.u1)) continue;
+      a.u1=b.u0; count++;
+    }
+    return {notes:out,count};
+  }
+
   function applyBulkLyrics(text) {
     const song = getTargetSong();
-    if (!song) return;
+    if (!song) return false;
     const toks = Score.lyricTokens(text || '');
-    if (!toks.length) { setStatus('적용할 가사 글자가 없어요.'); return; }
-    snapshot();
+    if (!toks.length) { setStatus('적용할 가사 글자가 없어요.'); return false; }
     const sorted = song.notes.slice().sort((a, b) => a.u0 - b.u0);
-    sorted.forEach((n, i) => {
-      const t = toks[i]?.t || '';
-      n.lyric = (t === '-' || t === '~' || t === '_') ? '' : t;
+    if (!sorted.length) { setStatus('먼저 음표를 입력해 주세요.'); return false; }
+    if (toks.length > sorted.length) {
+      setStatus('가사 '+toks.length+'음절에 음표 '+sorted.length+'개 — 음표가 부족해요. 기존 가사는 변경하지 않았어요.');
+      return false;
+    }
+    snapshot();
+    toks.forEach((token, i) => {
+      const t = token.t || '';
+      sorted[i].lyric = (t === '-' || t === '~' || t === '_') ? '' : t;
     });
-    commitRender(`가사 ${Math.min(toks.length, sorted.length)}음절을 악보 음표에 순서대로 적용했어요.`);
+    commitRender('가사 '+toks.length+'음절 적용. 나머지 음표의 기존 가사는 유지했어요.');
+    return true;
   }
 
   function playPreview() {
@@ -382,6 +404,19 @@ const AnnieEditor = (() => {
       for (const [key,v] of layoutOps) song.layout[key] = v;
       commitRender('악보 표시 크기 수정');
       addChat('annie', layoutOps.map(([k,v]) => ({lyrics:'가사',chords:'코드',zoom:'악보 전체(음표 포함)'}[k]) + ' ' + Math.round(v*100) + '%').join(', ') + '로 조정했어요. 음정과 가사는 그대로 유지했어요.');
+      return;
+    }
+
+    if (/^(리듬|짧은 쉼표)\s*정리(해\s*줘)?[.!]?$/i.test(q)) {
+      const barLen = Number(song.meter)*4;
+      if (!Number.isFinite(barLen) || barLen<=0) { addChat('annie','박자 정보를 확인해 주세요.'); return; }
+      const result = tidyRhythm(song.notes || [], barLen);
+      if (!result.count) { addChat('annie','안전하게 정리할 짧은 쉼표가 없어요. 악보는 그대로 유지했어요.'); return; }
+      snapshot();
+      song.notes=result.notes;
+      selNoteIdx=-1;
+      commitRender('짧은 쉼표 '+result.count+'개 정리');
+      addChat('annie','같은 음정 사이의 짧은 쉼표 '+result.count+'개를 정리했어요. 음정, 음표 시작 위치, 가사, 코드는 유지했어요. 필요하면 되돌리기를 눌러 주세요.');
       return;
     }
 
@@ -526,8 +561,8 @@ const AnnieEditor = (() => {
 
     const lm = q.match(/^가사\s*(?:적용|입력)?[:：]\s*(.+)$/);
     if (lm) {
-      applyBulkLyrics(lm[1]);
-      addChat('annie', '입력하신 가사를 악보 음표에 순서대로 붙였어요!');
+      const applied = applyBulkLyrics(lm[1]);
+      addChat('annie', applied ? '입력하신 가사를 악보 음표에 순서대로 붙였어요!' : '가사를 적용하지 못했어요. 악보 편집 상태 메시지를 확인해 주세요.');
       return;
     }
 
@@ -622,6 +657,7 @@ const AnnieEditor = (() => {
               <button class="btn" data-q="이 곡 분석해줘">곡 분석</button>
               <button class="btn" data-q="리드시트 점검">리드시트 점검</button>
               <button class="btn" data-q="리드시트 정리">단선율 정리</button>
+              <button class="btn" data-q="리듬 정리">짧은 쉼표 정리</button>
               <button class="btn" data-q="+2반음 올려줘">+2반키</button>
               <button class="btn" data-q="템포 110">템포 110</button>
               <button class="btn" data-q="전주 4마디 추가">+전주 4마디</button>

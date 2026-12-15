@@ -528,7 +528,8 @@ const App = (() => {
       try {
         const v16 = await DSP.resampleArray(vocal22, 22050, 16000);
         const r = await Lyrics.transcribe(v16, lyrModel, (l, f, x) => P(typed ? l.replace('가사 듣는 중', '가사 시각 맞추는 중') : l, sub('lyr', f), x), { fixed: !stems && opts.kind !== 'vocal' });
-        words = r.words; lyrText = r.text; lyrInfo = { model: r.model, device: r.device, chunks: r.chunks, secs: +r.secs.toFixed(1) }; mark('lyrics');
+        words = r.words; lyrText = r.text; lyrInfo = { model: r.model, device: r.device, chunks: r.chunks, failedChunks: r.failedChunks || 0, secs: +r.secs.toFixed(1) }; mark('lyrics');
+        if (r.failedChunks || !words.length) warn('w1', r.failedChunks ? '가사 인식 실패 구간 '+r.failedChunks+'개 — 일부 가사가 빠질 수 있어요.' : '인식된 가사가 없어요. 보컬 분리와 모델 설정을 확인하거나 원래 가사를 입력해 주세요.', true);
       } catch (e) { log('lyrics fail', e.message); warn('w1', '가사 받아쓰기는 건너뛰고 계속했어요. ' + friendly(e).text, true); T.results.lyrFail = e.message; }
     }
     let syl = Score.toSyllables(words), typedInfo = null;
@@ -551,11 +552,11 @@ const App = (() => {
       const mk = DSP.checkKeyWithMelody(notes, H.key);
       if (mk) { H.keyChroma = H.keyName; H.key = { tonic: mk.tonic, mode: mk.mode, r: mk.r }; H.keyName = DSP.keyName(H.key); H.fifths = DSP.keyFifths(H.key); log('key corrected by melody', H.keyChroma, '->', H.keyName); }
     }
-    const snapped = Score.snapToKey(notes, H.key);
-    const r = buildSong(H, notes, opts.title || file.name.replace(/\.[^.]+$/, ''), 1, typed);
+    const snapped = opts.pitchMode === 'preserve' ? 0 : Score.snapToKey(notes, H.key);
+    const r = buildSong(H, notes, opts.title || file.name.replace(/\.[^.]+$/, ''), 1, typed, opts.pitchMode === 'preserve');
     mark('total'); // 분석이 끝난 시점 (악보 그리기 전) — '걸린 시간' 칸에 바로 보이도록 먼저 기록
     const showChords = opts.kind !== 'vocal';
-    state.t1 = { H, notes, words, syl, lyrText, title: r.song.title, beatMul: 1, file: file.name, buf, times, kind: opts.kind, showChords, stems, LP: typed ? LP : null, typedInfo, view: 'fold', unitAnch: typed ? unitAnch : null };
+    state.t1 = { H, notes, words, syl, lyrText, title: r.song.title, beatMul: 1, preserveRhythm: opts.pitchMode === 'preserve', file: file.name, buf, times, kind: opts.kind, showChords, stems, LP: typed ? LP : null, typedInfo, view: 'fold', unitAnch: typed ? unitAnch : null };
     showStems(stems, r.song.title);
     $('o1chd').checked = showChords; $('chdNote').style.display = showChords ? 'none' : '';
     await applySong(r);
@@ -666,13 +667,13 @@ const App = (() => {
     return (i + 1) * W / sr;
   }
   // build quantized song from analysis; beatMul 2 = half tempo (2 tracked beats per quarter), 0.5 = double
-  function buildSong(H, notes, title, beatMul, keepLyr) {
+  function buildSong(H, notes, title, beatMul, keepLyr, preserveRhythm = false) {
     let beats = H.beats.slice(), phase = H.phase, meter = H.meter;
     if (beatMul === 2) { beats = beats.filter((_, i) => (i - phase) % 2 === 0); phase = 0; }
     else if (beatMul === 0.5) { const nb = []; for (let i = 0; i < beats.length - 1; i++) nb.push(beats[i], (beats[i] + beats[i + 1]) / 2); nb.push(beats[beats.length - 1]); beats = nb; phase = phase * 2; }
     const grid = DSP.makeGrid(beats);
     const bpm = DSP.beatBpm(beats);
-    let q = Score.quantize(notes, grid, 4, !!keepLyr);
+    let q = Score.quantize(notes, grid, 4, !!keepLyr, preserveRhythm);
     const first = q.length ? q[0].u0 / 4 : 0;
     let b0 = phase % meter; while (b0 > first) b0 -= meter;
     q.forEach(n => { n.u0 -= b0 * 4; n.u1 -= b0 * 4; });
@@ -849,7 +850,7 @@ const App = (() => {
       $('b1go').disabled = true;
       try {
         if (xfile) await makeScoreXML(file, xtext, xparsed, { partId: $('o1part').value, lyr: $('o1lyr').value, title: $('o1title').value, lyricsText: $('o1lyrtext').value, xname: xfile.name });
-        else await makeScore(file, { kind: $('o1kind').value, sep: $('o1sep').value, lyr: $('o1lyr').value, title: $('o1title').value, lyricsText: $('o1lyrtext').value });
+        else await makeScore(file, { pitchMode: $('o1pitchMode')?.value || 'scale', kind: $('o1kind').value, sep: $('o1sep').value, lyr: $('o1lyr').value, title: $('o1title').value, lyricsText: $('o1lyrtext').value });
       }
       catch (e) { log('t1 error', e.stack || e.message); showError('p1', e, () => $('b1go').click()); T.results.error1 = e.message; T.results.error1Friendly = friendly(e).text; }
       $('b1go').disabled = false;
@@ -858,9 +859,9 @@ const App = (() => {
     const est1 = () => xfile ? ($('est1').innerHTML = `<b>⏱ 예상 시간: ${file ? '1~2분' : '몇 초'}</b> (MusicXML 악보 기준 · AI 분리 없음)`) : showEstimate('est1', dur1 || 210, { sep: $('o1kind').value === 'full' && $('o1sep').value === 'ai', lyr: $('o1lyr').value, typed: /[가-힣A-Za-z]/.test($('o1lyrtext').value.replace(/^\s*[\[({【<（].*$/gm, '')) }, !!dur1);
     ['o1kind', 'o1sep', 'o1lyr'].forEach(id => $(id).addEventListener('change', est1));
     est1();
-    const re = mul => { const S = state.t1; S.beatMul = S.beatMul * mul; if (S.beatMul > 2) S.beatMul = 2; if (S.beatMul < 0.5) S.beatMul = 0.5; applySong(buildSong(S.H, S.notes, S.title, S.beatMul, !!S.LP)); };
+    const re = mul => { const S = state.t1; S.beatMul = S.beatMul * mul; if (S.beatMul > 2) S.beatMul = 2; if (S.beatMul < 0.5) S.beatMul = 0.5; applySong(buildSong(S.H, S.notes, S.title, S.beatMul, !!S.LP, S.preserveRhythm)); };
     $('b1half').onclick = () => re(2); $('b1dbl').onclick = () => re(0.5);
-    $('o1chd').onchange = () => { const S = state.t1; if (!S) return; S.showChords = $('o1chd').checked; if (S.sheetCtx) { refold(); T.results.chordToggle = { shown: S.showChords }; return; } applySong(buildSong(S.H, S.notes, S.title, S.beatMul, !!S.LP)); T.results.chordToggle = { shown: S.showChords, n: S.song.chords.length }; };
+    $('o1chd').onchange = () => { const S = state.t1; if (!S) return; S.showChords = $('o1chd').checked; if (S.sheetCtx) { refold(); T.results.chordToggle = { shown: S.showChords }; return; } applySong(buildSong(S.H, S.notes, S.title, S.beatMul, !!S.LP, S.preserveRhythm)); T.results.chordToggle = { shown: S.showChords, n: S.song.chords.length }; };
     $('b1xml').onclick = () => { const S = state.t1; saveFile(new Blob([S.xml], { type: 'application/vnd.recordare.musicxml+xml' }), safeName(S.title) + '.musicxml', 'fb1', { text: S.xml }); };
     $('b1mid').onclick = () => { const S = state.t1; const m = Score.toMIDI(S.song); saveFile(new Blob([m], { type: 'audio/midi' }), safeName(S.title) + '.mid', 'fb1'); };
     $('b1pdf').onclick = () => {
