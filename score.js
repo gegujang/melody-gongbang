@@ -423,6 +423,91 @@ const Score = (() => {
     return new Uint8Array([...head, ...tracks.flat()]);
   }
 
+
+  // 악기별 편곡 MIDI 내보내기 (Type 1: 메타·원곡 멜로디·악기별 반주·드럼 분리)
+  function toArrangementMIDI(song, arrangement, opts = {}) {
+    if (!song || !Array.isArray(song.notes) || !arrangement || !Array.isArray(arrangement.ev)) {
+      throw new Error('먼저 악보를 불러오고 반주를 만들어 주세요.');
+    }
+    const TPQ = 480, enc = new TextEncoder();
+    const bpm = Math.max(1, Math.min(1000, +(arrangement.bpm || song.bpm || 90)));
+    const countIn = Math.max(0, +(arrangement.countIn || 0));
+    const spq = +(arrangement.spq || 60 / bpm);
+    const toTick = seconds => Math.max(0, Math.round((seconds - countIn) / spq * TPQ));
+    const nameMeta = name => meta(0x03, Array.from(enc.encode(name)));
+    const tempo = Math.round(60000000 / bpm);
+    const meter = Math.max(1, +(song.meter || 4));
+    const beatType = Math.max(1, +(song.beatType || 4));
+    const metaTrack = [
+      { t: 0, bytes: meta(0x51, [(tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255]) },
+      { t: 0, bytes: meta(0x58, [meter & 255, Math.round(Math.log2(beatType)) & 255, 24, 8]) },
+      { t: 0, bytes: meta(0x59, [((+(song.fifths || 0) + 256) & 255), song.mode === 'minor' ? 1 : 0]) },
+      { t: 0, bytes: nameMeta(song.title || 'Melody Gongbang') }
+    ];
+    const tracks = [track(metaTrack)];
+
+    const melody = [{ t: 0, bytes: nameMeta('원곡 멜로디') }];
+    for (const n of song.notes) {
+      if (!Number.isFinite(+n.q0) || !Number.isFinite(+n.q1) || !Number.isFinite(+n.pitch)) continue;
+      const a = Math.max(0, Math.round(+n.q0 * TPQ));
+      const b = Math.max(a + 1, Math.round(+n.q1 * TPQ));
+      const pitch = Math.max(0, Math.min(127, Math.round(+n.pitch + (+(opts.transpose || 0)))));
+      if (n.lyric) melody.push({ t: a, o: 0, bytes: meta(0x05, Array.from(enc.encode(String(n.lyric)))) });
+      melody.push(
+        { t: a, o: 1, bytes: [0x90, pitch, 92] },
+        { t: b, o: -1, bytes: [0x80, pitch, 0] }
+      );
+    }
+    tracks.push(track(melody));
+
+    const gm = { piano: 0, epiano: 4, guitar: 24, eguitar: 27, strings: 48, bass: 32, wind: 66, flute: 73, accordion: 21, percussion: 12 };
+    const names = { piano: '피아노', epiano: '전자피아노', guitar: '어쿠스틱 기타', eguitar: '일렉기타', strings: '스트링', bass: '베이스', wind: '색소폰', flute: '플루트', accordion: '아코디언', percussion: '퍼커션' };
+    const instruments = [...new Set(arrangement.ev.map(e => e.inst))].filter(k => Object.prototype.hasOwnProperty.call(gm, k));
+    let channel = 0;
+    for (const inst of instruments) {
+      if (channel === 9) channel++;
+      if (channel > 15) throw new Error('MIDI 악기 트랙이 너무 많습니다.');
+      const ch = channel++;
+      const events = [
+        { t: 0, bytes: nameMeta(names[inst] || inst) },
+        { t: 0, bytes: [0xC0 | ch, gm[inst]] }
+      ];
+      for (const e of arrangement.ev) {
+        if (e.inst !== inst || !Number.isFinite(+e.t)) continue;
+        const a = toTick(+e.t);
+        const b = Math.max(a + 1, toTick(+e.t + Math.max(0.03, +(e.d || 0.2))));
+        const p = Math.max(0, Math.min(127, Math.round(+e.p)));
+        const v = Math.max(1, Math.min(127, Math.round(e.v == null ? 88 : +e.v)));
+        if (!Number.isFinite(p)) continue;
+        events.push(
+          { t: a, o: 1, bytes: [0x90 | ch, p, v] },
+          { t: b, o: -1, bytes: [0x80 | ch, p, 0] }
+        );
+      }
+      tracks.push(track(events));
+    }
+
+    if (Array.isArray(arrangement.drum) && arrangement.drum.length) {
+      const drum = [{ t: 0, bytes: nameMeta('드럼') }];
+      const notes = { kick: 36, snare: 38, hat: 42, rim: 37, click: 37, clickHi: 37 };
+      for (const d of arrangement.drum) {
+        const p = notes[d.k];
+        if (p == null || !Number.isFinite(+d.t)) continue;
+        const a = toTick(+d.t), b = a + 48;
+        const v = Math.max(1, Math.min(127, Math.round((d.v == null ? 0.8 : +d.v) * 100)));
+        drum.push(
+          { t: a, o: 1, bytes: [0x99, p, v] },
+          { t: b, o: -1, bytes: [0x89, p, 0] }
+        );
+      }
+      tracks.push(track(drum));
+    }
+
+    const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1,
+      (tracks.length >> 8) & 255, tracks.length & 255, (TPQ >> 8) & 255, TPQ & 255];
+    return new Uint8Array([...head, ...tracks.flat()]);
+  }
+
   // ---------------- readers (feature 4)
   // 2.2단계: 되돌이표(‖: :‖)·1·2번 괄호·D.S./D.C. al Coda/al Fine·𝄋·To Coda·𝄌 를 따라 연주 순서대로 펼쳐 읽음.
   //   가사가 여러 줄(1절·2절)이면 반복 회차에 맞는 줄을 씀. 결과의 unroll = {order:[[악보 마디, 회차]], folded}
