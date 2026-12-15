@@ -364,6 +364,27 @@ const AnnieEditor = (() => {
 
     if (/되돌리|취소|undo/i.test(q)) { undo(); return; }
 
+
+    // Free local language interpretation for independent layout properties.
+    const layoutOps = [];
+    for (const part of q.split(/[,;]|그리고|하고|하며|또한/)) {
+      const key = /가사/.test(part) ? 'lyrics' : /코드/.test(part) ? 'chords' : /음표|노트|오선|악보/.test(part) ? 'zoom' : null;
+      if (!key || !/크기|크게|작게|확대|축소|줄여|키워/.test(part)) continue;
+      const m = part.match(/(\d+(?:\.\d+)?)\s*%/);
+      const down = /작게|축소|줄여/.test(part), up = /크게|확대|키워/.test(part);
+      const old = song.layout?.[key] || 1;
+      const v = m ? (up || down ? old * (1 + (down ? -1 : 1) * Number(m[1])/100) : Number(m[1])/100) : old * (down ? 0.9 : 1.1);
+      layoutOps.push([key, Math.max(0.6, Math.min(2, v))]);
+    }
+    if (layoutOps.length) {
+      snapshot();
+      song.layout = {...song.layout};
+      for (const [key,v] of layoutOps) song.layout[key] = v;
+      commitRender('악보 표시 크기 수정');
+      addChat('annie', layoutOps.map(([k,v]) => ({lyrics:'가사',chords:'코드',zoom:'악보 전체(음표 포함)'}[k]) + ' ' + Math.round(v*100) + '%').join(', ') + '로 조정했어요. 음정과 가사는 그대로 유지했어요.');
+      return;
+    }
+
     // Explicit, reversible lead-sheet cleanup. Keep pitch, lyrics, chords and tempo.
     if (/^(리드시트|단선율)\s*(정리|변환)(해\s*줘)?[.!]?$/i.test(q)) {
       const notes = (song.notes || []).slice().sort((a,b) => a.u0-b.u0 || b.pitch-a.pitch || b.u1-a.u1);
