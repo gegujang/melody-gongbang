@@ -141,7 +141,8 @@ const App = (() => {
     osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(host, { autoResize: true, backend: 'svg', drawPartNames: false, drawComposer: false, drawCredits: true, drawTitle: true, followCursor: false, newSystemFromXML: true });
     const R = osmd.EngravingRules;
     R.DefaultFontFamily = 'Noto Sans KR'; R.DefaultFontStyle = 1; // bold
-    R.LyricsHeight = 1.9; R.ChordSymbolTextHeight = 1.9; R.ChordSymbolYOffset = 0.3;
+    const layout = state.t1?.shown?.layout || {};
+    R.LyricsHeight = 1.9 * (layout.lyrics || 1); R.ChordSymbolTextHeight = 1.9 * (layout.chords || 1); R.ChordSymbolYOffset = 0.3;
     R.RenderLyricist = false; R.LyricsUseXPaddingForLongLyrics = true; R.SheetTitleHeight = 3.2;
     // 화면에서는 줄바꿈 표시(new-system) 중 Coda 시작 마디만 지켜요 — 좁은 화면에서 D.S. al Coda 와 Coda 글자가 한 줄에 겹치지 않게
     xml = xml.replace(/new-system="yes"/g, 'new-system="no"').replace(/<print new-system="no"\/>(\s*<direction placement="above"><direction-type><coda\/>)/g, '<print new-system="yes"/>$1');
@@ -161,7 +162,7 @@ const App = (() => {
     const mm = xml.match(/<direction placement="above"><direction-type><metronome><beat-unit>quarter<\/beat-unit><per-minute>(\d+)<\/per-minute><\/metronome><\/direction-type>(<sound tempo="\d+"\/>)<\/direction>/);
     if (mm) xml = xml.replace(mm[0], `<sound tempo="${mm[1]}"/>`).replace('</work>', `</work>\n<movement-title>♩ = ${mm[1]}</movement-title>`);
     await osmd.load(xml);
-    osmd.zoom = box.clientWidth < 900 ? 0.95 : 1.1;
+    osmd.zoom = (box.clientWidth < 900 ? 0.95 : 1.1) * (layout.zoom || 1);
     osmd.render();
     box.querySelectorAll('text').forEach(t => { t.setAttribute('font-weight', 'bold'); t.style.fontWeight = '700'; });
   }
