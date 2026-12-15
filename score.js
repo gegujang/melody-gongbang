@@ -673,5 +673,5 @@ const Score = (() => {
     return out;
   }
 
-  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
+  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
 })();
