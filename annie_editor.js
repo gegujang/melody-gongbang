@@ -405,7 +405,7 @@ const AnnieEditor = (() => {
     if (/전주.*추가|도입부.*추가/i.test(q)) {
       const m = q.match(/(\d+)\s*마디/);
       const addBars = m ? Math.max(1, Math.min(8, +m[1])) : 4;
-      const bl = barLenOf(song), shiftU = addBars * bl;
+      const bl = barLenOf(song), shiftU = addBars * bl, originalBars = nBarsOf(song);
       snapshot();
       song.notes.forEach(n => { n.u0 += shiftU; n.u1 += shiftU; });
       song.chords.forEach(c => { c.u += shiftU; });
@@ -413,7 +413,7 @@ const AnnieEditor = (() => {
       Object.entries(song.marks || {}).forEach(([k, v]) => { newMarks[+k + addBars] = v; });
       newMarks[0] = { ...(newMarks[0] || {}), reh: '전주' };
       song.marks = newMarks;
-      song.nBars = nBarsOf(song) + addBars;
+      song.nBars = originalBars + addBars;
       commitRender(`앞에 전주 ${addBars}마디 추가`);
       addChat('annie', `곡 맨 앞에 전주 ${addBars}마디를 추가하고 기존 음표와 코드를 뒤로 밀었어요.`);
       return;
