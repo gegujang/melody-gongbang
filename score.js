@@ -446,7 +446,7 @@ const Score = (() => {
     ];
     const tracks = [track(metaTrack)];
 
-    const melody = [{ t: 0, bytes: nameMeta('원곡 멜로디') }];
+    const melody = [{ t: 0, o: -10, bytes: nameMeta('Melody - Original') }];
     for (const n of song.notes) {
       if (!Number.isFinite(+n.q0) || !Number.isFinite(+n.q1) || !Number.isFinite(+n.pitch)) continue;
       const a = Math.max(0, Math.round(+n.q0 * TPQ));
@@ -461,7 +461,7 @@ const Score = (() => {
     tracks.push(track(melody));
 
     const gm = { piano: 0, epiano: 4, guitar: 24, eguitar: 27, strings: 48, bass: 32, wind: 66, flute: 73, accordion: 21, percussion: 12 };
-    const names = { piano: '피아노', epiano: '전자피아노', guitar: '어쿠스틱 기타', eguitar: '일렉기타', strings: '스트링', bass: '베이스', wind: '색소폰', flute: '플루트', accordion: '아코디언', percussion: '퍼커션' };
+    const names = { piano: 'Piano', epiano: 'Electric Piano', guitar: 'Acoustic Guitar', eguitar: 'Electric Guitar', strings: 'Strings', bass: 'Bass', wind: 'Saxophone', flute: 'Flute', accordion: 'Accordion', percussion: 'Percussion' };
     const instruments = [...new Set(arrangement.ev.map(e => e.inst))].filter(k => Object.prototype.hasOwnProperty.call(gm, k));
     let channel = 0;
     for (const inst of instruments) {
@@ -469,7 +469,7 @@ const Score = (() => {
       if (channel > 15) throw new Error('MIDI 악기 트랙이 너무 많습니다.');
       const ch = channel++;
       const events = [
-        { t: 0, bytes: nameMeta(names[inst] || inst) },
+        { t: 0, o: -10, bytes: nameMeta(names[inst] || String(inst)) },
         { t: 0, bytes: [0xC0 | ch, gm[inst]] }
       ];
       for (const e of arrangement.ev) {
@@ -488,7 +488,7 @@ const Score = (() => {
     }
 
     if (Array.isArray(arrangement.drum) && arrangement.drum.length) {
-      const drum = [{ t: 0, bytes: nameMeta('드럼') }];
+      const drum = [{ t: 0, o: -10, bytes: nameMeta('Drums') }];
       const notes = { kick: 36, snare: 38, hat: 42, rim: 37, click: 37, clickHi: 37 };
       for (const d of arrangement.drum) {
         const p = notes[d.k];
