@@ -451,7 +451,7 @@ const Score = (() => {
       if (!Number.isFinite(+n.q0) || !Number.isFinite(+n.q1) || !Number.isFinite(+n.pitch)) continue;
       const a = Math.max(0, Math.round(+n.q0 * TPQ));
       const b = Math.max(a + 1, Math.round(+n.q1 * TPQ));
-      const pitch = Math.max(0, Math.min(127, Math.round(+n.pitch + (+(opts.transpose || 0))));
+      const pitch = Math.max(0, Math.min(127, Math.round(+n.pitch + (+(opts.transpose || 0)))));
       if (n.lyric) melody.push({ t: a, o: 0, bytes: meta(0x05, Array.from(enc.encode(String(n.lyric)))) });
       melody.push(
         { t: a, o: 1, bytes: [0x90, pitch, 92] },
