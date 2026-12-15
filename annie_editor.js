@@ -252,16 +252,22 @@ const AnnieEditor = (() => {
 
   function applyBulkLyrics(text) {
     const song = getTargetSong();
-    if (!song) return;
+    if (!song) return false;
     const toks = Score.lyricTokens(text || '');
-    if (!toks.length) { setStatus('적용할 가사 글자가 없어요.'); return; }
-    snapshot();
+    if (!toks.length) { setStatus('적용할 가사 글자가 없어요.'); return false; }
     const sorted = song.notes.slice().sort((a, b) => a.u0 - b.u0);
-    sorted.forEach((n, i) => {
-      const t = toks[i]?.t || '';
-      n.lyric = (t === '-' || t === '~' || t === '_') ? '' : t;
+    if (!sorted.length) { setStatus('먼저 음표를 입력해 주세요.'); return false; }
+    if (toks.length > sorted.length) {
+      setStatus('가사 '+toks.length+'음절에 음표 '+sorted.length+'개 — 음표가 부족해요. 기존 가사는 변경하지 않았어요.');
+      return false;
+    }
+    snapshot();
+    toks.forEach((token, i) => {
+      const t = token.t || '';
+      sorted[i].lyric = (t === '-' || t === '~' || t === '_') ? '' : t;
     });
-    commitRender(`가사 ${Math.min(toks.length, sorted.length)}음절을 악보 음표에 순서대로 적용했어요.`);
+    commitRender('가사 '+toks.length+'음절 적용. 나머지 음표의 기존 가사는 유지했어요.');
+    return true;
   }
 
   function playPreview() {
@@ -526,8 +532,8 @@ const AnnieEditor = (() => {
 
     const lm = q.match(/^가사\s*(?:적용|입력)?[:：]\s*(.+)$/);
     if (lm) {
-      applyBulkLyrics(lm[1]);
-      addChat('annie', '입력하신 가사를 악보 음표에 순서대로 붙였어요!');
+      const applied = applyBulkLyrics(lm[1]);
+      addChat('annie', applied ? '입력하신 가사를 악보 음표에 순서대로 붙였어요!' : '가사를 적용하지 못했어요. 악보 편집 상태 메시지를 확인해 주세요.');
       return;
     }
 
