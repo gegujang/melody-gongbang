@@ -552,7 +552,7 @@ const App = (() => {
       const mk = DSP.checkKeyWithMelody(notes, H.key);
       if (mk) { H.keyChroma = H.keyName; H.key = { tonic: mk.tonic, mode: mk.mode, r: mk.r }; H.keyName = DSP.keyName(H.key); H.fifths = DSP.keyFifths(H.key); log('key corrected by melody', H.keyChroma, '->', H.keyName); }
     }
-    const snapped = Score.snapToKey(notes, H.key);
+    const snapped = opts.pitchMode === 'preserve' ? 0 : Score.snapToKey(notes, H.key);
     const r = buildSong(H, notes, opts.title || file.name.replace(/\.[^.]+$/, ''), 1, typed);
     mark('total'); // 분석이 끝난 시점 (악보 그리기 전) — '걸린 시간' 칸에 바로 보이도록 먼저 기록
     const showChords = opts.kind !== 'vocal';
@@ -850,7 +850,7 @@ const App = (() => {
       $('b1go').disabled = true;
       try {
         if (xfile) await makeScoreXML(file, xtext, xparsed, { partId: $('o1part').value, lyr: $('o1lyr').value, title: $('o1title').value, lyricsText: $('o1lyrtext').value, xname: xfile.name });
-        else await makeScore(file, { kind: $('o1kind').value, sep: $('o1sep').value, lyr: $('o1lyr').value, title: $('o1title').value, lyricsText: $('o1lyrtext').value });
+        else await makeScore(file, { pitchMode: $('o1pitchMode')?.value || 'scale', kind: $('o1kind').value, sep: $('o1sep').value, lyr: $('o1lyr').value, title: $('o1title').value, lyricsText: $('o1lyrtext').value });
       }
       catch (e) { log('t1 error', e.stack || e.message); showError('p1', e, () => $('b1go').click()); T.results.error1 = e.message; T.results.error1Friendly = friendly(e).text; }
       $('b1go').disabled = false;
