@@ -355,12 +355,13 @@ const DSP = (() => {
   // ---------------- YIN pitch tracking (monophonic voice)
   async function yinPitch(x, sr, hop, onp, P = {}) {
     const W = 512, tauMin = Math.floor(sr / (P.fmax ?? 1000)), tauMax = Math.ceil(sr / (P.fmin ?? 65));
-    const nf = Math.floor((x.length - W - tauMax) / hop);
+    const nf = Math.max(0, Math.floor((x.length - W - tauMax) / hop) + 1);
     const f0 = new Float32Array(Math.max(0, nf)), conf = new Float32Array(Math.max(0, nf)), rms = new Float32Array(Math.max(0, nf));
     const d = new Float32Array(tauMax + 1);
     for (let f = 0; f < nf; f++) {
       const o = f * hop;
       let e = 0; for (let i = 0; i < W; i++) e += x[o + i] * x[o + i]; rms[f] = Math.sqrt(e / W);
+      if ((f & 255) === 0) { onp && onp(f / nf); await sleep0(); }
       if (rms[f] < 1e-4) { f0[f] = 0; conf[f] = 0; continue; }
       for (let tau = 1; tau <= tauMax; tau++) { let s = 0; for (let i = 0; i < W; i++) { const v = x[o + i] - x[o + i + tau]; s += v * v; } d[tau] = s; }
       let run = 0, best = -1; d[0] = 1;
@@ -374,8 +375,8 @@ const DSP = (() => {
       const a = d[best - 1], b = d[best], c = d[best + 1] ?? b; const den = a - 2 * b + c;
       const t = best + (den !== 0 ? 0.5 * (a - c) / den : 0);
       f0[f] = sr / t; conf[f] = 1 - b;
-      if ((f & 255) === 0) { onp && onp(f / nf); await sleep0(); }
     }
+    onp && onp(1);
     return { f0, conf, rms, hop, sr };
   }
   function highpass(x, sr, fc) { // 2nd-order Butterworth, in place
