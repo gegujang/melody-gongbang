@@ -318,7 +318,7 @@ const Form = (() => {
     } else {
       // 태그 없음: 선율이 닮은 마디 줄 찾기 (대각선)
       const S = []; for (let i = 0; i < nBars; i++) { S.push([]); for (let j = 0; j < nBars; j++) S[i].push(j > i ? barSim(song, i, j) : null); }
-      for (let d = 4; d < nBars - 3; d++) {
+      for (let d = 2; d <= nBars - 2; d++) {
         let i = 0;
         while (i + d < nBars) {
           const v = S[i][i + d];
@@ -327,7 +327,7 @@ const Form = (() => {
           while (j + d < nBars && (S[j][j + d] == null || S[j][j + d] >= 0.34)) { vals.push(S[j][j + d] ?? 0.5); j++; }
           while (j > i && (S[j - 1][j - 1 + d] == null)) { j--; vals.pop(); } // 끝의 빈 마디는 뺌
           const L = Math.min(j - i, d);
-          if (L >= 4) cands.push({ a: i, L1: L, b: i + d, L2: L, kind: 'auto', desc: `${name(i, L)} ↔ ${name(i + d, L)}`, gapInst: 0 });
+          if (L >= 4 || (L >= 2 && d === L && blockSim(song, i, i + d, L).sim >= 0.98 && lyricMap(song, i, i + d, L).fit === 1)) cands.push({ a: i, L1: L, b: i + d, L2: L, kind: 'auto', desc: `${name(i, L)} ↔ ${name(i + d, L)}`, gapInst: 0 });
           i = Math.max(j, i + 1);
         }
       }
@@ -383,7 +383,7 @@ const Form = (() => {
       plans.push(p);
       log.push(`✔ ${p.head} → ${p.kind === 'ds' ? 'D.S. al Coda 로 접음 (𝄋 ' + (p.a + 1) + '마디 · To Coda ' + (p.a + p.L) + '마디 끝 · 𝄌 Coda ' + (p.b + p.L + 1) + '마디)' : '되돌이표로 접음' + (p.e || p.gap ? ' (1·2번 괄호)' : '')}`);
     }
-    if (!cands.length) log.push(marks ? '반복되는 같은 이름의 구간이 없어요.' : '선율이 되풀이되는 긴 구간(4마디 이상)을 찾지 못했어요.');
+    if (!cands.length) log.push(marks ? '반복되는 같은 이름의 구간이 없어요.' : '선율이 되풀이되는 구간(일반 4마디 이상, 인접한 거의 동일한 구간은 2마디 이상)을 찾지 못했어요.');
     return { plans: plans.sort((x, y) => x.a - y.a), log };
   }
   /** 접기: song(펼친) + plans → {song(접힌), marks:{bar:{...}}, map:[{bar,pass}] (펼친 마디 → 접힌 마디), keep} */
