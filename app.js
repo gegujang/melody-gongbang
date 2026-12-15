@@ -528,7 +528,8 @@ const App = (() => {
       try {
         const v16 = await DSP.resampleArray(vocal22, 22050, 16000);
         const r = await Lyrics.transcribe(v16, lyrModel, (l, f, x) => P(typed ? l.replace('가사 듣는 중', '가사 시각 맞추는 중') : l, sub('lyr', f), x), { fixed: !stems && opts.kind !== 'vocal' });
-        words = r.words; lyrText = r.text; lyrInfo = { model: r.model, device: r.device, chunks: r.chunks, secs: +r.secs.toFixed(1) }; mark('lyrics');
+        words = r.words; lyrText = r.text; lyrInfo = { model: r.model, device: r.device, chunks: r.chunks, failedChunks: r.failedChunks || 0, secs: +r.secs.toFixed(1) }; mark('lyrics');
+        if (r.failedChunks || !words.length) warn('w1', r.failedChunks ? '가사 인식 실패 구간 '+r.failedChunks+'개 — 일부 가사가 빠질 수 있어요.' : '인식된 가사가 없어요. 보컬 분리와 모델 설정을 확인하거나 원래 가사를 입력해 주세요.', true);
       } catch (e) { log('lyrics fail', e.message); warn('w1', '가사 받아쓰기는 건너뛰고 계속했어요. ' + friendly(e).text, true); T.results.lyrFail = e.message; }
     }
     let syl = Score.toSyllables(words), typedInfo = null;
