@@ -430,9 +430,14 @@ const Score = (() => {
       throw new Error('먼저 악보를 불러오고 반주를 만들어 주세요.');
     }
     const TPQ = 480, enc = new TextEncoder();
-    const bpm = Math.max(1, Math.min(1000, +(arrangement.bpm || song.bpm || 90)));
+    const declaredBpm = Math.max(1, Math.min(1000, +(arrangement.bpm || song.bpm || 90)));
+    // MIDI event ticks are calculated from spq (seconds per quarter note).
+    // Use the same value for the MIDI tempo event so Cubase playback speed
+    // matches the arrangement's rendered timing even after tempo changes.
+    const spq = Number.isFinite(+arrangement.spq) && +arrangement.spq > 0 ? +arrangement.spq : 60 / declaredBpm;
+    const bpm = Math.max(1, Math.min(1000, 60 / spq));
     const countIn = Math.max(0, +(arrangement.countIn || 0));
-    const spq = +(arrangement.spq || 60 / bpm);
+
     const toTick = seconds => Math.max(0, Math.round((seconds - countIn) / spq * TPQ));
     const nameMeta = name => meta(0x03, Array.from(enc.encode(name)));
     const tempo = Math.round(60000000 / bpm);
