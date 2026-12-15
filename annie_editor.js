@@ -357,6 +357,35 @@ const AnnieEditor = (() => {
 
     if (/되돌리|취소|undo/i.test(q)) { undo(); return; }
 
+    // Explicit, reversible lead-sheet cleanup. Keep pitch, lyrics, chords and tempo.
+    if (/^(리드시트|단선율)\s*(정리|변환)(해\s*줘)?[.!]?$/i.test(q)) {
+      const notes = (song.notes || []).slice().sort((a,b) => a.u0-b.u0 || b.pitch-a.pitch || b.u1-a.u1);
+      if (!notes.length) { addChat('annie', '정리할 음표가 없어요.'); return; }
+      const out = [];
+      for (const n of notes) {
+        if (!Number.isFinite(n.u0) || !Number.isFinite(n.u1) || n.u1 <= n.u0) continue;
+        const last = out[out.length-1];
+        if (last && last.u0 === n.u0) continue;
+        if (last && last.u1 > n.u0) last.u1 = n.u0;
+        out.push({...n});
+      }
+      if (!out.length) { addChat('annie', '유효한 음표가 없어요.'); return; }
+      snapshot();
+      song.notes = out;
+      selNoteIdx = -1;
+      commitRender('리드시트 단선율 정리 완료');
+      addChat('annie', '동시에 시작한 음표 중 높은 음을 선택하고 겹친 음표 길이를 정리했어요. 남은 음표의 음정과 가사, 코드, BPM은 유지했어요. 원곡과 비교하고 필요하면 되돌리기를 눌러 주세요.');
+      return;
+    }
+    if (/^(리드시트|단선율)\s*점검(해\s*줘)?[.!]?$/i.test(q)) {
+      const notes = (song.notes || []).slice().sort((a,b) => a.u0-b.u0);
+      let end = -Infinity, overlaps = 0;
+      for (const n of notes) { if (n.u0 < end) overlaps++; end = Math.max(end,n.u1); }
+      addChat('annie', '리드시트 점검: 음표 '+notes.length+'개, 겹치는 음표 '+overlaps+'개, 가사 있는 음표 '+notes.filter(n=>n.lyric).length+'개, 코드 '+(song.chords||[]).length+'개. BPM '+song.bpm+'. 악보는 변경하지 않았어요.');
+      return;
+    }
+
+
     if (/분석|무슨\s*키|몇\s*마디|구조/i.test(q)) {
       const nb = nBarsOf(song);
       const key = DSP.keyName({ tonic: FIFTHS_TONIC[String(song.fifths || 0)] ?? 0, mode: song.mode || 'major' });
@@ -493,7 +522,7 @@ const AnnieEditor = (() => {
       <div class="ae-wrap">
         <div class="ae-head">
           <div>
-            <b>🎼 Songscription 스튜디오 — 악보 작성 · 피아노롤 · 가사 · 코드 · 되돌이표 · Annie AI</b>
+            <b>🎼 멜로디공방 리드시트 스튜디오 — 악보 작성 · 피아노롤 · 가사 · 코드 · 되돌이표 · Annie AI</b>
             <div class="ae-status" id="aeStatus">건반 클릭 또는 컴퓨터 키보드(A–K)로 음표를 입력하고, 가사·코드·되돌이표를 바로 편집하세요.</div>
           </div>
           <div class="ae-head-btns">
@@ -563,6 +592,8 @@ const AnnieEditor = (() => {
             <div class="ae-lbl">🤖 Annie AI 악보 어시스턴트</div>
             <div class="ae-chips" id="aeChips">
               <button class="btn" data-q="이 곡 분석해줘">곡 분석</button>
+              <button class="btn" data-q="리드시트 점검">리드시트 점검</button>
+              <button class="btn" data-q="리드시트 정리">단선율 정리</button>
               <button class="btn" data-q="+2반음 올려줘">+2반키</button>
               <button class="btn" data-q="템포 110">템포 110</button>
               <button class="btn" data-q="전주 4마디 추가">+전주 4마디</button>
