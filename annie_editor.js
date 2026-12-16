@@ -36,6 +36,7 @@ const AnnieEditor = (() => {
 
   let curDur = 4;
   let curBar = 0;
+  let restCursor = null;
   let selNoteIdx = -1;
   let insertMode = 'append';
   let undoStack = [];
@@ -75,6 +76,7 @@ const AnnieEditor = (() => {
       undoOwner = S;
       undoStack = [];
       curBar = 0;
+      restCursor = null;
       selNoteIdx = -1;
       updateUndoBtn();
     }
@@ -96,6 +98,7 @@ const AnnieEditor = (() => {
     if (!undoStack.length) { addChat('annie', '되돌릴 이전 작업이 없어요.'); return; }
     const S = App.state.t1;
     const prev = JSON.parse(undoStack.pop());
+    restCursor = null;
     S.shown = prev;
     S.song = prev;
     selNoteIdx = -1;
@@ -145,15 +148,11 @@ const AnnieEditor = (() => {
       commitRender(`${midiName(midi)} 음정으로 수정했어요.`);
       return;
     }
-    const barStart = curBar * bl, barEnd = barStart + bl;
-    const barNotes = song.notes.filter(n => n.u0 >= barStart && n.u0 < barEnd).sort((a, b) => a.u0 - b.u0);
-    let cursor = barNotes.length ? Math.max(...barNotes.map(n => n.u1)) : barStart;
-    if (cursor >= barEnd) {
-      curBar++;
-      if (curBar >= nBarsOf(song)) song.nBars = curBar + 1;
-      cursor = curBar * bl;
-    }
+    let cursor = appendCursor(song);
+    curBar = Math.floor(cursor / bl);
     const u1 = Math.min(cursor + curDur, (curBar + 1) * bl);
+    song.nBars = Math.max(nBarsOf(song), curBar + 1);
+    restCursor = null;
     const note = { u0: cursor, u1, pitch: midi, lyric: '' };
     song.notes.push(note);
     song.notes.sort((a, b) => a.u0 - b.u0);
@@ -162,19 +161,35 @@ const AnnieEditor = (() => {
     commitRender(`${curBar + 1}마디에 ${midiName(midi)} 추가`);
   }
 
-  function addRestAtCursor() {
-    const song = getTargetSong();
-    if (!song) return;
-    const bl = barLenOf(song);
-    const barStart = curBar * bl, barEnd = barStart + bl;
-    const barNotes = song.notes.filter(n => n.u0 >= barStart && n.u0 < barEnd);
-    const cursor = barNotes.length ? Math.max(...barNotes.map(n => n.u1)) : barStart;
-    if (cursor + curDur >= barEnd) {
-      curBar++;
-      if (curBar >= nBarsOf(song)) { snapshot(); song.nBars = curBar + 1; commitRender('새 마디 추가'); return; }
+  function appendCursor(song) {
+    const bl=barLenOf(song), start=curBar*bl;
+    let cursor=Math.max(start, restCursor === null ? start : restCursor);
+    // Skip existing notes in the selected bar, including sustained notes.
+    for (const n of song.notes) {
+      if(n.u0 < start+bl && n.u1 > start) cursor=Math.max(cursor,n.u1);
     }
-    setStatus(`쉼표(${curDur / 4}박) 이동 완료`);
-    renderPanel();
+    // Never insert into an occupied later bar.
+    let changed=true;
+    while(changed) {
+      changed=false;
+      for(const n of song.notes) {
+        if(n.u0 < cursor+Math.min(curDur,bl-cursor%bl) && n.u1>cursor) {
+          cursor=n.u1; changed=true;
+        }
+      }
+    }
+    return cursor;
+  }
+  function addRestAtCursor() {
+    const song=getTargetSong(); if(!song) return;
+    const bl=barLenOf(song);
+    restCursor=appendCursor(song)+curDur;
+    curBar=Math.floor(restCursor/bl);
+    if(curBar>=nBarsOf(song)) {
+      snapshot(); song.nBars=curBar+1;
+      commitRender('쉼표 입력 위치 이동');
+    } else renderPanel();
+    setStatus('쉼표 '+curDur/4+'박 예약: 다음 음표는 '+(curBar+1)+'마디에 입력됩니다.');
   }
 
   function tidyScore() {
@@ -815,7 +830,7 @@ const AnnieEditor = (() => {
       const chTxt = ch ? DSP.pcName(ch.root, song.fifths) + ch.q : '';
       return `<button class="ae-bar ${i === curBar ? 'on' : ''}" data-b="${i}"><b>${i + 1}</b>${chTxt ? `<small>${chTxt}</small>` : ''}${tag ? `<span class="ae-btag">${tag}</span>` : ''}</button>`;
     }).join('');
-    $('aeBars').querySelectorAll('[data-b]').forEach(b => b.onclick = () => { curBar = +b.dataset.b; renderPanel(); });
+    $('aeBars').querySelectorAll('[data-b]').forEach(b => b.onclick = () => { curBar = +b.dataset.b; restCursor = null; renderPanel(); });
 
     const s = curBar * bl, e = s + bl;
     const barNotes = song.notes.map((n, idx) => ({ n, idx })).filter(x => x.n.u0 >= s && x.n.u0 < e);
