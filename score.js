@@ -661,10 +661,13 @@ const Score = (() => {
 
   // chords from melody when the score has none: best diatonic triad per bar
   function chordsFromMelody(sc) {
-    const tonic = sc.mode === 'minor' ? ((([0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12]) + 9) % 12) : [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12];
-    const majTon = sc.mode === 'minor' ? (tonic + 3) % 12 : tonic;
-    const cands = [[0, ''], [5, ''], [7, ''], [9, 'm'], [2, 'm'], [4, 'm'], [7, '7']].map(([r, q]) => ({ root: (majTon + r) % 12, q }));
+    const minor = sc.mode === 'minor';
+    const major = ((Number(sc.fifths || 0)*7)%12+12)%12;
+    const tonic = (major + (minor ? 9 : 0))%12;
+    const degrees = minor ? [[0,'m'],[5,'m'],[7,'m'],[7,'7'],[3,''],[8,''],[10,'']] : [[0,''],[5,''],[7,''],[9,'m'],[2,'m'],[4,'m'],[7,'7']];
+    const cands = degrees.map(([r,q])=>({root:(tonic+r)%12,q}));
     const out = [], barQ = sc.meter * 4 / (sc.beatType || 4);
+    if (!Number.isFinite(barQ) || barQ <= 0 || !Number.isFinite(sc.lengthQ)) return out;
     for (let b = 0; b * barQ < sc.lengthQ; b++) {
       const a = b * barQ, e = a + barQ, w = new Float32Array(12);
       for (const n of sc.notes) { const o = Math.min(e, n.q1) - Math.max(a, n.q0); if (o > 0) w[n.pitch % 12] += o * (n.q0 >= a && (n.q0 - a) % 1 === 0 ? 1.5 : 1); }
