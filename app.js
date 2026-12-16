@@ -543,7 +543,7 @@ const App = (() => {
     }
     if (syl.length) notes = Score.splitForSyllables(notes, syl);
     const placed = Score.alignSyllables(notes, syl, typed ? { skip: 6, cap: 2.5 } : {});
-    const oct = Score.fixOctaves(notes, useSimple); // 간이 방식(분리 없음)은 예전처럼 구절 옥타브 정리를 씀 — 41곡 시험은 깨끗한 목소리에서만 했음
+    const oct = opts.pitchMode === 'preserve' ? 0 : Score.fixOctaves(notes, useSimple); // 간이 방식(분리 없음)은 예전처럼 구절 옥타브 정리를 씀 — 41곡 시험은 깨끗한 목소리에서만 했음
     if (opts.kind === 'vocal' && notes.length > 20) { // 보컬만: 반주가 없으니 멜로디 음으로 조성(조표)을 정함
       const k = DSP.keyFromNotes(notes); H.keyChroma = H.keyName;
       H.key = { tonic: k.tonic, mode: k.mode, r: k.r }; H.keyName = DSP.keyName(H.key); H.fifths = DSP.keyFifths(H.key);
