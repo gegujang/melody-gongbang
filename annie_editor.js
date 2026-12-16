@@ -88,7 +88,7 @@ const AnnieEditor = (() => {
   function snapshot() {
     const song = getTargetSong();
     if (!song) return;
-    undoStack.push(JSON.stringify(song));
+    undoStack.push(JSON.stringify({ song, curBar, restCursor }));
     if (undoStack.length > 40) undoStack.shift();
     updateUndoBtn();
   }
@@ -97,8 +97,10 @@ const AnnieEditor = (() => {
     if (!getTargetSong()) return;
     if (!undoStack.length) { addChat('annie', '되돌릴 이전 작업이 없어요.'); return; }
     const S = App.state.t1;
-    const prev = JSON.parse(undoStack.pop());
-    restCursor = null;
+    const saved = JSON.parse(undoStack.pop());
+    const prev = saved.song;
+    curBar = saved.curBar;
+    restCursor = saved.restCursor;
     S.shown = prev;
     S.song = prev;
     selNoteIdx = -1;
@@ -183,10 +185,11 @@ const AnnieEditor = (() => {
   function addRestAtCursor() {
     const song=getTargetSong(); if(!song) return;
     const bl=barLenOf(song);
+    snapshot();
     restCursor=appendCursor(song)+curDur;
     curBar=Math.floor(restCursor/bl);
     if(curBar>=nBarsOf(song)) {
-      snapshot(); song.nBars=curBar+1;
+      song.nBars=curBar+1;
       commitRender('쉼표 입력 위치 이동');
     } else renderPanel();
     setStatus('쉼표 '+curDur/4+'박 예약: 다음 음표는 '+(curBar+1)+'마디에 입력됩니다.');
