@@ -243,11 +243,18 @@ const AnnieEditor = (() => {
   function canShift(notes, semi) {
     return Number.isInteger(semi) && notes.every(n => Number.isInteger(n.pitch) && n.pitch+semi>=0 && n.pitch+semi<=127);
   }
+  function progressionTonic(song) {
+    // Existing progression templates use major-scale degrees; use relative major for minor songs.
+    return (songTonic(song) + (song.mode === 'minor' ? 3 : 0)) % 12;
+  }
+  function chordDegrees(song) {
+    return song.mode === 'minor' ? [[0,'m'],[2,'dim'],[3,''],[5,'m'],[7,'m'],[7,'7'],[8,''],[10,'']] : [[0,''],[2,'m'],[4,'m'],[5,''],[7,''],[7,'7'],[9,'m'],[11,'dim']];
+  }
   function applyProgression(key) {
     const song = getTargetSong(), p = PROGS[key];
     if (!song || !p) return;
     snapshot();
-    const tonic = songTonic(song);
+    const tonic = progressionTonic(song);
     const bl = barLenOf(song), nb = nBarsOf(song);
     song.chords = [];
     for (let b = 0; b < nb; b++) {
@@ -561,7 +568,7 @@ const AnnieEditor = (() => {
         song.notes.forEach(n => { n.pitch += semi; });
         song.chords.forEach(c => { c.root = ((c.root + semi) % 12 + 12) % 12; });
         const curTonic = songTonic(song);
-        const newTonic = (curTonic + semi + 120) % 12;
+        const newTonic = ((curTonic + semi) % 12 + 12) % 12;
         song.fifths = DSP.keyFifths({ tonic: newTonic, mode: song.mode || 'major' });
         commitRender(`${semi > 0 ? '+' : ''}${semi}반음 조옮김 완료`);
         addChat('annie', `${semi > 0 ? '+' : ''}${semi}반음 조옮김(${DSP.keyName({ tonic: newTonic, mode: song.mode || 'major' })})을 악보·코드에 모두 적용했어요!`);
@@ -880,7 +887,7 @@ const AnnieEditor = (() => {
     }
 
     const tonic = songTonic(song);
-    const degs = [[0, ''], [2, 'm'], [4, 'm'], [5, ''], [7, ''], [7, '7'], [9, 'm'], [11, 'dim']];
+    const degs = chordDegrees(song);
     $('aeChords').innerHTML = degs.map(([d, q]) => {
       const r = (tonic + d) % 12;
       return `<button class="btn" data-cr="${r}" data-cq="${q}">${DSP.pcName(r, song.fifths)}${q}</button>`;
