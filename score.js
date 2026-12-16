@@ -118,7 +118,7 @@ const Score = (() => {
       if (n.u1 <= n.u0) n.u1 = n.u0 + 1;
       const last = out[out.length - 1];
       if (last && n.u0 <= last.u0) { // same slot: keep the one with lyric or longer
-        if (keepLyr && last.lyric && n.lyric) { // 2.2단계: 가사 글자가 둘 다 있으면 뒤 음을 16분 하나 뒤로 (글자를 잃지 않게)
+        if (preserveRhythm || (keepLyr && last.lyric && n.lyric)) { // 2.2단계: 가사 글자가 둘 다 있으면 뒤 음을 16분 하나 뒤로 (글자를 잃지 않게)
           n.u0 = last.u0 + 1; if (n.u1 <= n.u0) n.u1 = n.u0 + 1; last.u1 = n.u0; out.push(n); continue;
         }
         if (!last.lyric && (n.lyric || n.u1 - n.u0 > last.u1 - last.u0)) out[out.length - 1] = n;
