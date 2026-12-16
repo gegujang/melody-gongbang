@@ -17,3 +17,6 @@ jobs:
       - run: node tests/annie-regression.cjs
 
       - run: node --check app.js && node --check score.js && node tests/score-preserve.cjs
+
+      - run: node --check synth.js && node tests/arrangement-regression.cjs
+      - run: node tests/coi-regression.cjs

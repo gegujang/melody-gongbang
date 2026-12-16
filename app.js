@@ -1327,7 +1327,7 @@ const App = (() => {
     const normChs = await Mix.normalizeLimit(Mix.toStereo(buf, buf.length), -14, -1, f => prog('p3', '반주 음량 최적화 (−14 LUFS)', 0.8 + 0.15 * f));
     buf = Mix.arrToBuffer(normChs, buf.sampleRate);
     renderK3InstBar(sc, title, opts);
-    const spq = A.spq, T0 = A.countIn, ms = sc.measureStarts, order = sc.unroll ? sc.unroll.order : ms.map((_, i) => [i + 1, 1]);
+    const spq = A.spq, T0 = A.countIn, ms = Score.arrangementBarStarts(sc), order = sc.unroll ? sc.unroll.order : ms.map((_, i) => [i + 1, 1]);
     const chords = (sc.chords.length ? sc.chords : Score.chordsFromMelody(sc)).slice().sort((a, b) => a.q4 - b.q4);
     const keyTonicMaj = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12];
     const name = c => DSP.pcName(c.root, sc.fifths) + c.q;
@@ -1344,7 +1344,7 @@ const App = (() => {
     finalLines = customLyr.lines; syls = customLyr.syls || syls;
     const H = { bpm: sc.bpm, keyName: sc.mode === 'minor' ? DSP.pcName((keyTonicMaj + 9) % 12, sc.fifths) + 'm' : DSP.pcName(keyTonicMaj, sc.fifths), fifths: sc.fifths, meter: sc.meter };
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
-    progDone('p3', `악보 반주 준비 완료 — ${secs}초 · 템포 ${Math.round(sc.bpm)} · 키 ${H.keyName} · ${sc.meter}/4 · 악보 ${sc.unroll ? sc.unroll.printedBars : bars.length}마디 → 연주 ${bars.length}마디${sc.unroll && sc.unroll.folded ? ' (되돌이표·D.S. 펼침)' : ''}`);
+    progDone('p3', `악보 반주 준비 완료 — ${secs}초 · 템포 ${Math.round(sc.bpm)} · 키 ${H.keyName} · ${sc.meter}/${sc.beatType || 4} · 악보 ${sc.unroll ? sc.unroll.printedBars : bars.length}마디 → 연주 ${bars.length}마디${sc.unroll && sc.unroll.folded ? ' (되돌이표·D.S. 펼침)' : ''}`);
     T.results.banjugi = { fromScore: true, bpm: sc.bpm, key: H.keyName, meter: sc.meter, bars: bars.length, printedBars: sc.unroll ? sc.unroll.printedBars : null, folded: sc.unroll ? sc.unroll.folded : false, order: order.map(o => o.join(':')).join(' '), syls: syls.length, secs: +secs };
     return { buf, H, bars, lines: finalLines, syls, title, acc: null, fromScore: true, xml: sc._xml || (state.t1 && state.t1.xml) || null };
   }

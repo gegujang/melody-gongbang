@@ -205,6 +205,8 @@ const Synth = (() => {
 
   const STYLES = {
     ballad:  { label: '발라드',       inst: ['piano', 'strings', 'bass', 'percussion'], drums: 'soft' },
+    folkrock: { label: '포크 록', inst: ['guitar', 'piano', 'bass', 'percussion'], drums: 'soft' },
+    rockballad: { label: '록 발라드', inst: ['piano', 'eguitar', 'strings', 'bass'], drums: 'rock' },
     trot:    { label: '트로트',       inst: ['accordion', 'guitar', 'bass', 'percussion'], drums: 'trot' },
     waltz:   { label: '왈츠 (3/4)',   inst: ['piano', 'strings', 'bass'], drums: 'waltz' },
     poprock: { label: '팝 록',        inst: ['epiano', 'eguitar', 'guitar', 'bass', 'percussion'], drums: 'rock' },
@@ -220,28 +222,78 @@ const Synth = (() => {
   }
   function voice(c, lo) { return chordTones(c).map(pc => lo + ((pc - lo) % 12 + 12) % 12).sort((a, b) => a - b); }
 
-  function arrange(sc, opts) {
-    const st = STYLES[opts.style] || STYLES.ballad, meter = sc.meter || 4, bpm = sc.bpm * (opts.tempoPct || 100) / 100, spq = 60 / bpm;
-    const tr = opts.transpose || 0, ev = [], drum = [];
-    const countIn = (opts.countInBars ?? 1) * meter * spq;
-    const barQ = meter * 4 / (sc.beatType || 4), nBars = Math.ceil((sc.lengthQ || barQ) / barQ);
+  function arrange(sc, opts = {}) {
+    const style = Object.hasOwn(STYLES, opts.style) ? opts.style : 'ballad';
+    const st = STYLES[style], meter = Number(sc.meter ?? 4), beatQ = 4 / Number(sc.beatType ?? 4);
+    const bpm = Number(sc.bpm) * Number(opts.tempoPct ?? 100) / 100, spq = 60 / bpm;
+    const tr = Number(opts.transpose ?? 0), ev = [], drum = [], countBars = Number(opts.countInBars ?? 1);
+    const len = Number(sc.lengthQ);
+    if (!Number.isInteger(meter) || meter <= 0 || ![4, 2, 1, 0.5, 0.25, 0.125].includes(beatQ) || !Number.isFinite(bpm) || bpm <= 0 || !Number.isInteger(countBars) || countBars < 0 || !Number.isInteger(tr) || !Number.isFinite(len) || len <= 0) throw new Error('악보의 박자, 템포, 길이 또는 조옮김 설정을 확인해 주세요.');
+    const starts = Score.arrangementBarStarts(sc);
+    if (!starts.length) throw new Error('악보에 연주할 마디가 없어요.');
+    if ((opts.melodyGuide || (opts.soloInst && opts.soloInst !== 'none')) && sc.notes.some(n => !Number.isInteger(n.pitch + tr) || n.pitch + tr < 0 || n.pitch + tr > 127)) throw new Error('조옮김한 멜로디가 MIDI 음역을 벗어나요.');
+    const countIn = countBars * meter * beatQ * spq;
     const chords = (sc.chords && sc.chords.length ? sc.chords : Score.chordsFromMelody(sc)).slice().sort((a, b) => a.q4 - b.q4);
-    const chordAt = q => { let c = chords[0]; for (const x of chords) { if (x.q4 <= q + 1e-6) c = x; else break; } return c ? { root: (c.root + tr + 120) % 12, q: c.q } : null; };
-    const T = q => countIn + q * spq;
+    const chordAt = q => { let c = chords[0]; for (const x of chords) { if (x.q4 <= q + 1e-6) c = x; else break; } return c ? { root: ((c.root + tr) % 12 + 12) % 12, q: c.q } : null; };
+    const time = q => countIn + q * spq;
     const on = k => opts.inst ? !!opts.inst[k] : st.inst.includes(k);
-    const add = (inst, q0, dq, p, vel, hum = true) => {
-      const dt = hum ? ((Math.sin(q0 * 13.7 + p) * 0.005)) : 0;
-      const dv = hum ? Math.round(Math.cos(q0 * 7.3 + p) * 4) : 0;
-      ev.push({ inst, t: Math.max(0, T(q0) + dt), d: dq * spq, p, v: Math.max(24, Math.min(127, vel + dv)) });
+    const sections = (sc.sections || []).filter(x => Number.isFinite(x.q4)).slice().sort((a, b) => a.q4 - b.q4);
+    const sectionAt = q => {
+      let label = ''; for (const x of sections) { if (x.q4 > q + 1e-6) break; label = String(x.label || '').toLowerCase(); }
+      if (/pre.?chorus|프리.?코러스/.test(label)) return 'build';
+      if (/chorus|후렴|サビ/.test(label)) return 'chorus';
+      if (/intro|전주/.test(label)) return 'intro';
+      if (/outro|ending|후주|엔딩/.test(label)) return 'outro';
+      if (/interlude|solo|간주/.test(label)) return 'interlude';
+      if (/verse|절|벌스/.test(label)) return 'verse';
+      if (/bridge|브리지|브릿지/.test(label)) return 'build';
+      return 'normal';
     };
-    for (let b = 0; b < nBars; b++) {
-      const q = b * barQ;
-      for (let beat = 0; beat < meter; beat++) {
-        const qq = q + beat, c = chordAt(qq); if (!c) continue;
+    const intensity = { intro: 0.72, verse: 0.86, build: 1.0, chorus: 1.14, interlude: 1.02, outro: 0.74, normal: 1 };
+    const emit = (inst, q0, dq, p, vel, hum = true, limit = len) => {
+      if (!INSTR[inst] || !Number.isFinite(q0) || !Number.isFinite(dq) || q0 < 0 || q0 >= limit || dq <= 0 || !Number.isInteger(p) || p < 0 || p > 127) return;
+      const dt = hum ? Math.sin(q0 * 13.7 + p) * 0.005 : 0;
+      const dv = hum ? Math.round(Math.cos(q0 * 7.3 + p) * 4) : 0;
+      const t = Math.max(countIn, time(q0) + dt), d = Math.min(dq * spq, time(limit) - t);
+      if (d > 0) ev.push({ inst, t, d, p, v: Math.max(1, Math.min(127, Math.round(vel + dv))) });
+    };
+    for (let b = 0; b < starts.length; b++) {
+      const q = starts[b], end = starts[b + 1] ?? len, section = sectionAt(q), gain = intensity[section];
+      const barBeats = (end - q) / beatQ;
+      for (let beat = 0; beat < barBeats - 1e-7; beat++) {
+        const qq = q + beat * beatQ, c = chordAt(qq); if (!c) continue;
         const v = voice(c, 55), vl = voice(c, 48), bassP = 36 + ((c.root - 36) % 12 + 12) % 12, fifth = bassP + 7;
         const isBarStart = beat === 0, half = meter === 4 && beat === 2;
-        const changed = beat === 0 || (chordAt(qq - 1) && chordAt(qq - 1).root !== c.root);
-        switch (opts.style) {
+        const prev = chordAt(qq - beatQ);
+        const changed = isBarStart || (prev && (prev.root !== c.root || prev.q !== c.q));
+        // Existing patterns are expressed in beats; convert offsets and note lengths to quarter notes.
+        const add = (inst, pos, d, p, vel, hum = true) => emit(inst, qq + (pos - qq) * beatQ, d * beatQ, p, vel * gain, hum, end);
+        const T = pos => time(qq + (pos - qq) * beatQ);
+        const hit = (pos, k, v = 1) => { const t = T(pos); if (t < time(end) - 1e-7) drum.push({ t, k, v: Math.min(1.25, v * gain) }); };
+        switch (style) {
+          case 'folkrock':
+            if (on('guitar')) {
+              const order = beat % 2 ? v.slice().reverse() : v;
+              order.forEach((p, i) => add('guitar', qq + i * 0.025, 0.55, p + 12, 76));
+              if (beat % 2 || section === 'chorus') v.forEach((p, i) => add('guitar', qq + 0.5 + i * 0.02, 0.36, p + 12, 63));
+            }
+            if (on('bass')) add('bass', qq, 0.87, beat % 2 === 0 ? bassP : fifth, 89);
+            if (on('piano') && (isBarStart || half || changed)) v.forEach(p => add('piano', qq, 1.8, p, 58));
+            if (on('strings') && (isBarStart || changed)) v.forEach(p => add('strings', qq, barBeats - beat, p + 12, 48));
+            if (on('eguitar') && half) add('eguitar', qq, 1.2, v[v.length - 1] + 12, 64);
+            break;
+          case 'rockballad': {
+            const full = section === 'chorus' || section === 'interlude' || section === 'normal';
+            if (on('piano')) { add('piano', qq, 0.5, v[beat % v.length] + 12, 74); add('piano', qq + 0.5, 0.48, v[(beat + 1) % v.length] + 12, 65); }
+            if (on('bass')) { add('bass', qq, full ? 0.45 : 0.92, bassP, 98); if (full) add('bass', qq + 0.5, 0.43, beat % 2 ? fifth : bassP, 83); }
+            if (on('eguitar')) {
+              if (full) { add('eguitar', qq, 0.48, bassP + 24, 91); add('eguitar', qq + 0.02, 0.45, fifth + 24, 85); }
+              else if (isBarStart || half || changed) v.forEach((p, i) => add('eguitar', qq + i * 0.02, 1.5, p + 12, 57));
+            }
+            if (on('strings') && (isBarStart || changed)) v.forEach(p => add('strings', qq, barBeats - beat, p + 12, full ? 62 : 49));
+            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.025, 0.84, p + 12, 61));
+            break;
+          }
           case 'trot':
             if (on('bass')) add('bass', qq, 0.9, beat % 2 === 0 ? bassP : (beat === 1 || beat === 3 ? fifth - 12 : bassP), 106);
             if (on('guitar')) v.forEach((p, idx) => add('guitar', qq + 0.5 + idx * 0.015, 0.4, p + 12, 78));
@@ -297,41 +349,41 @@ const Synth = (() => {
           add('percussion', qq, 0.25, beat === 0 ? 55 : 60, beat === 0 ? 85 : 65);
           add('percussion', qq + 0.5, 0.2, 76, 58);
         }
-        // 애드립 (Ad-lib): 매 2마디 끝 박자에 코드톤/펜타토닉 필인 릭 추가
-        if (opts.adlib && b % 2 === 1 && beat === meter - 1) {
-          const adInst = opts.soloInst && opts.soloInst !== 'none' ? opts.soloInst : (on('eguitar') ? 'eguitar' : on('wind') ? 'wind' : 'piano');
-          const baseP = 60 + ((c.root + 12) % 12);
-          add(adInst, qq, 0.45, baseP + 4, 78);
-          add(adInst, qq + 0.5, 0.45, baseP + 7, 84);
-          add(adInst, qq + 0.75, 0.35, baseP + 12, 88);
+        // Optional fills stay in the selected instrumentation and use actual chord tones.
+        if (opts.adlib && b % 2 === 1 && beat === Math.ceil(barBeats - 1e-7) - 1) {
+          const adInst = INSTR[opts.soloInst] ? opts.soloInst : ['eguitar', 'wind', 'piano', 'guitar', 'epiano'].find(on);
+          if (adInst) {
+            const tones = voice(c, 60);
+            add(adInst, qq, 0.42, tones[0], 78);
+            add(adInst, qq + 0.5, 0.25, tones[1], 84);
+            add(adInst, qq + 0.75, 0.20, tones[2], 88);
+          }
         }
-        const dk = opts.drums === false ? 'none' : st.drums;
-        if (dk !== 'none') {
-          const t = T(qq);
-          if (dk === 'rock') { drum.push({ t, k: 'hat' }, { t: T(qq + 0.5), k: 'hat' }); if (beat % 2 === 0) drum.push({ t, k: 'kick' }); else drum.push({ t, k: 'snare' }); if (beat === 2) drum.push({ t: T(qq + 0.5), k: 'kick' }); }
-          else if (dk === 'trot') { if (beat % 2 === 0) drum.push({ t, k: 'kick' }); else drum.push({ t: T(qq), k: 'snare' }); drum.push({ t: T(qq + 0.5), k: 'hat' }); }
-          else if (dk === 'waltz') { if (beat === 0) drum.push({ t, k: 'kick' }); else drum.push({ t, k: 'hat' }); }
-          else { if (beat === 0) drum.push({ t, k: 'kick', v: 0.65 }); if (beat === 2) drum.push({ t, k: 'rim', v: 0.55 }); drum.push({ t, k: 'hat', v: 0.38 }); }
-        }
+        let dk = opts.drums === false ? 'none' : st.drums;
+        if (style === 'rockballad' && ['intro', 'verse', 'outro'].includes(section) && dk !== 'none') dk = 'soft';
+        if (dk === 'rock') { hit(qq, 'hat'); hit(qq + 0.5, 'hat'); if (beat % 2 === 0) hit(qq, 'kick'); else hit(qq, 'snare'); if (beat === 2) hit(qq + 0.5, 'kick'); }
+        else if (dk === 'trot') { hit(qq, beat % 2 === 0 ? 'kick' : 'snare'); hit(qq + 0.5, 'hat'); }
+        else if (dk === 'waltz') { hit(qq, beat === 0 ? 'kick' : 'hat'); }
+        else if (dk !== 'none') { if (beat === 0) hit(qq, 'kick', 0.65); if (beat === 2) hit(qq, 'rim', 0.55); hit(qq, 'hat', 0.38); }
       }
     }
     // 멜로디 악기 연주
     if (opts.melodyGuide) {
       const mInst = opts.melodyInst && INSTR[opts.melodyInst] ? opts.melodyInst : 'flute';
-      for (const n of sc.notes) add(mInst, n.q0, Math.max(0.2, n.q1 - n.q0), n.pitch + tr, 84, false);
+      for (const n of sc.notes) emit(mInst, n.q0, n.q1 - n.q0, n.pitch + tr, 84, false);
     }
     // 악보 반주 솔로 악기 (멜로디를 한 옥타브 위/하모니 솔로 또는 전주/간주 솔로로 강조)
     if (opts.soloInst && opts.soloInst !== 'none' && INSTR[opts.soloInst]) {
       for (let idx = 0; idx < sc.notes.length; idx++) {
         const n = sc.notes[idx];
         if (idx % 2 === 0 || (n.q1 - n.q0) >= 1) {
-          add(opts.soloInst, n.q0, Math.max(0.25, n.q1 - n.q0), n.pitch + tr, 88, true);
+          emit(opts.soloInst, n.q0, n.q1 - n.q0, n.pitch + tr, 88, true);
         }
       }
     }
-    const clicks = []; for (let i = 0; i < (opts.countInBars ?? 1) * meter; i++) clicks.push({ t: i * spq, k: i % meter === 0 ? 'clickHi' : 'click' });
-    const dur = T(nBars * barQ) + 2.5;
-    return { ev: ev.filter(e => e.p > 0), drum, clicks, dur, countIn, bpm, spq };
+    const clicks = []; for (let i = 0; i < countBars * meter; i++) clicks.push({ t: i * beatQ * spq, k: i % meter === 0 ? 'clickHi' : 'click' });
+    const dur = time(len) + 2.5;
+    return { ev, drum, clicks, dur, countIn, bpm, spq };
   }
 
   function drumHit(ctx, out, t, k, vel = 1) {
@@ -562,3 +614,4 @@ const Synth = (() => {
   }
   return { INSTR, STYLES, arrange, renderAccomp, renderAccompFast, clickBuffer, renderGuideVoice, record, micSupport, loadInstrument };
 })();
+
