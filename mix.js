@@ -210,6 +210,18 @@ const Mix = (() => {
     }
     return new Blob([buf], { type: 'audio/wav' });
   }
+  // MIDI exports start at score time zero, not at the playback/recording count-in.
+  // Trim the same integer sample offset from every stem; keep the reverb tail and
+  // do not alter the original AudioBuffer used for playback or recording.
+  function stemWavBlob(audio, countIn) {
+    const fs = audio.sampleRate;
+    if (!Number.isFinite(fs) || fs <= 0 || !Number.isFinite(countIn) || countIn < 0) throw new Error('스템 내보내기 시간 정보가 올바르지 않아요.');
+    const start = Math.round(countIn * fs);
+    if (start >= audio.length) throw new Error('카운트인 뒤에 내보낼 오디오가 없어요.');
+    const left = audio.getChannelData(0).subarray(start);
+    const right = audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0).subarray(start);
+    return wavBlob([left, right], fs);
+  }
   let lameP = null;
   function loadLame() { return lameP || (lameP = App.loadScript('https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js').then(() => window.lamejs)); }
   async function mp3Blob(chs, fs = SR, kbps = 192, onp = () => { }) {
@@ -226,5 +238,5 @@ const Mix = (() => {
     return new Blob(out, { type: 'audio/mpeg' });
   }
 
-  return { SR, PRESETS, lufs, truePeakDb, samplePeakDb, limit, mixMaster, normalizeLimit, wavBlob, mp3Blob, arrToBuffer, toStereo, dB, loadLame };
+  return { SR, PRESETS, lufs, truePeakDb, samplePeakDb, limit, mixMaster, normalizeLimit, wavBlob, stemWavBlob, mp3Blob, arrToBuffer, toStereo, dB, loadLame };
 })();

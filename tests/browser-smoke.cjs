@@ -19,15 +19,17 @@ const { chromium } = require('playwright');
     assert.ok(styles.includes('folkrock') && styles.includes('rockballad'));
     const rendered = await page.evaluate(async () => {
       const sc = { bpm:120, meter:4, beatType:4, lengthQ:1, fifths:0, mode:'major', notes:[{q0:0,q1:1,pitch:60}], chords:[{q4:0,root:0,q:''}] };
-      const opts = {style:'folkrock',inst:{guitar:true},countInBars:0,drums:false,synthMode:'builtin'};
+      const opts = {style:'folkrock',inst:{guitar:true},countInBars:1,drums:false,synthMode:'builtin'};
       const A = Synth.arrange(sc,opts);
       const audio = await Synth.renderAccompFast(A,opts);
       const data = audio.getChannelData(0);
-      return {channels:audio.numberOfChannels,duration:audio.duration,finite:data.every(Number.isFinite),nonzero:data.some(x=>Math.abs(x)>0.0001)};
+      const wav = new DataView(await Mix.stemWavBlob(audio,A.countIn).arrayBuffer());
+      return {channels:audio.numberOfChannels,duration:audio.duration,finite:data.every(Number.isFinite),nonzero:data.some(x=>Math.abs(x)>0.0001),stemSeconds:wav.getUint32(40,true)/4/audio.sampleRate};
     });
     assert.equal(rendered.channels,2);
-    assert.ok(Math.abs(rendered.duration-3)<0.001);
+    assert.ok(Math.abs(rendered.duration-5)<0.001);
     assert.ok(rendered.finite && rendered.nonzero);
+    assert.ok(Math.abs(rendered.stemSeconds-3)<0.001);
     assert.deepEqual(errors,[]);
     console.log('Chromium startup, four workspace tabs, genre choices and built-in audio render passed (offline smoke)');
   } finally { await browser.close(); }

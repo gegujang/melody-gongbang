@@ -1732,6 +1732,8 @@ const App = (() => {
       if ($('b4MixStems')) $('b4MixStems').onclick = async () => {
         const btn = $('b4MixStems'); btn.disabled = true;
         try {
+          const arrangement = state.t4?.A;
+          if (!arrangement) throw new Error('먼저 반주를 만들어 주세요.');
           const isDry = stateMix.dryMode;
           const modeTxt = isDry ? 'Dry' : 'Wet';
           const list = await ensureAllTrackBuffers((l, f) => prog('p4', l, f * 0.5));
@@ -1739,11 +1741,12 @@ const App = (() => {
             const t = list[i];
             prog('p4', `Cubase용 스템 출력 (${i + 1}/${list.length}): ${t.label} [${modeTxt}]`, 0.5 + 0.5 * (i / list.length));
             const buf = await renderMixMaster(null, { soloTrackId: t.id, forceDry: isDry });
-            const blob = Mix.wavBlob([buf.getChannelData(0), buf.getChannelData(1)], buf.sampleRate);
+            if (state.t4?.A !== arrangement) throw new Error('반주가 바뀌었어요. 스템을 다시 저장해 주세요.');
+            const blob = Mix.stemWavBlob(buf, arrangement.countIn);
             saveFile(blob, `${safeName(state.t4?.title)}_${String(i + 1).padStart(2, '0')}_${t.label}_${modeTxt}.wav`, 'fb4');
             await new Promise(r => setTimeout(r, 250));
           }
-          progDone('p4', `Cubase용 악기별 WAV 스템 ${list.length}개 저장 완료 (${modeTxt} 모드)`);
+          progDone('p4', `Cubase용 악기별 WAV 스템 ${list.length}개 저장 완료 (${modeTxt} · MIDI 곡 시작점에 맞춤)`);
         } catch (e) { showError('p4', e); }
         btn.disabled = false;
       };
@@ -1843,14 +1846,15 @@ const App = (() => {
           const old = btn.textContent;
           const stemLabel = inst === 'drums' ? '드럼' : label;
           try {
-            const stemA = { ...S.A, ev: inst === 'drums' ? [] : S.A.ev.filter(e => e.inst === inst), drum: inst === 'drums' ? S.A.drum : [], clicks: [] };
+            const stemSource = S.A;
+            const stemA = { ...stemSource, ev: inst === 'drums' ? [] : S.A.ev.filter(e => e.inst === inst), drum: inst === 'drums' ? S.A.drum : [], clicks: [] };
             const stemOpts = { ...(S.opts || {}), clicksInMix: false };
             prog('p4', stemLabel + ' WAV 렌더링 중', 0);
             const audio = await Synth.renderAccompFast(stemA, stemOpts, (msg, f) => prog('p4', stemLabel + ' · ' + msg, f));
+            if (state.t4 !== S || S.A !== stemSource) throw new Error('반주가 바뀌었어요. 스템을 다시 저장해 주세요.');
             const trkObj = t4Mixer.getTrack(inst);
             if (trkObj) trkObj.buf = audio;
-            const channels = [audio.getChannelData(0), audio.getChannelData(1)];
-            const blob = Mix.wavBlob(channels, audio.sampleRate);
+            const blob = Mix.stemWavBlob(audio, stemSource.countIn);
             const suffix = inst === 'drums' ? '(드럼)' : '(' + stemLabel + ')';
             saveFile(blob, safeName(S.title) + suffix + '.wav', 'fb4');
             progDone('p4', stemLabel + ' WAV 저장 준비 완료 · ' + (blob.size / 1048576).toFixed(1) + ' MB');
