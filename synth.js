@@ -93,7 +93,7 @@ const Synth = (() => {
       const buf = new Float32Array(period);
       for (let p = 0; p < period; p++) buf[p] = (rand() * 2 - 1) * 0.55 + 0.45 * Math.sin(2 * Math.PI * p / period);
       let idx = 0, prev = 0, lp = 0;
-      const damp = 0.9965 - Math.min(0.01, f0 / 45000);
+      const damp = Math.exp(-1/(Math.max(30,f0)*2.1));
       for (let i = 0; i < N; i++) {
         const cur = buf[idx];
         const nxt = damp * 0.5 * (cur + prev);
@@ -110,14 +110,14 @@ const Synth = (() => {
       const buf = new Float32Array(period);
       for (let p = 0; p < period; p++) buf[p] = (rand() * 2 - 1) * 0.65 + 0.35 * Math.sin(2 * Math.PI * p / period);
       let idx = 0, prev = 0, lp = 0;
-      const damp = 0.995 - Math.min(0.014, f0 / 38000);
+      const damp = Math.exp(-1/(Math.max(30,f0)*1.35));
       for (let i = 0; i < N; i++) {
         const cur = buf[idx];
         const nxt = damp * 0.5 * (cur + prev);
         buf[idx] = nxt; prev = cur;
         idx = (idx + 1) % period;
         lp = lp * 0.78 + cur * 0.22;
-        const bodyRes = Math.sin(2 * Math.PI * 110 * (i / sr)) * Math.exp(-(i / sr) / 0.12) * 0.18;
+        const bodyRes = Math.sin(2 * Math.PI * 110 * (i / sr)) * Math.exp(-(i / sr) / 0.065) * 0.045;
         const env = Math.exp(-(i / sr) / 1.8);
         const s = (cur * 0.75 + lp * 0.35 + bodyRes) * env * 0.95;
         L[i] = s; R[i] = s * 0.95 + (i > 9 ? L[i - 9] * 0.06 : 0);
