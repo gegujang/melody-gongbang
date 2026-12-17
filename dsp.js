@@ -355,7 +355,16 @@ const DSP = (() => {
   // ---------------- YIN pitch tracking (monophonic voice)
   async function yinPitch(x, sr, hop, onp, P = {}) {
     const W = 512, tauMin = Math.floor(sr / (P.fmax ?? 1000)), tauMax = Math.ceil(sr / (P.fmin ?? 65));
-    const nf = Math.max(0, Math.floor((x.length - W - tauMax) / hop) + 1);
+    const duration = x.length / sr;
+    // A centered frame is timestamped at its analysis window midpoint. Padding
+    // lets preserve mode inspect the very first and last samples without losing
+    // the ends of a phrase; the old detector stays unchanged for other modes.
+    const centered = !!P.centered;
+    const nf = centered ? Math.ceil(x.length / hop) : Math.max(0, Math.floor((x.length - W - tauMax) / hop) + 1);
+    if (centered) {
+      const padded = new Float32Array(x.length + W + tauMax);
+      padded.set(x, W / 2); x = padded;
+    }
     const f0 = new Float32Array(Math.max(0, nf)), conf = new Float32Array(Math.max(0, nf)), rms = new Float32Array(Math.max(0, nf));
     const d = new Float32Array(tauMax + 1);
     for (let f = 0; f < nf; f++) {
@@ -377,7 +386,7 @@ const DSP = (() => {
       f0[f] = sr / t; conf[f] = 1 - b;
     }
     onp && onp(1);
-    return { f0, conf, rms, hop, sr };
+    return { f0, conf, rms, hop, sr, centered, duration };
   }
   function highpass(x, sr, fc) { // 2nd-order Butterworth, in place
     const w = Math.tan(Math.PI * fc / sr), q = Math.SQRT1_2, n = 1 / (1 + w / q + w * w);
@@ -394,11 +403,12 @@ const DSP = (() => {
     const gate = rmsMax * (opts.gate ?? 0.08);
     const m = new Float32Array(N);
     const A = P.act, vad = opts.vad || 0;
-    const actAt = i => { if (!A || !vad) return 1; const t = (i * hop + 256) / sr; const k = Math.round((t - A.off) * A.fps); return A.v[Math.max(0, Math.min(A.v.length - 1, k))]; };
-    for (let i = 0; i < N; i++) m[i] = (f0[i] > 65 && f0[i] < 1100 && conf[i] > 0.6 && rms[i] > gate && actAt(i) >= vad) ? 69 + 12 * Math.log2(f0[i] / 440) : 0;
+    const actAt = i => { if (!A || !vad) return 1; const t = (i * hop + (P.centered ? 0 : 256)) / sr; const k = Math.round((t - A.off) * A.fps); return A.v[Math.max(0, Math.min(A.v.length - 1, k))]; };
+    for (let i = 0; i < N; i++) m[i] = (f0[i] >= (opts.preserve ? 55 : 65) && f0[i] < 1100 && conf[i] > 0.6 && rms[i] > gate && actAt(i) >= vad) ? 69 + 12 * Math.log2(f0[i] / 440) : 0;
     // tuning offset
     const fr = []; for (const v of m) if (v) fr.push(v - Math.round(v));
     let tune = 0; if (fr.length) { let bs = 1e9; for (let t = -0.5; t < 0.5; t += 0.02) { let s = 0; for (const v of fr) { let d = v - t; d -= Math.round(d); s += d * d; } if (s < bs) { bs = s; tune = t; } } }
+    if (opts.preserve) return { notes: segmentPreserved(m, rms, fps, tune, P.duration), tune };
     // median smoothing (기본 ±3프레임; 2.1단계 AI 보컬은 ±0.06초 — 41곡 시험에서 약간 나음)
     const sw = opts.smooth ? Math.max(1, Math.round(opts.smooth * fps)) : 3;
     const sm = new Float32Array(N);
@@ -446,9 +456,57 @@ const DSP = (() => {
     return { notes: j, tune };
   }
 
+  // Preservation mode: do not glue adjacent syllables, erase short
+  // chromatic notes, or fill measured silence. Only smooth within a voiced run.
+  function segmentPreserved(m, rms, fps, tune, duration) {
+    const N = m.length, sm = new Float32Array(N), notes = [];
+    for (let i = 0; i < N; i++) {
+      if (!m[i]) continue;
+      const w = [m[i]];
+      for (const dir of [-1, 1]) for (let k = 1; k <= 2; k++) {
+        const j = i + k * dir; if (j < 0 || j >= N || !m[j]) break;
+        w.push(m[j]);
+      }
+      sm[i] = median(w) - tune;
+    }
+    const minFrames = Math.max(3, Math.round(0.045 * fps));
+    const jumpFrames = Math.max(2, Math.round(0.025 * fps));
+    const end = Number.isFinite(duration) ? duration : N / fps;
+    const time = i => Math.min(end, Math.max(0, (i - 0.5) / fps));
+    let cur = null;
+    const close = () => {
+      if (cur && cur.p.length >= minFrames) {
+        const raw = median(cur.p), on = time(cur.s), off = time(cur.e);
+        if (off > on) notes.push({ on, off, pitch: Math.round(raw), raw });
+      }
+      cur = null;
+    };
+    for (let i = 0; i < N; i++) {
+      if (!sm[i]) { if (cur && i - cur.e >= 1) close(); continue; }
+      if (cur) {
+        // A single unreliable frame can be tolerated; a longer gap closes
+        // the note. Sustained semitone changes require consistent evidence.
+        const ref = median(cur.p.slice(-8));
+        let jump = Math.abs(sm[i] - ref) >= 0.82;
+        for (let k = 0; jump && k < jumpFrames; k++)
+          if (!sm[i + k] || Math.abs(sm[i + k] - ref) < 0.75 ||
+              Math.sign(sm[i + k] - ref) !== Math.sign(sm[i] - ref)) jump = false;
+        // Repeated pitch can still be a new note after an audible re-attack.
+        const k = Math.max(1, Math.round(0.03 * fps));
+        const rise = i >= k && rms[i - k] > 0 && rms[i] > 2 * rms[i - k]
+          && cur.e - cur.s >= Math.round(0.09 * fps);
+        if (jump || rise) close();
+      }
+      if (!cur) cur = { s: i, e: i + 1, p: [sm[i]] };
+      else { cur.e = i + 1; cur.p.push(sm[i]); }
+    }
+    close();
+    return notes;
+  }
+
   // seconds -> beat position (float) by interpolation on beat times
   function makeGrid(beats) {
-    const n = beats.length, per = (beats[n - 1] - beats[0]) / (n - 1 || 1);
+    const n = beats.length, per = (beats[n - 1] - beats[0]) / (n - 1 || 1) || 0.5;
     return {
       beats,
       pos(t) {

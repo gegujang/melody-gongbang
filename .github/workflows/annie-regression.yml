@@ -22,3 +22,4 @@ jobs:
       - run: node tests/coi-regression.cjs
       - run: node --check mix.js && node tests/stem-alignment.cjs
       - run: node --check studio_tracks.js && node tests/studio-regression.cjs
+      - run: node --check dsp.js && node tests/transcription-preserve.cjs
