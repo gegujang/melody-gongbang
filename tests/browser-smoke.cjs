@@ -205,18 +205,15 @@ const fs=require('node:fs');
     // mixer settings and lyric text must all be recovered together.
     await page.locator('#o4lyr').fill('자동 저장 복구');
     await page.locator('#t4ChannelsGrid [data-trk="piano"] [data-p="pan"]').fill('35');
-    await page.waitForFunction(async()=>{
-      const id=App.state.t4.draftId;if(!id)return false;
-      try{const p=StudioTracks.parse(await StudioRecovery.read(id));return p.lyrics==='자동 저장 복구'&&p.mixer.tracks.find(t=>t.id==='piano').pan===.35;}catch{return false;}
-    },{},{timeout:30000});
+    await page.waitForFunction(()=>Boolean(App.state.t4.draftId)&&document.querySelector('#auto4status').textContent.startsWith('자동저장 완료'),{},{timeout:30000});
     const recoveryId=await page.evaluate(()=>App.state.t4.draftId);
+    assert.equal(typeof recoveryId,'string');assert.ok(recoveryId.length);
+    const snapshot=await page.evaluate(async id=>StudioTracks.parse(await StudioRecovery.read(id)),recoveryId);
+    assert.equal(snapshot.lyrics,'자동 저장 복구');assert.equal(snapshot.mixer.tracks.find(t=>t.id==='piano').pan,.35);
     await page.reload({waitUntil:'load'});
     await page.waitForFunction(()=>window.__cham?.ready===true);
     await page.locator('nav button[data-tab="t4"]').click();
-    try { await page.waitForFunction(id=>[...document.querySelector('#auto4list').options].some(o=>o.value===id),recoveryId,{timeout:8000}); } catch(e) {
-      console.log('Recovery list diagnostic',await page.evaluate(async id=>({id,url:location.href,status:document.querySelector('#auto4status').textContent,options:[...document.querySelector('#auto4list').options].map(o=>[o.value,o.textContent]),records:await StudioRecovery.list().catch(e=>String(e)),exists:await StudioRecovery.read(id).then(()=>true,e=>String(e))}),recoveryId),errors);
-      throw e;
-    }
+    await page.waitForFunction(id=>[...document.querySelector('#auto4list').options].some(o=>o.value===id),recoveryId);
     await page.locator('#auto4list').selectOption(recoveryId);
     await page.locator('#b4recover').click();
     await page.waitForFunction(()=>App.state.t4.edited&&!!App.state.t4.acc&&!document.querySelector('#b4accplay').disabled,{},{timeout:60000});
