@@ -178,6 +178,32 @@ const fs=require('node:fs');
     assert.equal(await page.evaluate(()=>JSON.stringify(App.state.t4.A.ev)),expected);
     assert.equal(await page.locator('#t4DryMode').isChecked(),true);
     assert.equal(await page.locator('#t4ChannelsGrid [data-trk="piano"] [data-p="pan"]').inputValue(),'25');
+    // An independently loaded page with a deliberately stalled inference worker.
+    // Skipping must cancel the worker and continue with a clearly identified fallback.
+    const cancelPage=await browser.newPage({serviceWorkers:'block'});
+    await cancelPage.route('**/*', route => {
+      const u=new URL(route.request().url());
+      if (u.hostname!=='127.0.0.1') return route.abort();
+      if (u.pathname.endsWith('/sep-worker.js')) return route.fulfill({contentType:'application/javascript',body:"self.onmessage=e=>{if(e.data.type==='probe')self.postMessage({type:'probe',gpu:false,cores:2});else if(e.data.type==='separate')self.postMessage({type:'stage',stage:'run',ep:'wasm'});};"});
+      return route.continue();
+    });
+    await cancelPage.goto('http://127.0.0.1:8765/',{waitUntil:'load'});
+    await cancelPage.waitForFunction(()=>window.__cham?.ready===true);
+    await cancelPage.locator('#f1').setInputFiles({name:'skip-test.wav',mimeType:'audio/wav',buffer:wave});
+    await cancelPage.locator('#o1kind').selectOption('full');
+    await cancelPage.locator('#o1sep').selectOption('ai');
+    await cancelPage.locator('#o1lyr').selectOption('none');
+    await cancelPage.locator('#o1pitchMode').selectOption('preserve');
+    await cancelPage.locator('#b1go').click();
+    await cancelPage.locator('#b1skipSep').waitFor({state:'visible'});
+    await cancelPage.locator('#b1skipSep').click();
+    await cancelPage.locator('#b1skipSep').waitFor({state:'hidden'});
+    await cancelPage.waitForFunction(()=>window.__cham.results.sepFail==='취소됨');
+    assert.match(await cancelPage.locator('#w1').innerText(),/AI 보컬\/MR 파일은 생성되지 않아요/);
+    await cancelPage.waitForFunction(()=>!!window.__cham.results.score,{},{timeout:60000});
+    assert.equal(await cancelPage.locator('#stems1').isVisible(),false);
+    await cancelPage.close();
+    console.log('Separation skip UI cancels stalled worker and labels non-AI fallback');
     assert.deepEqual(errors,[]);
     console.log('Studio UI: score upload, solo, track edit/undo/redo, MIDI, Dry WAV and project restoration passed');
     console.log('Chromium startup, four workspace tabs, genre choices and built-in audio render passed (offline smoke)');

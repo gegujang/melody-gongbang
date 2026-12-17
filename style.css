@@ -359,3 +359,6 @@ footer{padding:0 16px 20px;font-size:.8rem}
 .timeline-track.inactive .timeline-wave canvas{opacity:.27}
 #tlStatus{color:#b6c8db}
 @media(max-width:600px){.timeline-track{grid-template-columns:99px minmax(0,1fr)}.timeline-ruler{margin-left:107px}.timeline-track-head{font-size:.68rem}.timeline-track .btn{padding:1px 4px}}
+
+/* Explicit hidden state for the separation skip controls. */
+#b1skipSep[hidden], #b3skipSep[hidden] { display: none !important; }
