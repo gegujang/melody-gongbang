@@ -249,6 +249,35 @@ const fs=require('node:fs');
     assert.equal(await cancelPage.locator('#stems1').isVisible(),false);
     await cancelPage.close();
     console.log('Separation skip UI cancels stalled worker and labels non-AI fallback');
+    // Real fflate browser module, served from the same pinned npm package as
+    // the production CDN import, while all other external requests stay blocked.
+    const safetyPage=await browser.newPage({serviceWorkers:'block'});
+    const fflate=require('fflate'),fflateModule=fs.readFileSync('node_modules/fflate/esm/browser.js');
+    await safetyPage.route('**/*',route=>{
+      const u=new URL(route.request().url());
+      if(u.hostname==='127.0.0.1')return route.continue();
+      if(u.href==='https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm')return route.fulfill({body:fflateModule,contentType:'application/javascript',headers:{'access-control-allow-origin':'*'}});
+      return route.abort();
+    });
+    await safetyPage.goto('http://127.0.0.1:8765/',{waitUntil:'load'});
+    await safetyPage.waitForFunction(()=>window.__cham?.ready===true);
+    await safetyPage.locator('nav button[data-tab="t4"]').click();
+    const container=fflate.strToU8('<container><rootfiles><rootfile full-path="score.musicxml"/></rootfiles></container>');
+    const mxl=fflate.zipSync({'META-INF/container.xml':container,'score.musicxml':fflate.strToU8(xml),'unneeded.bin':new Uint8Array(1024)});
+    await safetyPage.locator('#f4').setInputFiles({name:'valid.mxl',mimeType:'application/zip',buffer:Buffer.from(mxl)});
+    await safetyPage.waitForFunction(()=>App.state.t4.sc?.notes.length===2);
+    const huge=fflate.zipSync({'META-INF/container.xml':container,'score.musicxml':new Uint8Array(20000001)});
+    await safetyPage.locator('#f4').setInputFiles({name:'oversized.mxl',mimeType:'application/zip',buffer:Buffer.from(huge)});
+    await safetyPage.waitForFunction(()=>document.querySelector('#s4').textContent.includes('20MB'));
+    assert.equal(await safetyPage.evaluate(()=>App.state.t4.sc.notes.length),2);
+    const escaped=await safetyPage.evaluate(()=>{
+      const val='A &amp; <tag> & 문자';
+      App.saveFile(new Blob([val],{type:'text/plain'}),'literal <b data-probe>title</b>.txt','fb1',{text:val,forceFallback:true});
+      return {text:document.querySelector('#fb1 textarea').value,markup:!!document.querySelector('#fb1 [data-probe]')};
+    });
+    assert.deepEqual(escaped,{text:'A &amp; <tag> & 문자',markup:false});
+    await safetyPage.close();
+    console.log('Safety UI: real compressed MusicXML import, bounded decompression, literal download fallback');
     assert.deepEqual(errors,[]);
     console.log('Studio UI: score upload, solo, track edit/undo/redo, MIDI, Dry WAV and project restoration passed');
     console.log('Chromium startup, four workspace tabs, genre choices and built-in audio render passed (offline smoke)');

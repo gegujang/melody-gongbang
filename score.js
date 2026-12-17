@@ -659,37 +659,47 @@ const Score = (() => {
 
   function parseMIDI(buf) {
     const d = new DataView(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength); let p = 0;
+    const invalid=msg=>{throw new Error('MIDI 파일 오류: '+msg);};
     const str = n => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(d.getUint8(p + i)); return s; };
-    if (str(4) !== 'MThd') throw new Error('MIDI 아님');
-    const tpq = d.getUint16(12); p = 8 + d.getUint32(4);
-    const ntr = d.getUint16(10);
-    const tracks = []; let tempo = 500000, beats = 4, beatType = 4, fifths = 0, mode = 'major', title = '';
+    if(d.byteLength<14||d.byteLength>20000000||str(4)!=='MThd')invalid('헤더 또는 파일 크기');
+    const hlen=d.getUint32(4),format=d.getUint16(8),ntr=d.getUint16(10),tpq=d.getUint16(12);
+    if(hlen<6||8+hlen>d.byteLength||format>1||!ntr||ntr>256||(format===0&&ntr!==1)||!tpq||(tpq&0x8000))invalid('지원하지 않는 MIDI 헤더/시간 형식');
+    p=8+hlen;
+    const tracks=[];let tempo=500000,tempoFound=false,beats=4,beatType=4,fifths=0,mode='major',title='',totalNotes=0;
     const decode = bytes => { const u = new Uint8Array(bytes); try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch { try { return new TextDecoder('euc-kr').decode(u); } catch { return ''; } } };
-    for (let t = 0; t < ntr && p < d.byteLength; t++) {
-      if (str(4) !== 'MTrk') break;
-      const len = d.getUint32(p + 4); let q = p + 8; const end = q + len; p = end;
-      let tick = 0, run = 0; const on = {}, notes = [], lyr = []; let name = '', prog = 0, chn = 0;
-      const rv = () => { let v = 0, b; do { b = d.getUint8(q++); v = (v << 7) | (b & 0x7f); } while (b & 0x80); return v; };
-      while (q < end) {
-        tick += rv(); let st = d.getUint8(q);
-        if (st & 0x80) q++; else st = run;
-        if (st === 0xff) {
-          const ty = d.getUint8(q++), l = rv(); const bytes = []; for (let i = 0; i < l; i++) bytes.push(d.getUint8(q + i)); q += l;
-          if (ty === 0x51 && t <= 1 && tempo === 500000) tempo = (bytes[0] << 16) | (bytes[1] << 8) | bytes[2];
-          else if (ty === 0x58 && bytes.length >= 2) { beats = bytes[0]; beatType = 2 ** bytes[1]; }
-          else if (ty === 0x59) { fifths = bytes[0] > 127 ? bytes[0] - 256 : bytes[0]; mode = bytes[1] ? 'minor' : 'major'; }
-          else if (ty === 0x03) { name = decode(bytes); if (t === 0) title = name; }
-          else if (ty === 0x05 || (ty === 0x01 && /[\uAC00-\uD7A3]/.test(decode(bytes)))) { const s = decode(bytes).replace(/[\r\n\/\\]/g, '').trim(); if (s) lyr.push({ tick, s }); }
-        } else if (st === 0xf0 || st === 0xf7) { q += rv(); }
-        else {
-          run = st; const type = st & 0xf0, c = st & 15; chn = c;
-          const a = d.getUint8(q++), b = (type === 0xc0 || type === 0xd0) ? 0 : d.getUint8(q++);
-          if (type === 0xc0) prog = a;
-          if (type === 0x90 && b > 0) on[c * 128 + a] = tick;
-          else if (type === 0x80 || (type === 0x90 && b === 0)) { const k = c * 128 + a; if (k in on) { notes.push({ t0: on[k], t1: tick, pitch: a, ch: c }); delete on[k]; } }
+    for (let t=0;t<ntr;t++){
+      if(p+8>d.byteLength||str(4)!=='MTrk')invalid('트랙 헤더');
+      const len=d.getUint32(p+4);let q=p+8;const end=q+len;p=end;
+      if(end>d.byteLength)invalid('잘린 트랙');
+      let tick=0,run=0;const on=new Map(),notes=[],lyr=[];let name='',prog=0,chn=0;
+      const byte=()=>{if(q>=end)invalid('잘린 이벤트');return d.getUint8(q++);};
+      const dataByte=()=>{const x=byte();if(x&0x80)invalid('잘못된 채널 이벤트');return x;};
+      const rv=()=>{let v=0;for(let i=0;i<4;i++){const x=byte();v=(v<<7)|(x&127);if(!(x&128))return v;}invalid('가변 길이 값이 너무 큼');};
+      while(q<end){
+        tick+=rv();if(q>=end)invalid('이벤트 상태 없음');
+        let st=d.getUint8(q);if(st&128)q++;else{if(!run)invalid('누락된 러닝 상태');st=run;}
+        if(st===0xff){
+          run=0;const ty=byte(),l=rv();if(l>end-q)invalid('잘린 메타 이벤트');
+          const bytes=new Uint8Array(d.buffer,d.byteOffset+q,l);q+=l;
+          if(ty===0x2f){if(l!==0)invalid('잘못된 트랙 종료');break;}
+          if(ty===0x51&&t<=1&&!tempoFound){
+            if(l!==3)invalid('잘못된 템포');tempo=(bytes[0]<<16)|(bytes[1]<<8)|bytes[2];if(!tempo)invalid('템포 0');tempoFound=true;
+          }else if(ty===0x58){if(l<2||!bytes[0]||bytes[0]>32||bytes[1]>5)invalid('잘못된 박자');beats=bytes[0];beatType=2**bytes[1];}
+          else if(ty===0x59){if(l!==2)invalid('잘못된 조표');const k=bytes[0]>127?bytes[0]-256:bytes[0];if(k<-7||k>7||bytes[1]>1)invalid('조표 범위');fifths=k;mode=bytes[1]?'minor':'major';}
+          else if(ty===0x03){name=decode(bytes).slice(0,500);if(t===0)title=name;}
+          else if(ty===0x05||(ty===0x01&&/[\uAC00-\uD7A3]/.test(decode(bytes)))){const s=decode(bytes).replace(/[\r\n\/\\]/g,'').trim().slice(0,1000);if(s){if(lyr.length>=100000)invalid('가사가 너무 많음');lyr.push({tick,s});}}
+        }else if(st===0xf0||st===0xf7){
+          run=0;const l=rv();if(l>end-q)invalid('잘린 SysEx 이벤트');q+=l;
+        }else{
+          if(st<0x80||st>=0xf0)invalid('지원하지 않는 상태');
+          run=st;const type=st&0xf0,c=st&15;chn=c;
+          const a=dataByte(),b=(type===0xc0||type===0xd0)?0:dataByte(),k=c*128+a;
+          if(type===0xc0)prog=a;
+          if(type===0x90&&b>0){const list=on.get(k)||[];if(list.length>=128)invalid('겹친 노트온이 너무 많음');list.push(tick);on.set(k,list);}
+          else if(type===0x80||(type===0x90&&b===0)){const list=on.get(k);if(list?.length){const start=list.shift();if(!list.length)on.delete(k);if(tick>start){if(++totalNotes>100000)invalid('음표가 너무 많음');notes.push({t0:start,t1:tick,pitch:a,ch:c});}}}
         }
       }
-      tracks.push({ name, notes, lyr, prog, ch: chn });
+      tracks.push({name,notes,lyr,prog,ch:chn});
     }
     // melody: track with lyrics, else highest-mean monophonic non-drum track
     let mel = tracks.find(t => t.name === 'Melody - Original' && t.notes.length) || tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
@@ -698,8 +708,12 @@ const Score = (() => {
     let lyrTrack = mel.lyr.length ? mel : tracks.find(t => t.lyr.length);
     const ns = mel.notes.slice().sort((a, b) => a.t0 - b.t0 || b.pitch - a.pitch).filter((n, i, A) => i === 0 || n.t0 !== A[i - 1].t0);
     const notes = ns.map(n => ({ q0: n.t0 / tpq, q1: n.t1 / tpq, pitch: n.pitch, lyric: '' }));
-    if (lyrTrack) for (const l of lyrTrack.lyr) { const n = notes.find(n => Math.abs(n.q0 - l.tick / tpq) < 0.05); if (n && !n.lyric) n.lyric = l.s; }
-    return { title, fifths, mode, meter: beats, beatType, bpm: 60000000 / tempo, notes, chords: [], lengthQ: Math.max(...notes.map(n => n.q1)) };
+    if(lyrTrack)for(const l of lyrTrack.lyr){
+      const target=l.tick/tpq;let lo=0,hi=notes.length;
+      while(lo<hi){const mid=(lo+hi)>>1;if(notes[mid].q0<=target-.05)lo=mid+1;else hi=mid;}
+      if(lo<notes.length&&Math.abs(notes[lo].q0-target)<.05&&!notes[lo].lyric)notes[lo].lyric=l.s;
+    }
+    return { title, fifths, mode, meter: beats, beatType, bpm: 60000000 / tempo, notes, chords: [], lengthQ: notes.reduce((m,n)=>Math.max(m,n.q1),0) };
   }
 
   // Use MusicXML's actual measure boundaries (including pickup/short measures).
