@@ -213,7 +213,10 @@ const fs=require('node:fs');
     await page.reload({waitUntil:'load'});
     await page.waitForFunction(()=>window.__cham?.ready===true);
     await page.locator('nav button[data-tab="t4"]').click();
-    await page.waitForFunction(id=>[...document.querySelector('#auto4list').options].some(o=>o.value===id),recoveryId);
+    try { await page.waitForFunction(id=>[...document.querySelector('#auto4list').options].some(o=>o.value===id),recoveryId,{timeout:8000}); } catch(e) {
+      console.log('Recovery list diagnostic',await page.evaluate(async id=>({id,url:location.href,status:document.querySelector('#auto4status').textContent,options:[...document.querySelector('#auto4list').options].map(o=>[o.value,o.textContent]),records:await StudioRecovery.list().catch(e=>String(e)),exists:await StudioRecovery.read(id).then(()=>true,e=>String(e))}),recoveryId),errors);
+      throw e;
+    }
     await page.locator('#auto4list').selectOption(recoveryId);
     await page.locator('#b4recover').click();
     await page.waitForFunction(()=>App.state.t4.edited&&!!App.state.t4.acc&&!document.querySelector('#b4accplay').disabled,{},{timeout:60000});
