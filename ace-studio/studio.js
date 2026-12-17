@@ -10,9 +10,21 @@ function unwrap(json) {
   if (!json || json.code !== 200 || json.error) throw Error(String(json?.error || json?.detail || 'ACE-Step 응답 오류'));
   return json.data;
 }
-function loadedModels(data) {
-  if (!Array.isArray(data?.models)) throw Error('지원되는 ACE-Step 모델 목록 형식이 아닙니다.');
-  return data.models.filter(m=>m && typeof m.name==='string' && m.is_loaded!==false).map(m=>m.name);
+function loadedModels(response, health={}) {
+  // ACE-Step may expose an OpenAI-compatible /v1/models list instead of
+  // the native inventory. Health is authoritative about lazy initialization.
+  const isOpenAI=response?.object==='list' && Array.isArray(response.data);
+  const data=isOpenAI ? null : (response?.code!==undefined ? unwrap(response) : response);
+  if (!isOpenAI && !Array.isArray(data?.models)) throw Error('지원되는 ACE-Step 모델 목록 형식이 아닙니다.');
+  if (health.models_initialized===false) return [];
+  const ready=new Set();
+  if (health.models_initialized===true && typeof health.loaded_model==='string') ready.add(health.loaded_model);
+  if (!isOpenAI) {
+    for (const m of data.models) {
+      if (m && typeof m.name==='string' && (m.is_loaded===true || (health.models_initialized===undefined && m.is_loaded!==false))) ready.add(m.name);
+    }
+  }
+  return [...ready];
 }
 function payload(v) {
   if (!MODELS.includes(v.model)) throw Error('지원하지 않는 모델입니다.');
@@ -45,15 +57,15 @@ if(typeof document!=='undefined') (()=>{
   function buttons(){const ready=active&&available.includes(val('model'));$('connect').disabled=busy;$('load').disabled=busy||!active||ready;$('generate').disabled=busy||!ready;$('stop').disabled=!controller;$('model').disabled=busy;$('endpoint').disabled=busy;$('token').disabled=busy;$('modelState').textContent=ready?'선택 모델 준비 완료':active?'선택 모델을 불러오세요.':'엔진을 먼저 연결하세요.';}
   function reset(){active=null;available=[];status('connection','연결 정보가 변경되었습니다. 다시 연결을 확인하세요.');buttons();}
   $('endpoint').addEventListener('input',reset);$('token').addEventListener('input',reset);$('model').addEventListener('change',buttons);
-  async function request(config,path,body,signal,timeout=60000,blob=false){
+  async function request(config,path,body,signal,timeout=60000,blob=false,raw=false){
     const headers={};if(config.token) headers.Authorization='Bearer '+config.token;if(body!==undefined)headers['Content-Type']='application/json';
     const local=new AbortController(), abort=()=>local.abort(); if(signal?.aborted)abort(); else signal?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,timeout);
-    try{const r=await fetch(config.base+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:local.signal,redirect:'error',cache:'no-store'});if(!r.ok)throw Error('서버 오류 HTTP '+r.status);return blob?await r.blob():unwrap(await r.json());}
+    try{const r=await fetch(config.base+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:local.signal,redirect:'error',cache:'no-store'});if(!r.ok)throw Error('서버 오류 HTTP '+r.status);if(blob)return await r.blob();const json=await r.json();return raw?json:unwrap(json);}
     finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
   }
-  async function refresh(config){available=loadedModels(await request(config,'/v1/models'));buttons();}
-  $('connect').onclick=async()=>{busy=true;active=null;available=[];buttons();status('connection','연결 확인 중…');try{const config={base:apiBase(val('endpoint')),token:val('token').trim()};await request(config,'/health');await refresh(config);active=config;status('connection','ACE-Step 연결됨 · '+(available.join(', ')||'로드된 모델 없음'));}catch(e){status('connection','연결 실패: '+e.message+'\nACE-Step 서버를 실행하세요. 브라우저가 로컬 연결을 막으면 내 PC 스튜디오를 사용하세요.',true);}finally{busy=false;buttons();}};
-  $('load').onclick=async()=>{const config=active, model=val('model');if(!config||busy)return;busy=true;buttons();status('connection','모델 다운로드/초기화 중: '+model+' (수 분 이상 소요될 수 있습니다)');try{const r=await request(config,'/v1/init',{model,slot:1},undefined,1800000);await refresh(config);if(r.loaded_model!==model||!available.includes(model))throw Error('선택한 모델의 로딩을 확인하지 못했습니다.');status('connection','모델 준비 완료: '+model);}catch(e){available=[];status('connection','모델 초기화 실패: '+e.message+'\nVRAM·모델 설치 상태를 확인하고 다시 연결하세요.',true);}finally{busy=false;buttons();}};
+  async function refresh(config){const health=await request(config,'/health');const inventory=await request(config,'/v1/models',undefined,undefined,60000,false,true);available=loadedModels(inventory,health);buttons();}
+  $('connect').onclick=async()=>{busy=true;active=null;available=[];buttons();status('connection','연결 확인 중…');try{const config={base:apiBase(val('endpoint')),token:val('token').trim()};await refresh(config);active=config;status('connection','ACE-Step 연결됨 · '+(available.join(', ')||'엔진 연결 성공 · 모델 초기화 필요'));}catch(e){status('connection','연결 실패: '+e.message+'\nACE-Step 서버를 실행하세요. 브라우저가 로컬 연결을 막으면 내 PC 스튜디오를 사용하세요.',true);}finally{busy=false;buttons();}};
+  $('load').onclick=async()=>{const config=active, model=val('model');if(!config||busy)return;busy=true;buttons();status('connection','모델 다운로드/초기화 중: '+model+' (수 분 이상 소요될 수 있습니다)');try{const r=await request(config,'/v1/init',{model,slot:1},undefined,1800000);await refresh(config);if((r?.loaded_model&&r.loaded_model!==model)||!available.includes(model))throw Error('선택한 모델의 로딩을 확인하지 못했습니다.');status('connection','모델 준비 완료: '+model);}catch(e){available=[];status('connection','모델 초기화 실패: '+e.message+'\nVRAM·모델 설치 상태를 확인하고 다시 연결하세요.',true);}finally{busy=false;buttons();}};
   $('stop').onclick=()=>{if(controller){controller.abort();status('progress','화면 대기만 중단했습니다. 서버에서 이미 시작한 작업은 계속될 수 있습니다.');}};
   function pause(ms,signal){return new Promise((resolve,reject)=>{if(signal.aborted){reject(Error('중단'));return;}const stop=()=>{clearTimeout(t);reject(Error('중단'));};const t=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve();},ms);signal.addEventListener('abort',stop,{once:true});});}
   function clearResults(){urls.forEach(URL.revokeObjectURL);urls=[];$('results').replaceChildren();}
