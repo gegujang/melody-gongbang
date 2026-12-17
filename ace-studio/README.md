@@ -13,6 +13,15 @@ ACE-Step 1.5 공식 REST API 연동. 기존 멜로디공방 기능과 별도 페
 
 대체 방법: 이미 ACE-Step API를 실행하고 있다면 Python 3.11 이상으로 local_bridge.py를 실행하면 됩니다. 이 브리지는 127.0.0.1:8765에서만 동작하며 127.0.0.1:8001로만 전달합니다. 외부에 포트를 공개하지 마세요.
 
+### 간편 설치 (GTX 1650 SUPER, Windows)
+
+1. [멜로디공방 전체 ZIP](https://github.com/gegujang/melody-gongbang/archive/refs/heads/main.zip)을 다운로드해 압축을 모두 풉니다.
+2. `ace-studio/setup-windows-low-vram.bat`을 더블 클릭합니다. Git과 uv가 없다면 공식 Windows Package Manager 설치 여부를 각각 묻습니다. Y를 누르면 설치를 시작합니다. 설치 직후 PATH 문제가 있으면 창을 닫고 다시 실행하세요.
+3. 최초 실행에는 ACE-Step 및 모델 다운로드가 필요합니다. 엔진 창에서 API 준비가 끝나면 자동으로 열린 로컬 스튜디오에서 연결 확인 후 10~30초짜리 Standard Turbo 테스트를 진행하세요.
+4. i9-10900K / RAM 128GB / C 드라이브 여유 236GB / GTX 1650 SUPER 4GB 같은 환경은 이 프로필부터 권장합니다. 128GB RAM은 CPU 오프로드에 도움이 되지만 4GB VRAM을 늘리지 않습니다. XL 실행은 공식 GPU 지원 범위를 벗어나므로 별도로 검증할 때까지 선택하지 마세요.
+
+설치 스크립트는 Windows 실기에서 테스트하지 않았습니다. 오류가 있으면 화면의 오류 메시지로 진단하세요.
+
 ## GTX 1650 SUPER / 4GB VRAM 전용 실행
 
 - 위의 Git 및 uv 설치 후 `start-windows-low-vram.bat`을 실행합니다. 이미 ACE-Step을 실행 중이면 먼저 기존 엔진 창을 닫으세요.
