@@ -201,6 +201,28 @@ const fs=require('node:fs');
     assert.equal(await page.evaluate(()=>JSON.stringify(App.state.t4.A.ev)),expected);
     assert.equal(await page.locator('#t4DryMode').isChecked(),true);
     assert.equal(await page.locator('#t4ChannelsGrid [data-trk="piano"] [data-p="pan"]').inputValue(),'25');
+    // Actual IndexedDB autosave across a page reload: project, edited events,
+    // mixer settings and lyric text must all be recovered together.
+    await page.locator('#o4lyr').fill('자동 저장 복구');
+    await page.locator('#t4ChannelsGrid [data-trk="piano"] [data-p="pan"]').fill('35');
+    await page.waitForFunction(async()=>{
+      const id=App.state.t4.draftId;if(!id)return false;
+      try{const p=StudioTracks.parse(await StudioRecovery.read(id));return p.lyrics==='자동 저장 복구'&&p.mixer.tracks.find(t=>t.id==='piano').pan===.35;}catch{return false;}
+    },{},{timeout:30000});
+    const recoveryId=await page.evaluate(()=>App.state.t4.draftId);
+    await page.reload({waitUntil:'load'});
+    await page.waitForFunction(()=>window.__cham?.ready===true);
+    await page.locator('nav button[data-tab="t4"]').click();
+    await page.waitForFunction(id=>[...document.querySelector('#auto4list').options].some(o=>o.value===id),recoveryId);
+    await page.locator('#auto4list').selectOption(recoveryId);
+    await page.locator('#b4recover').click();
+    await page.waitForFunction(()=>App.state.t4.edited&&!!App.state.t4.acc&&!document.querySelector('#b4accplay').disabled,{},{timeout:60000});
+    assert.equal(await page.evaluate(()=>JSON.stringify(App.state.t4.A.ev)),expected);
+    assert.equal(await page.locator('#o4lyr').inputValue(),'자동 저장 복구');
+    assert.equal(await page.locator('#t4ChannelsGrid [data-trk="piano"] [data-p="pan"]').inputValue(),'35');
+    assert.equal(await page.evaluate(async id=>!!(await StudioRecovery.read(id)),recoveryId),true);
+    console.log('IndexedDB autosave: reload, recovery, edited events, lyrics, mixer and original backup passed');
+
     // An independently loaded page with a deliberately stalled inference worker.
     // Skipping must cancel the worker and continue with a clearly identified fallback.
     const cancelPage=await browser.newPage({serviceWorkers:'block'});
