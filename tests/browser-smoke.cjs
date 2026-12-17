@@ -82,6 +82,21 @@ const fs=require('node:fs');
     await page.locator('#b1new').click();
     assert.equal(await page.locator('#b1rawmid').isVisible(),false);
     assert.equal(await page.locator('#o1rstyle').isDisabled(),false);
+    await page.locator('#aeNotes .ae-npitch').nth(1).click();
+    await page.locator('#aeNoteStart').fill('4');
+    await page.locator('#aeNoteDuration').fill('.5');
+    await page.locator('#aeNotePitch').fill('67');
+    await page.locator('#aeNoteApply').click();
+    await page.waitForFunction(()=>App.state.t1.shown.notes.some(n=>n.u0===16&&n.u1===18&&n.pitch===67&&n.lyric==='레'));
+    await page.locator('#aeUndo').click();
+    await page.waitForFunction(()=>App.state.t1.shown.notes[1].pitch===62&&App.state.t1.shown.notes[1].u0===4);
+    await page.locator('#aeRedo').click();
+    await page.waitForFunction(()=>App.state.t1.shown.notes.some(n=>n.u0===16&&n.pitch===67));
+    await page.locator('#aeUndo').click();
+    await page.waitForFunction(()=>App.state.t1.shown.notes[1].pitch===62);
+    assert.deepEqual(await page.evaluate(()=>App.state.t1.shown.notes.map(n=>[n.u0,n.u1,n.pitch,n.lyric])),[[0,4,60,'도'],[4,8,62,'레'],[8,12,64,'미'],[12,16,65,'파']]);
+    console.log('Annie score UI: exact note position, duration, pitch, undo/redo and original lyrics preserved');
+
     console.log('Audio transcription UI: notes, original timing MIDI and reset verified');
     await page.locator('nav button[data-tab="t4"]').click();
     const qualityRoundTrip=await page.evaluate(()=>{
