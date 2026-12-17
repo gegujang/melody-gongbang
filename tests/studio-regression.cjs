@@ -25,3 +25,16 @@ const bad=JSON.parse(json);bad.arrangement.ev[0].p=999;assert.throws(()=>T.parse
 const midi=Score.parseMIDI(Score.toArrangementMIDI(P.score,P.arrangement,P.options));assert.equal(midi.notes[0].pitch,69);assert.equal(midi.notes[0].lyric,'가');
 assert.ok(T.stem(D,'piano').ev.every(e=>e.inst==='piano'));assert.equal(T.stem(D,'drums').ev.length,0);
 console.log('Intro/interlude solo, immutable note and drum edits, validation, project round-trip and MIDI preservation passed');
+
+const baseEvent={inst:'piano',t:A.countIn+1.08*A.spq,p:60,d:.5*A.spq,v:80};
+const moved=T.rollValues(A,score.lengthQ,baseEvent,.93,3,false,.25);
+assert.equal(moved.q,2);assert.equal(moved.p,63);
+assert.ok(Math.abs(moved.d-.5)<1e-8);
+const resized=T.rollValues(A,score.lengthQ,baseEvent,.7,0,true,.25);
+assert.equal(resized.d,1.25);assert.equal(resized.p,60);
+assert.equal(T.rollValues(A,12,baseEvent,-20,-100,false,.25).q,0);
+assert.equal(T.rollValues(A,12,baseEvent,20,100,false,0).p,127);
+assert.ok(Math.abs(T.rollValues(A,12,baseEvent,20,0,false,0).q-11.5)<1e-8);
+assert.equal(T.rollValues(A,12,baseEvent,-20,0,true,.25).d,1/480);
+assert.equal(baseEvent.p,60);
+console.log('Piano roll move, resize, snap, limits and immutable input passed');

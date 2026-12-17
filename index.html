@@ -232,6 +232,18 @@
         <label class="field"><span>편집할 악기 (새 악기 추가 가능)</span><select id="teTrack"></select></label>
         <span class="hint">원본 멜로디와 가사는 변경하지 않습니다. 위치와 길이의 단위는 4분음표이며 곡 시작은 0입니다.</span>
       </div>
+      <div id="teRollPanel" class="studio-roll-panel" hidden>
+        <div class="row studio-roll-tools">
+          <button type="button" class="btn" id="teRollPrev">◀ 이전 8박</button>
+          <span id="teRollPosition"></span>
+          <button type="button" class="btn" id="teRollNext">다음 8박 ▶</button>
+          <label>이동 간격 <select id="teRollSnap"><option value=".25">16분음표</option><option value=".5">8분음표</option><option value="1">4분음표</option><option value="0">자유</option></select></label>
+        </div>
+        <div class="hint">피아노롤: 음표를 드래그해 이동하고 오른쪽 끝을 드래그해 길이를 조정하세요. 클릭하면 아래 정밀 편집칸에서 수정할 수 있습니다.</div>
+        <div class="studio-roll-scroll" id="teRollScroll" tabindex="0" aria-label="피아노롤 음높이와 시간 스크롤">
+          <div class="studio-roll-board" id="teRollBoard"></div>
+        </div>
+      </div>
       <div class="studio-events" id="teList" aria-label="선택 악기의 음표 목록"></div>
       <div class="row studio-pages"><button type="button" class="btn" id="tePrev">이전</button><span id="tePage"></span><button type="button" class="btn" id="teNext">다음</button></div>
       <div class="studio-edit-fields">
