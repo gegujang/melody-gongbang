@@ -475,12 +475,19 @@ const Score = (() => {
       throw new Error('먼저 악보를 불러오고 반주를 만들어 주세요.');
     }
     const TPQ = 480, enc = new TextEncoder();
-    const bpm = Math.max(1, Math.min(1000, +(arrangement.bpm || song.bpm || 90)));
-    const countIn = Math.max(0, +(arrangement.countIn || 0));
-    const spq = +(arrangement.spq || 60 / bpm);
-    const toTick = seconds => Math.max(0, Math.round((seconds - countIn) / spq * TPQ));
+    // Match the rendered arrangement's seconds-per-quarter, not a potentially
+    // stale BPM label. Use the same representable MIDI tempo for event ticks.
+    const declaredBpm = +(arrangement.bpm || song.bpm || 90);
+    const spq = arrangement.spq == null ? 60 / declaredBpm : +arrangement.spq;
+    const tempo = Math.round(spq * 1000000);
+    const countIn = +(arrangement.countIn ?? 0);
+    if (!Number.isFinite(spq) || spq <= 0 || tempo < 1 || tempo > 0xffffff ||
+        !Number.isFinite(countIn) || countIn < 0) {
+      throw new Error('MIDI 템포 또는 카운트인 정보가 올바르지 않습니다.');
+    }
+    const midiSpq = tempo / 1000000;
+    const toTick = seconds => Math.max(0, Math.round((seconds - countIn) / midiSpq * TPQ));
     const nameMeta = name => meta(0x03, Array.from(enc.encode(name)));
-    const tempo = Math.round(60000000 / bpm);
     const meter = Math.max(1, +(song.meter || 4));
     const beatType = Math.max(1, +(song.beatType || 4));
     const metaTrack = [
