@@ -81,3 +81,10 @@ const buf=Buffer.from(cm6);let pos=14;for(let i=0;i<2;i++)pos+=8+buf.readUInt32B
 const chordTrack=buf.subarray(pos+8,pos+8+buf.readUInt32BE(pos+4));
 const actual=[];for(let i=0;i+2<chordTrack.length;i++)if(chordTrack[i]===0x91)actual.push(chordTrack[i+1]);
 assert.deepEqual(actual,[48,51,55,57]);
+
+const mockBuf={duration:3.5,sampleRate:44100};
+assert.equal(synth.sustainLoop('strings',{builtin:true},mockBuf,1,1),null);
+assert.equal(synth.sustainLoop('strings',{builtin:false},mockBuf,1,6),null);
+const loop=synth.sustainLoop('strings',{builtin:true},mockBuf,1,6);
+assert.ok(loop.start>0&&loop.end<mockBuf.duration*mockBuf.sampleRate&&loop.fade>0&&loop.end-loop.start>loop.fade*2);
+assert.equal(synth.sustainLoop('guitar',{builtin:true},mockBuf,1,6),null);
