@@ -50,6 +50,20 @@ const StudioTracks = (() => {
     assert(ids.includes(id));
     return {...A,ev:id==='drums'?[]:A.ev.filter(e=>e.inst===id),drum:id==='drums'?A.drum:[],clicks:[]};
   }
+  // Downsample actual audio into min/max envelopes on a common score-relative
+  // timeline. Do not store the rendered PCM in project data or waveform state.
+  function wavePeaks(buf,offset,duration,bins=600){
+    assert(finite(offset,0,buf.duration)&&finite(duration,0,buf.duration+1e-6)&&integer(bins,16,2048),'파형 범위가 올바르지 않아요.');
+    const ch=Array.from({length:buf.numberOfChannels},(_,i)=>buf.getChannelData(i));
+    const start=Math.round(offset*buf.sampleRate),count=Math.round(duration*buf.sampleRate),peaks=[];
+    for(let k=0;k<bins;k++){
+      const a=Math.min(buf.length,start+Math.floor(k*count/bins)),b=Math.min(buf.length,start+Math.ceil((k+1)*count/bins));
+      let lo=0,hi=0;
+      for(const x of ch)for(let i=a;i<b;i++){const v=x[i];if(Number.isFinite(v)){if(v<lo)lo=v;if(v>hi)hi=v;}}
+      peaks.push([lo,hi]);
+    }
+    return peaks;
+  }
   function project(raw) {
     assert(raw && raw.format==='melody-gongbang-project' && raw.version===1,'지원하지 않는 프로젝트 형식이에요.');
     const {score:s,arrangement:a,options:o,mixer:m}=raw;
@@ -224,5 +238,5 @@ const StudioTracks = (() => {
     $('teUndo').onclick=()=>history(past,future);$('teRedo').onclick=()=>history(future,past);
     return {reset(){past=[];future=[];page=0;rollPage=0;rollFocus=true;index=null;id=trackIds(get()?.A||{ev:[],drum:[]})[0]||'piano';msg.textContent='';refresh();},refresh,setBusy(v){busy=v;refresh(true);}};
   }
-  return {ids,drums,trackIds,rows,change,rollValues,stem,serialize,parse,mount};
+  return {ids,drums,trackIds,rows,change,rollValues,stem,wavePeaks,serialize,parse,mount};
 })();
