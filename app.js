@@ -45,7 +45,7 @@ const App = (() => {
     return f;
   }
   // 계속 보이는 안내 (진행 막대 글자는 다음 단계에서 바뀌므로 따로 둠)
-  function warn(id, text, add) { const el = $(id); if (!el) return; if (!text) { el.innerHTML = ''; return; } const h = `<div class="note bad">⚠ ${text.replace(/</g, '&lt;')}</div>`; el.innerHTML = add ? el.innerHTML + h : h; }
+  function warn(id, text, add) { const el = $(id); if (!el) return; if (!text) { el.innerHTML = ''; return; } const h = `<div class="note bad">⚠ ${esc4(text)}</div>`; el.innerHTML = add ? el.innerHTML + h : h; }
   function browserCheck() {
     const miss = [];
     if (typeof WebAssembly !== 'object') miss.push('WebAssembly');
@@ -101,16 +101,22 @@ const App = (() => {
   const safeName = s => (s || '곡').replace(/[\\/:*?"<>|]/g, '_').trim() || '곡';
 
   // ---------- saving with sandbox fallbacks
+  const fallbackUrls=new Map();
+  const laterRevoke=url=>setTimeout(()=>URL.revokeObjectURL(url),60000);
   function saveFile(blob, name, fbId, opts = {}) {
     const url = URL.createObjectURL(blob);
     try { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { log('download error', e.message); }
     T.results.lastSave = { name, size: blob.size, type: blob.type };
-    if (!sandboxed && !opts.forceFallback) return;
-    const fb = $(fbId); fb.classList.add('on');
-    let h = `<div class="note">이 화면에서는 파일 저장이 막혀 있을 수 있어요 (<b>${name}</b>, ${(blob.size / 1024).toFixed(0)} KB). 저장이 안 되면 아래 방법을 쓰거나, <b>독립 실행판</b>에서 다시 해 주세요.</div>`;
+    if (!sandboxed && !opts.forceFallback) {laterRevoke(url);return;}
+    const fb = $(fbId);if(!fb){laterRevoke(url);return;}
+    const prior=fallbackUrls.get(fbId);if(prior)laterRevoke(prior);
+    if(/^audio\//.test(blob.type))fallbackUrls.set(fbId,url);else{fallbackUrls.delete(fbId);laterRevoke(url);}
+    fb.classList.add('on');
+    let h = `<div class="note">이 화면에서는 파일 저장이 막혀 있을 수 있어요 (<b>${esc4(name)}</b>, ${(blob.size / 1024).toFixed(0)} KB). 저장이 안 되면 아래 방법을 쓰거나, <b>독립 실행판</b>에서 다시 해 주세요.</div>`;
     if (/^audio\/(wav|x-wav|wave|mpeg|mp3)/.test(blob.type)) h += `<div>▶ 바로 듣기:</div><audio controls src="${url}"></audio>`;
-    if (opts.text != null) h += `<div class="row"><button class="big" data-copy>내용 전체 복사</button><span data-copied></span></div><textarea readonly>${opts.text.replace(/</g, '&lt;')}</textarea><div style="font-size:.9rem;color:#555">복사한 내용을 메모장에 붙여 넣고 "${name}" 이름으로 저장하면 MuseScore 등에서 열 수 있어요.</div>`;
+    if (opts.text != null) h += `<div class="row"><button class="big" data-copy>내용 전체 복사</button><span data-copied></span></div><textarea readonly></textarea><div style="font-size:.9rem;color:#555">복사한 내용을 메모장에 붙여 넣고 "${esc4(name)}" 이름으로 저장하면 MuseScore 등에서 열 수 있어요.</div>`;
     fb.innerHTML = h;
+    if(opts.text!=null)fb.querySelector('textarea').value=String(opts.text);
     const btn = fb.querySelector('[data-copy]');
     if (btn) btn.onclick = () => { const ta = fb.querySelector('textarea'); ta.focus(); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { } fb.querySelector('[data-copied]').textContent = ok ? '복사했어요 ✔' : '복사가 막혔어요 — 글상자를 길게 눌러 직접 복사하세요'; };
   }
@@ -297,7 +303,7 @@ const App = (() => {
         }
         renderedSemi = curSemi; renderedTempo = curTempo;
         if (lastBi >= 0) ctl.update(lastBi, lastT);
-      } catch (e) { box.innerHTML = `<div class="note bad">악보 그리기 실패: ${e.message}</div>`; }
+      } catch (e) { box.innerHTML = `<div class="note bad">악보 그리기 실패: ${esc4(e.message)}</div>`; }
       rendering = false;
       if (pending) ensure(true);
     };
@@ -434,7 +440,7 @@ const App = (() => {
           mBoxes.push({ x: ps.AbsolutePosition.x * scale, y: ps.AbsolutePosition.y * scale, w: ps.Size.width * scale, h: Math.max(48, ps.Size.height * scale) });
         }
         renderedSemi = curSemi; renderedTempo = curTempoPct;
-      } catch (e) { box.innerHTML = `<div class="note bad">악보 그리기 실패: ${e.message}</div>`; }
+      } catch (e) { box.innerHTML = `<div class="note bad">악보 그리기 실패: ${esc4(e.message)}</div>`; }
       rendering = false;
       if (pending) render(true);
     };
@@ -661,7 +667,11 @@ const App = (() => {
   }
   function showStems(stems, title) {
     const box = $('stems1'); if (!box) return;
-    if (!stems) { box.style.display = 'none'; return; }
+    stopStemPreview();
+    if (!stems) {
+      box.style.display='none';for(const id of ['b1voc','b1mr','b1vocplay','b1mrplay'])$(id).onclick=null;
+      return;
+    }
     box.style.display = '';
     $('stemInfo').textContent = `AI 분리 ${fmtDur(stems.secs)} 걸림 (${stems.ep === 'webgpu' ? '그래픽카드' : 'CPU'} 사용)`;
     const mk = (chs, suffix) => saveFile(Mix.wavBlob(chs, 44100), safeName(title) + suffix + '.wav', 'fb1');
@@ -670,14 +680,23 @@ const App = (() => {
     $('b1vocplay').onclick = () => playStem(stems.vocal, $('b1vocplay'), '▶ 보컬 듣기');
     $('b1mrplay').onclick = () => playStem(stems.acc, $('b1mrplay'), '▶ 반주 듣기');
   }
-  let stemSrc = null, stemBtn = null;
-  function playStem(chs, btn, label) {
-    if (stemSrc) { try { stemSrc.stop(); } catch { } const was = stemBtn; stemSrc = null; if (was) was.textContent = was.dataset.label; if (was === btn) return; }
-    const ac = new (window.AudioContext || window.webkitAudioContext)();
-    const b = ac.createBuffer(2, chs[0].length, 44100); b.copyToChannel(chs[0], 0); b.copyToChannel(chs[1], 1);
-    const s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start();
-    btn.dataset.label = label; btn.textContent = '■ 멈춤'; stemSrc = s; stemBtn = btn;
-    s.onended = () => { if (stemSrc === s) { stemSrc = null; btn.textContent = label; } };
+  let stemSrc=null,stemBtn=null,stemContext=null;
+  function stopStemPreview(){
+    const s=stemSrc,btn=stemBtn,ac=stemContext;
+    stemSrc=null;stemBtn=null;stemContext=null;
+    if(s){try{s.stop();}catch{}}
+    if(btn)btn.textContent=btn.dataset.label;
+    if(ac)ac.close().catch(()=>{});
+  }
+  function playStem(chs,btn,label){
+    const was=stemBtn;stopStemPreview();if(was===btn)return;
+    const ac=new (window.AudioContext||window.webkitAudioContext)();stemContext=ac;
+    try{
+      const b=ac.createBuffer(2,chs[0].length,44100);b.copyToChannel(chs[0],0);b.copyToChannel(chs[1],1);
+      const s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start();
+      btn.dataset.label=label;btn.textContent='■ 멈춤';stemSrc=s;stemBtn=btn;
+      s.onended=()=>{if(stemSrc===s)stopStemPreview();};
+    }catch(e){stopStemPreview();showError('p1',e);}
   }
   // 2.4단계: 노래 파일에서 소리가 실제로 끝나는 시각 (끝의 조용한 부분 빼고) — 후주 마디까지 악보에 남기려고
   function musicEnd(x, sr) {
@@ -807,7 +826,7 @@ const App = (() => {
     $('r1').style.display = '';
     $('b4from1').disabled = false;
     $('b1rawmid').style.display = S.performanceNotes?.length ? '' : 'none';
-    try { await renderScore(S.xml); } catch (e) { $('scoreBox').innerHTML = `<div class="note bad">악보 그리기 실패: ${e.message}</div>`; log('osmd fail', e.message); }
+    try { await renderScore(S.xml); } catch (e) { $('scoreBox').innerHTML = `<div class="note bad">악보 그리기 실패: ${esc4(e.message)}</div>`; log('osmd fail', e.message); }
     T.results.xmlLen = S.xml.length; T.results.foldNow = S.foldInfo;
     if (typeof AnnieEditor !== 'undefined') AnnieEditor.mount();
   }
@@ -830,6 +849,7 @@ const App = (() => {
       syl: [], LP: null, showChords: true, times: { total: 0.1 }, view: 'unfold'
     };
     state.t1.xml = Score.toMusicXML(song);
+    showStems(null,title);
     $('o1rstyle').disabled = $('o1unify').disabled = false; $('b1rawmid').style.display = 'none';
     engraveNote(); applyStatsOnly();
     $('r1').style.display = ''; $('b4from1').disabled = false; $('tempoRow').style.display = 'none';
@@ -1113,7 +1133,7 @@ const App = (() => {
       }
       const li = B.lines.findIndex(l => t >= l.t0 - 0.3 && t < l.t1 + 0.6);
       const L1 = li >= 0 ? B.lines[li] : B.lines.find(l => l.t0 > t);
-      if (L1) { $('k3l').innerHTML = L1.words.map(w => `<span class="${t >= w.t0 ? 'sung' : ''}">${w.text}</span>`).join(' '); const nx = B.lines[B.lines.indexOf(L1) + 1]; $('k3l2').textContent = nx ? nx.words.map(w => w.text).join(' ') : ''; }
+      if (L1) { $('k3l').innerHTML = L1.words.map(w => `<span class="${t >= w.t0 ? 'sung' : ''}">${esc4(w.text)}</span>`).join(' '); const nx = B.lines[B.lines.indexOf(L1) + 1]; $('k3l2').textContent = nx ? nx.words.map(w => w.text).join(' ') : ''; }
       else { $('k3l').textContent = B.lines.length ? '' : '(가사 표시 안 함)'; $('k3l2').textContent = ''; }
       $('k3t').textContent = `${fmtT(t)} / ${fmtT(dur)}`; $('k3seek').value = 1000 * t / dur;
       G.show(t, S.semi, f, bi); scoreCtl.update(bi, t);
@@ -1208,7 +1228,7 @@ const App = (() => {
         const len = Math.max(0.01, b.t1 - b.t0);
         const ch = b.chords.map((c, k) => `<span class="kch" style="left:${k === 0 ? 0 : Math.max(50, Math.min(58, Math.round((c.t - b.t0) / len * 100)))}%"></span>`).join('');
         const ly = per[i].map((x, j) => `<span class="ks" data-s="${i}:${j}">${x.s.replace(/</g, '&lt;')}</span>`).join('');
-        h += `<div class="kc${b.sec ? ' secstart' : ''}${b.chords.length > 1 ? ' two' : ''}" data-i="${i}"><div class="kno">${b.label || b.n}${b.sec ? ` <em>${b.sec.replace(/</g, '&lt;')}</em>` : ''}</div><div class="kchs">${ch || '<span class="kch none" style="left:0"></span>'}</div><div class="kly">${ly}</div></div>`;
+        h += `<div class="kc${b.sec ? ' secstart' : ''}${b.chords.length > 1 ? ' two' : ''}" data-i="${i}"><div class="kno">${esc4(b.label || b.n)}${b.sec ? ` <em>${b.sec.replace(/</g, '&lt;')}</em>` : ''}</div><div class="kchs">${ch || '<span class="kch none" style="left:0"></span>'}</div><div class="kly">${ly}</div></div>`;
       }
       h += '</div></div>';
     }
@@ -1394,18 +1414,27 @@ const App = (() => {
   // ④ 악보로 노래 만들기
   // MusicXML 글 꺼내기 (.musicxml · .xml · 압축된 .mxl)
   async function xmlTextOf(f) {
+    if(f.size>20000000)throw new Error('악보 파일은 20MB 이하만 지원해요.');
     const name = f.name.toLowerCase(), ab = new Uint8Array(await f.arrayBuffer());
     if (name.endsWith('.mxl') || (ab[0] === 0x50 && ab[1] === 0x4b)) {
       const ff = await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm');
-      const files = ff.unzipSync(ab); const dec = new TextDecoder();
+      let unpacked=0,entries=0;
+      const files=ff.unzipSync(ab,{filter:info=>{
+        if(!/\.(xml|musicxml)$/i.test(info.name))return false;
+        if(++entries>100||!Number.isSafeInteger(info.originalSize)||info.originalSize<0||info.originalSize>20000000||(unpacked+=info.originalSize)>20000000)throw new Error('압축 악보의 XML 크기가 20MB 한도를 넘어요.');
+        return true;
+      }});
+      const dec = new TextDecoder();
       let root = null; const cont = files['META-INF/container.xml']; if (cont) { const m = dec.decode(cont).match(/full-path="([^"]+)"/); if (m) root = m[1]; }
       if (!root) root = Object.keys(files).find(k => /\.(xml|musicxml)$/.test(k) && !k.startsWith('META-INF'));
+      if(!root||!Object.hasOwn(files,root))throw new Error('압축 악보에서 MusicXML을 찾지 못했어요.');
       return dec.decode(files[root]);
     }
     return new TextDecoder().decode(ab);
   }
   async function readScoreFile(f) {
     const name = f.name.toLowerCase();
+    if(f.size>20000000)throw new Error('악보/MIDI 파일은 20MB 이하만 지원해요.');
     if (name.endsWith('.mid') || name.endsWith('.midi') || name.endsWith('.kar')) return Score.parseMIDI(new Uint8Array(await f.arrayBuffer()));
     const xt = await xmlTextOf(f); const sc = Score.parseMusicXML(xt); sc._xml = xt; return sc;
   }
@@ -2068,7 +2097,7 @@ const App = (() => {
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushAutosave4();});
     if(!enabled.checked)autoStatus.textContent='자동저장 꺼짐 (보관본 유지)';
     refreshRecovery();
-    dropInit('d4', 'f4', 'f4n', async f => { try { setScore4(await readScoreFile(f), f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${e.message}</div>`; T.results.error4 = e.message; } });
+    dropInit('d4', 'f4', 'f4n', async f => { try { setScore4(await readScoreFile(f), f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${esc4(e.message)}</div>`; T.results.error4 = e.message; } });
     $('b4from1').onclick = loadScoreFrom1;
     let lyrT = null; $('o4lyr').addEventListener('input', () => { clearTimeout(lyrT); lyrT = setTimeout(lyrChanged, 250); });
     $('b4lyrReset').onclick = () => { const S = state.t4; if (!S) return; $('o4lyr').value = S.lyrFromScore || ''; lyrChanged(); };
