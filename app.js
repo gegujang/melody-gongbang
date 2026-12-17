@@ -493,13 +493,13 @@ const App = (() => {
     let vocal22 = mono22, acc22 = null, stems = null;
     if (ai) {
       try {
-        stems = await Sep.separate(buf, (l, f, x) => P(l, sub('sep', f), x)); Sep.release();
+        stems = await Sep.separate(buf, (l, f, x) => P(l, sub('sep', f), x));
         const n = stems.vocal[0].length, vm = new Float32Array(n), am = new Float32Array(n);
         for (let i = 0; i < n; i++) { vm[i] = 0.5 * (stems.vocal[0][i] + stems.vocal[1][i]); am[i] = 0.5 * (stems.acc[0][i] + stems.acc[1][i]); }
         vocal22 = await DSP.resampleArray(vm, 44100, 22050); acc22 = await DSP.resampleArray(am, 44100, 22050);
         mark('separate'); log('separated', { ep: stems.ep, secs: stems.secs.toFixed(1), chunks: stems.chunks });
       } catch (e) {
-        Sep.release(); log('separation fail', e.message); stems = null;
+        log('separation fail', e.message); stems = null;
         warn('w1', 'AI 음원 분리가 안 돼서 간이 방식(가운데 소리 강조)으로 계속했어요. ' + friendly(e).text); T.results.sepFail = e.message;
       }
     }
@@ -1039,7 +1039,7 @@ const App = (() => {
     let stems = null, acc22 = null, voc22 = null;
     if (useSep) {
       try {
-        stems = await Sep.separate(buf, (l, f, x) => P(l, 0.02 + 0.5 * f, x)); Sep.release();
+        stems = await Sep.separate(buf, (l, f, x) => P(l, 0.02 + 0.5 * f, x));
         const n = stems.vocal[0].length, vm = new Float32Array(n), am = new Float32Array(n);
         for (let i = 0; i < n; i++) { vm[i] = 0.5 * (stems.vocal[0][i] + stems.vocal[1][i]); am[i] = 0.5 * (stems.acc[0][i] + stems.acc[1][i]); }
         voc22 = await DSP.resampleArray(vm, 44100, 22050); acc22 = await DSP.resampleArray(am, 44100, 22050);

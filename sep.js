@@ -6,52 +6,100 @@ const Sep = (() => {
     mb: 169,
     name: 'Demucs v4 htdemucs_ft (보컬 전문 모델)',
   };
-  let worker = null, probeP = null;
+  let worker = null, probeP = null, finishProbe = null, active = null;
+  const fallbackProbe = () => ({ gpu: false, coi: !!self.crossOriginIsolated, cores: navigator.hardwareConcurrency || 0, timeout: true });
   function getWorker() {
     if (!worker) worker = new Worker('sep-worker.js', { type: 'module' });
     return worker;
   }
+  function closeWorker() {
+    if (finishProbe) finishProbe(fallbackProbe());
+    probeP = null;
+    if (worker) { try { worker.terminate(); } catch { } worker = null; }
+  }
   function probe() {
     if (probeP) return probeP;
+    // Worker constructor failure must not leave the UI waiting for an unresolved promise.
+    let w; try { w = getWorker(); } catch { return Promise.resolve(fallbackProbe()); }
     probeP = new Promise(res => {
-      const w = getWorker(); const h = e => { if (e.data.type === 'probe') { w.removeEventListener('message', h); res(e.data); } };
-      w.addEventListener('message', h); w.postMessage({ type: 'probe' });
-      setTimeout(() => res({ gpu: false, coi: self.crossOriginIsolated, cores: navigator.hardwareConcurrency || 0, timeout: true }), 8000);
+      let timer;
+      const h = e => { if (e.data.type === 'probe') done(e.data); };
+      const fail = ev => { if (ev && ev.preventDefault) ev.preventDefault(); done(fallbackProbe()); closeWorker(); };
+      const done = result => {
+        clearTimeout(timer);
+        w.removeEventListener('message', h);
+        w.removeEventListener('error', fail);
+        finishProbe = null; res(result);
+      };
+      finishProbe = done;
+      w.addEventListener('message', h); w.addEventListener('error', fail);
+      timer = setTimeout(() => done(fallbackProbe()), 8000);
+      // Defer post until probeP has been assigned, even for immediate mock workers.
+      Promise.resolve().then(() => { if (worker === w && finishProbe === done) { try { w.postMessage({ type: 'probe' }); } catch { fail(); } } });
     });
     return probeP;
   }
   async function isCached() { try { const c = await caches.open('melody-gongbang-models-v1'); return !!(await c.match(MODEL.url)); } catch { return false; } }
   /** buf: AudioBuffer 44.1k. onp(stage, fraction, text). returns {vocal:[L,R], acc:[L,R], ep, secs} */
-  function separate(buf, onp, opt = {}) {
-    return new Promise(async (resolve, reject) => {
+  async function separate(buf, onp, opt = {}) {
+    if (active) throw new Error('이미 AI 음원 분리 중이에요. 작업이 끝난 뒤 다시 시도해 주세요.');
+    if (!buf || buf.sampleRate !== 44100 || !buf.length || !buf.numberOfChannels) throw new Error('AI 분리는 44.1kHz 오디오가 필요해요.');
+    const task = { cancelled: false, reject: null }; active = task;
+    try {
       const pr = await probe();
+      if (task.cancelled) throw new Error('취소됨');
       const ep = opt.ep || (pr.gpu ? 'webgpu' : 'wasm');
       const overlap = opt.overlap ?? (ep === 'webgpu' ? 0.25 : 0.15);
+      if (!['webgpu','wasm'].includes(ep) || !Number.isFinite(overlap) || overlap < 0 || overlap > 0.5) throw new Error('지원하지 않는 AI 분리 설정이에요.');
       const L0 = buf.getChannelData(0), R0 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L0;
       const L = new Float32Array(L0), R = new Float32Array(R0);
-      const w = getWorker(); const t0 = performance.now();
-      const h = e => {
-        const m = e.data;
-        if (m.type === 'download') onp && onp('AI 모델 내려받기 (처음 한 번만)', m.loaded / m.total, `${(m.loaded / 1e6).toFixed(0)} / ${(m.total / 1e6).toFixed(0)} MB`);
-        else if (m.type === 'stage') onp && onp(m.stage === 'run' ? (m.ep === 'webgpu' ? '보컬·반주 나누는 중 (그래픽카드 사용)' : '보컬·반주 나누는 중 (CPU 사용 — 오래 걸려요)') : m.stage === 'cached' ? 'AI 모델 불러오는 중 (저장된 것 사용)' : 'AI 모델 준비 중', 0, '');
-        else if (m.type === 'progress') { const left = Math.round(m.eta); onp && onp('보컬·반주 나누는 중', m.done / m.total, `${m.done}/${m.total} 조각 · 남은 시간 약 ${left >= 60 ? Math.floor(left / 60) + '분 ' : ''}${left % 60}초`); }
-        else if (m.type === 'log') console.log('[cham] sep', m.msg);
-        else if (m.type === 'done') {
+      const w = getWorker(), t0 = performance.now();
+      return await new Promise((resolve, reject) => {
+        const cleanup = () => {
           w.removeEventListener('message', h); w.removeEventListener('error', onErr);
-          const n = L0.length, aL = new Float32Array(n), aR = new Float32Array(n);
-          for (let i = 0; i < n; i++) { aL[i] = L0[i] - m.vL[i]; aR[i] = R0[i] - m.vR[i]; }
-          resolve({ vocal: [m.vL, m.vR], acc: [aL, aR], ep: m.ep, secs: (performance.now() - t0) / 1000, runSecs: m.secs, chunks: m.chunks, sr: 44100 });
-        } else if (m.type === 'error') { w.removeEventListener('message', h); w.removeEventListener('error', onErr); reject(new Error(m.msg)); }
-      };
-      w.addEventListener('message', h);
-      // 작업자가 메모리 부족 등으로 갑자기 죽으면 'error' 이벤트만 옴 → 기다리지 말고 바로 알림
-      const onErr = ev => { w.removeEventListener('message', h); w.removeEventListener('error', onErr); try { ev.preventDefault && ev.preventDefault(); } catch { } release(); reject(new Error('AI 분리 작업이 멈췄어요 (메모리 부족일 수 있어요)' + (ev && ev.message ? ': ' + ev.message : ''))); };
-      w.addEventListener('error', onErr);
-      w.postMessage({ type: 'separate', L, R, url: MODEL.url, mb: MODEL.mb, ep, overlap }, [L.buffer, R.buffer]);
-    });
+          w.removeEventListener('messageerror', onErr); task.reject = null;
+        };
+        const failed = (error, terminate = false) => { cleanup(); if (terminate) closeWorker(); reject(error); };
+        const onErr = ev => {
+          try { ev.preventDefault && ev.preventDefault(); } catch { }
+          failed(new Error('AI 분리 작업이 멈췄어요 (메모리 부족일 수 있어요)' + (ev && ev.message ? ': ' + ev.message : '')), true);
+        };
+        task.reject = () => failed(new Error('취소됨'), true);
+        const h = e => {
+          const m = e.data;
+          try {
+            if (m.type === 'download') onp && onp('AI 모델 내려받기 (처음 한 번만)', m.loaded / m.total, `${(m.loaded / 1e6).toFixed(0)} / ${(m.total / 1e6).toFixed(0)} MB`);
+            else if (m.type === 'stage') onp && onp(m.stage === 'run' ? (m.ep === 'webgpu' ? '보컬·반주 나누는 중 (그래픽카드 사용)' : '보컬·반주 나누는 중 (CPU 사용 — 오래 걸려요)') : m.stage === 'cached' ? 'AI 모델 불러오는 중 (저장된 것 사용)' : 'AI 모델 준비 중', 0, '');
+            else if (m.type === 'progress') { const left = Math.round(m.eta); onp && onp('보컬·반주 나누는 중', m.done / m.total, `${m.done}/${m.total} 조각 · 남은 시간 약 ${left >= 60 ? Math.floor(left / 60) + '분 ' : ''}${left % 60}초`); }
+            else if (m.type === 'log') console.log('[cham] sep', m.msg);
+            else if (m.type === 'done') {
+              const n = L0.length;
+              if (!(m.vL instanceof Float32Array) || !(m.vR instanceof Float32Array) || m.vL.length !== n || m.vR.length !== n) throw new Error('AI 모델 출력 길이가 잘못됐어요.');
+              const aL = new Float32Array(n), aR = new Float32Array(n);
+              for (let i = 0; i < n; i++) {
+                if (!Number.isFinite(m.vL[i]) || !Number.isFinite(m.vR[i])) throw new Error('AI 모델 출력에 잘못된 음원 값이 있어요.');
+                aL[i] = L0[i] - m.vL[i]; aR[i] = R0[i] - m.vR[i];
+                if (!Number.isFinite(aL[i]) || !Number.isFinite(aR[i])) throw new Error('AI 반주 출력이 잘못됐어요.');
+              }
+              cleanup();
+              resolve({ vocal: [m.vL, m.vR], acc: [aL, aR], ep: m.ep, secs: (performance.now() - t0) / 1000, runSecs: m.secs, chunks: m.chunks, sr: 44100 });
+            } else if (m.type === 'error') failed(new Error(m.msg), true);
+          } catch (err) { failed(err, true); }
+        };
+        w.addEventListener('message', h); w.addEventListener('error', onErr);
+        w.addEventListener('messageerror', onErr);
+        try { w.postMessage({ type: 'separate', L, R, url: MODEL.url, mb: MODEL.mb, ep, overlap }, [L.buffer, R.buffer]); }
+        catch (err) { failed(err, true); }
+      });
+    } finally { if (active === task) { active = null; closeWorker(); } }
   }
-  function cancel() { if (worker) worker.postMessage({ type: 'cancel' }); }
-  // 분리가 끝나면 작업자를 닫아 메모리(모델+계산 공간, 수백 MB~1GB 이상)를 돌려줌. 모델은 캐시에 있어 다음엔 금방 다시 불러옴
-  function release() { if (worker) { try { worker.terminate(); } catch { } worker = null; } }
+  function cancel() {
+    if (!active) return;
+    active.cancelled = true;
+    if (active.reject) active.reject();
+    else closeWorker();
+  }
+  // Release model memory and settle pending separation instead of leaving dangling work.
+  function release() { if (active) cancel(); else closeWorker(); }
   return { MODEL, probe, separate, cancel, isCached, release };
 })();

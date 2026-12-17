@@ -123,10 +123,11 @@ async function initSession(url, mb, want) {
   ort = ort || await import(ORT_URL);
   ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/`;
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, Math.max(1, navigator.hardwareConcurrency || 4)) : 1;
+  const eps = want === 'wasm' ? ['wasm'] : ['webgpu'];
+  // Do not load a large model twice when no GPU is available.
+  if (want !== 'wasm' && !('gpu' in navigator)) throw Object.assign(new Error('no webgpu'), { noGpu: true });
   const buf = await getModel(url, mb);
   post({ type: 'stage', stage: 'session' });
-  const eps = want === 'wasm' ? ['wasm'] : ['webgpu'];
-  if (want !== 'wasm' && !('gpu' in navigator)) throw Object.assign(new Error('no webgpu'), { noGpu: true });
   session = await ort.InferenceSession.create(buf, { executionProviders: eps, graphOptimizationLevel: 'all' });
   sessionKey = key; epUsed = eps[0];
 }
@@ -160,11 +161,19 @@ async function separate(msg) {
     const feeds = {}; feeds[inN[0]] = new ort.Tensor('float32', mix, [1, 2, SEG]); feeds[inN[1]] = new ort.Tensor('float32', spec, [1, 4, F, T]);
     const out = await session.run(feeds);
     let so = null, wo = null; for (const n of session.outputNames) { const t = out[n]; if (t.dims.length === 5) so = t; else if (t.dims.length === 4) wo = t; }
+    // An unexpected model (or incompatible ONNX output) must fail explicitly,
+    // never manufacture a corrupted MR file.
+    const S = so && so.dims[1];
+    if (!so || !wo || !Number.isInteger(S) || !(S === 1 || S === 4) ||
+        so.dims[0] !== 1 || so.dims[2] !== 4 || so.dims[3] !== F || so.dims[4] !== T ||
+        wo.dims[0] !== 1 || wo.dims[1] !== S || wo.dims[2] !== 2 || wo.dims[3] !== SEG) {
+      for (const t of Object.values(out)) { try { t.dispose && t.dispose(); } catch { } }
+      throw new Error('AI 모델 출력 구조가 현재 음원 분리 방식과 맞지 않아요.');
+    }
     if (k === 0 && epUsed === 'webgpu') { // 그래픽카드 결과가 이상하면(NaN 등) CPU로 다시
       let bad = 0; const wd0 = wo.data; for (let i = 0; i < wd0.length; i += 997) if (!Number.isFinite(wd0[i])) bad++;
-      if (bad) { post({ type: 'log', msg: 'webgpu 출력 이상(NaN) → wasm 으로 다시' }); session = null; sessionKey = ''; await initSession(url, mb, 'wasm'); post({ type: 'stage', stage: 'run', ep: 'wasm' }); return await separate({ ...msg, ep: 'wasm' }); }
+      if (bad) { post({ type: 'log', msg: 'webgpu 출력 이상(NaN) → wasm 으로 다시' }); for (const t of Object.values(out)) { try { t.dispose && t.dispose(); } catch { } } try { await session.release(); } catch { } session = null; sessionKey = ''; await initSession(url, mb, 'wasm'); post({ type: 'stage', stage: 'run', ep: 'wasm' }); return await separate({ ...msg, ep: 'wasm' }); }
     }
-    const S = so.dims[1];
     const src = S === 1 ? 0 : VOC;
     const wd = wo.data, sd = so.data;
     const y0 = new Float32Array(SEG), y1 = new Float32Array(SEG);
