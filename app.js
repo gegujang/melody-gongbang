@@ -1929,8 +1929,8 @@ const App = (() => {
       $('b4scoretog').textContent = show ? '🎼 악보 진행바 숨기기' : '🎼 악보 진행바 보기';
       if (show) state.t4?.scoreCtl?.ensure?.();
     };
-    const exportButtons = ['b4midi','b4stems','b4MixPlay','b4MixWav','b4MixMp3','b4MixStems','b4projectSave'];
-    let rendering = false;
+    const exportButtons = ['b4midi','b4stems','b4MixPlay','b4MixWav','b4MixMp3','b4MixStems','b4projectSave','b4cubaseZip'];
+    let rendering = false, exportingCubase = false;
     const editor = StudioTracks.mount($('studioTrackEditor'),{get:()=>state.t4,onChange:next=>{
       const S=state.t4;if(rendering||!$('b4stop').disabled)throw new Error('녹음 또는 반주 생성이 끝난 뒤 편집해 주세요.');
       if(player4){player4.stop();player4=null;}
@@ -1940,7 +1940,7 @@ const App = (() => {
     }});
     function enableExports(S) {
       const ready=!!S?.A, tracks=ready&&StudioTracks.trackIds(S.A).length>0;
-      for(const id of exportButtons)$(id).disabled=!ready||(id!=='b4midi'&&id!=='b4projectSave'&&!tracks);
+      for(const id of exportButtons)$(id).disabled=!ready||(id!=='b4midi'&&id!=='b4projectSave'&&!tracks)||(id==='b4cubaseZip'&&exportingCubase);
     }
     const invalidate = () => {
       const S=state.t4;if(!S)return;
@@ -1969,6 +1969,18 @@ const App = (() => {
       document.querySelectorAll('#o4inst [data-vol]').forEach(r=>r.value=(o.vol[r.dataset.vol]??1)*100);
       $('o4drumv').value=(o.vol.drums??1)*100;$('o4melv').value=(o.vol[o.melodyInst]??1)*100;
     }
+    $('b4cubaseZip').onclick=async()=>{
+      const S=state.t4,A=S?.A;
+      if(exportingCubase||!A)return;
+      exportingCubase=true;enableExports(S);
+      try{
+        const data=StudioTracks.serialize({title:S.title,lyrics:$('o4lyr').value,score:S.sc,arrangement:A,options:S.opts,mixer:t4Mixer.snapshot()});
+        const check=()=>{if(state.t4!==S||S.A!==A)throw new Error('반주가 바뀌었어요. ZIP을 다시 저장해 주세요.');};
+        const blob=await StudioTracks.cubasePackage(data,async id=>{check();const buf=await t4Mixer.dryStem(S,A,id);check();return buf;},(id,f)=>prog('p4',id==='zip'?'ZIP 파일 묶는 중':'Cubase Dry WAV · '+id,Math.min(.95,f)));
+        check();saveFile(blob,safeName(S.title)+'_Cubase.zip','fb4');
+        progDone('p4','Cubase 전달 ZIP 준비 완료 · '+(blob.size/1048576).toFixed(1)+' MB');
+      }catch(e){showError('p4',e);}finally{exportingCubase=false;enableExports(state.t4);}
+    };
     $('b4projectSave').onclick=()=>{
       const S=state.t4;
       try{

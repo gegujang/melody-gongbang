@@ -106,6 +106,71 @@ const StudioTracks = (() => {
   }
   function serialize(data){const text=JSON.stringify(project({format:'melody-gongbang-project',version:1,...data}));assert(new TextEncoder().encode(text).length<=20000000,'프로젝트 파일이 20MB를 넘어요.');return text;}
   function parse(text){assert(validString(text,20000000),'프로젝트 파일이 너무 커요.');let raw;try{raw=JSON.parse(text);}catch{throw new Error('JSON 프로젝트 파일을 읽지 못했어요.');}return project(raw);}
+  // Store-only ZIP: no extra CDN dependency; CRC and headers are checked in tests.
+  // Blob slices keep the checksum pass bounded; this is deliberately not ZIP64.
+  const ZIP_LIMIT=512*1024*1024;
+  const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
+  async function zipStore(entries) {
+    assert(Array.isArray(entries)&&entries.length>0&&entries.length<=100,'ZIP 파일 수가 올바르지 않아요.');
+    const names=new Set(),enc=new TextEncoder(),local=[],central=[];let offset=0,centralSize=0;
+    for(const {name,data} of entries){
+      assert(typeof name==='string'&&/^[a-zA-Z0-9_./-]+$/.test(name)&&!name.startsWith('/')&&!name.split('/').some(x=>!x||x==='.'||x==='..')&&!names.has(name),'잘못된 ZIP 파일명입니다.');
+      names.add(name);
+      const blob=new Blob([data]),n=blob.size,key=enc.encode(name);
+      assert(key.length<=65535&&offset+n+30+key.length<=ZIP_LIMIT,'ZIP이 512MB를 넘어요. 개별 WAV/MIDI 출력을 사용해 주세요.');
+      let crc=0xffffffff;
+      for(let start=0;start<n;start+=1024*1024){
+        const bytes=new Uint8Array(await blob.slice(start,start+1024*1024).arrayBuffer());
+        for(let i=0;i<bytes.length;i++)crc=(crc>>>8)^crcTable[(crc^bytes[i])&255];
+      }
+      crc=(crc^0xffffffff)>>>0;
+      const h=new ArrayBuffer(30),v=new DataView(h);
+      v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint16(12,0x21,true);
+      v.setUint32(14,crc,true);v.setUint32(18,n,true);v.setUint32(22,n,true);v.setUint16(26,key.length,true);
+      local.push(h,key,blob);
+      const ch=new ArrayBuffer(46),cv=new DataView(ch);
+      cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x800,true);cv.setUint16(14,0x21,true);
+      cv.setUint32(16,crc,true);cv.setUint32(20,n,true);cv.setUint32(24,n,true);cv.setUint16(28,key.length,true);cv.setUint32(42,offset,true);
+      central.push(ch,key);centralSize+=46+key.length;offset+=30+key.length+n;
+    }
+    assert(offset+centralSize+22<=ZIP_LIMIT,'ZIP이 512MB를 넘어요. 개별 WAV/MIDI 출력을 사용해 주세요.');
+    const end=new ArrayBuffer(22),v=new DataView(end);
+    v.setUint32(0,0x06054b50,true);v.setUint16(8,entries.length,true);v.setUint16(10,entries.length,true);v.setUint32(12,centralSize,true);v.setUint32(16,offset,true);
+    return new Blob([...local,...central,end],{type:'application/zip'});
+  }
+  async function cubasePackage(projectText,render,onProgress=()=>{}) {
+    const P=parse(projectText),A=P.arrangement,ids=trackIds(A),sr=44100,n=Math.ceil(A.dur*sr)-Math.round(A.countIn*sr);
+    assert(ids.length>0&&n>0,'내보낼 악기 트랙이 없어요.');
+    assert(ids.length*(44+n*4)+new TextEncoder().encode(projectText).length<ZIP_LIMIT-1048576,'예상 ZIP이 512MB를 넘어요. 개별 WAV/MIDI 출력을 사용해 주세요.');
+    const files=[],manifest={format:'melody-gongbang-cubase-transfer',version:1,title:P.title,bpm:A.bpm,meter:P.score.meter,beatType:P.score.beatType,
+      sourceKeyFifths:P.score.fifths,keyFifths:Score.arrangementFifths(P.score.fifths,P.options.transpose),mode:P.score.mode,transpose:P.options.transpose,sampleRate:sr,channels:2,bitDepth:16,
+      scoreStartSeconds:0,removedCountInSamples:Math.round(A.countIn*sr),lengthSamples:n,dry:true,tracks:[],
+      markers:(P.score.sections||[]).map(s=>({label:s.label,quarter:s.q4,seconds:s.q4*A.spq}))};
+    files.push({name:'arrangement.mid',data:Score.toArrangementMIDI(P.score,A,P.options)},{name:'studio.mgproject.json',data:projectText});
+    for(let i=0;i<ids.length;i++){
+      const id=ids[i],name='audio/'+String(i+1).padStart(2,'0')+'_'+id+'_Dry.wav';
+      onProgress(id,i/ids.length);
+      const buf=await render(id);
+      assert(buf.sampleRate===sr&&buf.length===Math.ceil(A.dur*sr),'악기별 WAV 시간 또는 샘플레이트가 달라서 ZIP을 중단했어요.');
+      assert(buf.numberOfChannels>=2,'스테레오 WAV가 필요해요.');
+      const wav=Mix.stemWavBlob(buf,A.countIn);
+      assert(wav.size===44+n*4,'WAV 파일 길이가 일치하지 않아요.');
+      files.push({name,data:wav});
+      manifest.tracks.push({id,label:label(id),file:name,startSample:0,lengthSamples:n});
+    }
+    const readme=['멜로디공방 · Cubase/DAW 전달용 ZIP','',P.title,
+      'Tempo: '+A.bpm+' BPM (quarter note), Meter: '+P.score.meter+'/'+P.score.beatType,
+      'WAV: 44.1 kHz stereo 16-bit PCM, Dry, count-in removed. All files start at score time zero.',
+      '', '1. ZIP 압축을 풀고 arrangement.mid를 Cubase로 가져옵니다. MIDI 파일의 템포/박자를 확인합니다. 기존 프로젝트에 병합할 때는 Ignore Master Track Events on Merge를 끄거나 템포/박자를 직접 맞춥니다.',
+      '2. audio 폴더의 WAV 파일을 모두 같은 곡 시작점(1.1.1.0)에 배치합니다. 오디오의 자동 템포 추종을 끄고 원래 길이를 유지합니다. 원래 악기별 MIDI는 편집용입니다.',
+      '3. 중복 재생을 피하려면 MIDI 악기 또는 WAV 중 한쪽을 뮤트합니다.',
+      '4. studio.mgproject.json은 멜로디공방 ④에서 다시 불러올 수 있습니다. track-map.json은 트랙·마커 안내입니다.',
+      'Dry WAV는 믹서 EQ/팬/센드/마스터링을 적용하지 않습니다. 별도 녹음과 원곡 오디오는 포함하지 않습니다.',
+      '이 ZIP은 Cubase .cpr 프로젝트가 아닙니다. 실제 Cubase 12에서의 가져오기 및 재생은 별도로 확인해야 합니다.'].join('\r\n');
+    files.push({name:'track-map.json',data:JSON.stringify(manifest,null,2)},{name:'README.txt',data:readme});
+    onProgress('zip',1);
+    return zipStore(files);
+  }
   // The DOM controller edits the arrangement only. Source score and lyrics are read-only here.
   function mount(root,{get,onChange}) {
     const $=id=>root.querySelector('#'+id), select=$('teTrack'), source=$('teList'), msg=$('teStatus');
@@ -238,5 +303,5 @@ const StudioTracks = (() => {
     $('teUndo').onclick=()=>history(past,future);$('teRedo').onclick=()=>history(future,past);
     return {reset(){past=[];future=[];page=0;rollPage=0;rollFocus=true;index=null;id=trackIds(get()?.A||{ev:[],drum:[]})[0]||'piano';msg.textContent='';refresh();},refresh,setBusy(v){busy=v;refresh(true);}};
   }
-  return {ids,drums,trackIds,rows,change,rollValues,stem,wavePeaks,serialize,parse,mount};
+  return {ids,drums,trackIds,rows,change,rollValues,stem,wavePeaks,serialize,parse,zipStore,cubasePackage,mount};
 })();

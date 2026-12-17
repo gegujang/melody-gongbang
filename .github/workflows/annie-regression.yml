@@ -24,3 +24,4 @@ jobs:
       - run: node --check studio_tracks.js && node tests/studio-regression.cjs
       - run: node --check dsp.js && node tests/transcription-preserve.cjs
       - run: node --check sep.js && node --check sep-worker.js && node tests/separation-regression.cjs
+      - run: node tests/cubase-package.cjs

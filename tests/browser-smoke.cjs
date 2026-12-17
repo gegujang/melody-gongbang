@@ -169,6 +169,14 @@ const fs=require('node:fs');
     // Raw dry track should have silence beyond the note-release envelope (no generated hall tail).
     const tail=await page.evaluate(async()=>{const S=App.state.t4,A=StudioTracks.stem(S.A,'piano');const b=await Synth.renderAccompFast(A,{...S.opts,dry:true});const x=b.getChannelData(0);return {nonzero:x.some(v=>Math.abs(v)>.0001),silent:x.subarray(Math.round((A.countIn+1.5)*b.sampleRate)).every(v=>v===0)};});
     assert.ok(tail.nonzero&&tail.silent);
+    const [cubaseZip]=await Promise.all([page.waitForEvent('download'),page.locator('#b4cubaseZip').click()]);
+    assert.match(cubaseZip.suggestedFilename(),/_Cubase\.zip$/);
+    const zipPath=await cubaseZip.path();
+    const manifest=JSON.parse(require('node:child_process').execFileSync('python3',['-c',"import sys,zipfile,json; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; m=json.loads(z.read('track-map.json')); assert all(z.read(t['file'])[:4]==b'RIFF' for t in m['tracks']); assert z.read('arrangement.mid')[:4]==b'MThd'; print(json.dumps(m))",zipPath],{encoding:'utf8'}));
+    assert.ok(manifest.tracks.some(t=>t.id==='piano'));
+    assert.ok(manifest.tracks.every(t=>t.startSample===0&&t.lengthSamples===manifest.lengthSamples));
+    assert.equal(manifest.sampleRate,44100);
+    console.log('Cubase ZIP UI: download, independent ZIP CRC, all tracks aligned');
     const [projectDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#b4projectSave').click()]);
     const project=fs.readFileSync(await projectDownload.path());const saved=JSON.parse(project);
     assert.equal(saved.version,1);assert.equal(saved.arrangement.ev.length,baseline.events+1);assert.equal(saved.mixer.dryMode,true);
