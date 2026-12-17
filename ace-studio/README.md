@@ -13,6 +13,15 @@ ACE-Step 1.5 공식 REST API 연동. 기존 멜로디공방 기능과 별도 페
 
 대체 방법: 이미 ACE-Step API를 실행하고 있다면 Python 3.11 이상으로 local_bridge.py를 실행하면 됩니다. 이 브리지는 127.0.0.1:8765에서만 동작하며 127.0.0.1:8001로만 전달합니다. 외부에 포트를 공개하지 마세요.
 
+## GTX 1650 SUPER / 4GB VRAM 전용 실행
+
+- 위의 Git 및 uv 설치 후 `start-windows-low-vram.bat`을 실행합니다. 이미 ACE-Step을 실행 중이면 먼저 기존 엔진 창을 닫으세요.
+- CUDA(NVIDIA) 및 CPU 오프로드를 사용하고, LM과 Flash Attention은 끕니다. ACE-Step의 GPU 감지에 따른 INT8 양자화 설정을 활용합니다. Intel UHD 630 메모리는 NVIDIA VRAM에 합산되지 않습니다.
+- Standard Turbo만 우선 선택하고, LM 음악 구성 보조는 체크하지 마세요. 한 번에 한 곡, 10~30초부터 시험한 뒤 60초, 120초, 220초로 늘리세요. WAV 권장.
+- XL Turbo/SFT는 이 GPU의 공식 지원 범위를 벗어납니다. 원격 고성능 GPU 또는 업그레이드 PC에서 선택하세요. 실제 GTX 1650 SUPER 환경에서 실행 성공 및 속도는 검증 전입니다.
+- 메모리 부족 시 다른 GPU 사용 앱을 종료하고 짧은 곡으로 다시 시도하세요. C 드라이브 여유 공간과 시스템 RAM도 확인하세요.
+- GPU 공식 안내: https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/GPU_COMPATIBILITY.md
+
 ## 온라인 페이지
 
 연결할 자체 ACE-Step API 주소를 넣고 연결 확인을 누릅니다. 원격 서버에는 HTTPS, API 인증, 해당 웹사이트에 대한 제한된 CORS, 접근 제어, 작업/비용 제한이 필요합니다. 공개 GitHub Pages에는 비밀 키를 넣지 마세요. API 키는 입력 시 메모리에만 유지됩니다. 웹 브라우저가 localhost 연결을 차단하면 위의 로컬 스튜디오 방식으로 실행하세요.
