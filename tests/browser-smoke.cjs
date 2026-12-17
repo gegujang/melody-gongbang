@@ -31,6 +31,26 @@ const fs=require('node:fs');
     assert.ok(Math.abs(rendered.duration-5)<0.001);
     assert.ok(rendered.finite && rendered.nonzero);
     assert.ok(Math.abs(rendered.stemSeconds-3)<0.001);
+    // Built-in instruments: a held string remains audible past its original
+    // sample duration, and high guitar note pitch is near the intended MIDI.
+    const quality=await page.evaluate(async()=>{
+      const mk=(inst,p,d)=>({ev:[{inst,t:0,d,p,v:90}],drum:[],clicks:[],dur:d+2.5,countIn:0,bpm:100,spq:.6});
+      const opts={synthMode:'builtin',dry:true};
+      const str=await Synth.renderAccompFast(mk('strings',64,5.5),opts),sr=str.sampleRate;
+      const a=str.getChannelData(0),rms=(x,start,end)=>Math.sqrt(x.subarray(Math.round(start*sr),Math.round(end*sr)).reduce((s,v)=>s+v*v,0)/Math.round((end-start)*sr));
+      const gA=mk('guitar',84,1.2),g=await Synth.renderAccompFast(gA,opts),g2=await Synth.renderAccompFast(gA,opts);
+      const x=g.getChannelData(0),y2=g2.getChannelData(0),expected=sr/(440*2**((84-69)/12)),c=[];
+      for(let lag=Math.floor(expected)-4;lag<=Math.ceil(expected)+4;lag++){
+        let sum=0,aa=0,bb=0;for(let k=Math.round(sr*.08);k<Math.round(sr*.25);k++){sum+=x[k]*x[k+lag];aa+=x[k]*x[k];bb+=x[k+lag]*x[k+lag];}
+        c.push({lag,val:sum/Math.sqrt(aa*bb)});
+      }
+      const m=c.reduce((i,y,j)=>y.val>c[i].val?j:i,0),l=c[m-1],r=c[m+1],v=c[m];
+      const lag=v.lag+(l&&r ? .5*(l.val-r.val)/(l.val-2*v.val+r.val) : 0);
+      return {late:rms(a,4.2,5.3),tail:rms(a,6.3,7.2),pitchErr:Math.abs(expected/lag-1),repeat:x.every((n,i)=>n===y2[i]),finite:a.every(Number.isFinite)&&x.every(Number.isFinite)};
+    });
+    assert.ok(quality.late>.005&&quality.tail<1e-7&&quality.finite,JSON.stringify(quality));
+    assert.ok(quality.pitchErr<.018&&quality.repeat,JSON.stringify(quality));
+    console.log('Built-in sound: sustained strings, release silence, guitar pitch and repeatability passed');
     // Real audio input: preserve the low notes, semitone passage and
     // repeated pitch; then export original detected timestamps in MIDI.
     await page.locator('nav button[data-tab="t1"]').click();
