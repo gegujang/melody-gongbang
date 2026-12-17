@@ -38,3 +38,12 @@ assert.ok(Math.abs(T.rollValues(A,12,baseEvent,20,0,false,0).q-11.5)<1e-8);
 assert.equal(T.rollValues(A,12,baseEvent,-20,0,true,.25).d,1/480);
 assert.equal(baseEvent.p,60);
 console.log('Piano roll move, resize, snap, limits and immutable input passed');
+
+// Actual PCM envelope: exclude pre-count and capture both channels in aligned bins.
+const pcm=[Float32Array.from({length:100},(_,i)=>i<20?.9:i>=42&&i<44?-.4:0),Float32Array.from({length:100},(_,i)=>i>=62&&i<64?.5:0)];
+const fake={duration:10,length:100,numberOfChannels:2,sampleRate:10,getChannelData:i=>pcm[i]};
+const peaks=T.wavePeaks(fake,2,8,16);
+assert.equal(peaks.length,16);assert.ok(peaks.every(([lo,hi])=>lo>=-.401&&hi<=.501));
+assert.ok(peaks[4][0]<-.39);assert.ok(peaks[8][1]>.49);assert.equal(peaks[0][1],0);
+assert.throws(()=>T.wavePeaks(fake,-1,8,16));
+console.log('PCM timeline peaks and count-in exclusion passed');

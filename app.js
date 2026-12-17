@@ -1489,14 +1489,15 @@ const App = (() => {
     const offset = Math.max(0, Math.min(buf.duration - 0.05, startAt));
     const t0 = ctx.currentTime;
     s.start(0, offset);
+    t4Mixer.timelineUpdate(offset);
     btn.textContent = '■ 멈춤';
     const timer = setInterval(() => {
       const curT = offset + (ctx.currentTime - t0);
-      state.t4?.scoreCtl?.update(curT);
+      state.t4?.scoreCtl?.update(curT); t4Mixer.timelineUpdate(curT);
     }, 50);
     const stop = () => { clearInterval(timer); try { s.stop(); } catch { } ctx.close(); btn.textContent = label; state.t4?.scoreCtl?.clear(); };
     const setGain = v => { try { g.gain.setTargetAtTime(v, ctx.currentTime, 0.02); } catch { g.gain.value = v; } };
-    s.onended = () => { clearInterval(timer); if (player4 && player4.btn === btn) { player4 = null; btn.textContent = label; state.t4?.scoreCtl?.clear(); } };
+    s.onended = () => { clearInterval(timer); if(ctx.state!=='closed')ctx.close().catch(()=>{}); if (player4 && player4.btn === btn) { player4 = null; btn.textContent = label; state.t4?.scoreCtl?.clear(); } };
     player4 = { stop, btn, setGain, buf, label };
   }
   // ---------- ④ 악기별 트랙 믹서 · 이펙트(EQ·리버브·딜레이) · 마스터링 · WAV/MP3 엔진
@@ -1521,6 +1522,79 @@ const App = (() => {
       renderedBuf: null
     };
 
+    let waveforms=new Map(),waveGeneration=0,waveLoading=false,timelinePos=0,timelinePending=false;
+    const timelineDuration=()=>state.t4?.A?state.t4.sc.lengthQ*state.t4.A.spq:0;
+    const clock=t=>Math.floor(Math.max(0,t)/60)+':'+String(Math.floor(Math.max(0,t)%60)).padStart(2,'0');
+    function timelineUpdate(audioTime) {
+      const A=state.t4?.A,el=$('tlSeek');if(!A||!el)return;
+      timelinePos=Math.max(0,Math.min(timelineDuration(),audioTime-A.countIn));
+      el.value=timelinePos;$('tlTime').textContent=clock(timelinePos)+' / '+clock(timelineDuration());
+      const perc=timelineDuration()?timelinePos/timelineDuration()*100:0;
+      $('tlRows').querySelectorAll('.tl-marker').forEach(x=>x.style.left=perc+'%');
+    }
+    function syncTimelineControls(){
+      const hasSolo=Array.from(stateMix.tracks.values()).some(t=>t.solo);
+      $('tlRows').querySelectorAll('.timeline-track').forEach(row=>{
+        const t=stateMix.tracks.get(row.dataset.id);if(!t)return;
+        row.querySelector('[data-tl="mute"]').classList.toggle('on',t.mute);
+        row.querySelector('[data-tl="solo"]').classList.toggle('on',t.solo);
+        row.querySelector('[data-tl="mute"]').setAttribute('aria-pressed',t.mute);
+        row.querySelector('[data-tl="solo"]').setAttribute('aria-pressed',t.solo);
+        row.classList.toggle('inactive',hasSolo?!t.solo:t.mute);
+      });
+    }
+    function renderTimeline(){
+      const panel=$('studioTimeline'),A=state.t4?.A,dur=timelineDuration();
+      panel.hidden=!A||!stateMix.tracks.size;
+      if(panel.hidden)return;
+      $('tlSeek').max=dur;$('tlRender').disabled=waveLoading||timelinePending;$('tlPlay').disabled=waveLoading||timelinePending;
+      const ruler=$('tlRuler');ruler.replaceChildren();
+      for(let i=0;i<=4;i++){const el=document.createElement('span');el.textContent=clock(dur*i/4);ruler.append(el);}
+      const root=$('tlRows');root.replaceChildren();
+      for(const t of stateMix.tracks.values()){
+        const row=document.createElement('div');row.className='timeline-track';row.dataset.id=t.id;
+        const head=document.createElement('div');head.className='timeline-track-head';
+        const label=document.createElement('b');label.textContent=t.label;label.title=t.label;head.append(label);
+        for(const [act,txt] of [['mute','M'],['solo','S']]){
+          const b=document.createElement('button');b.type='button';b.className='btn';b.dataset.tl=act;b.textContent=txt;b.title=t.label+' '+(act==='mute'?'뮤트':'솔로');
+          b.onclick=()=>$('t4ChannelsGrid').querySelector('[data-trk="'+t.id+'"] [data-act="'+act+'"]').click();head.append(b);
+        }
+        const view=document.createElement('div');view.className='timeline-wave';view.title='클릭하여 재생 위치 이동';
+        const canvas=document.createElement('canvas');canvas.width=600;canvas.height=42;canvas.setAttribute('aria-label',t.label+' 실제 음원 파형');
+        const c=canvas.getContext('2d'),data=waveforms.get(t.id);canvas.dataset.ready=String(!!data);
+        if(data){
+          const max=Math.max(.0001,...data.flat().map(Math.abs));c.strokeStyle='#6ed7e8';c.beginPath();
+          data.forEach(([lo,hi],i)=>{c.moveTo(i+.5,21-hi/max*19);c.lineTo(i+.5,21-lo/max*19);});c.stroke();
+        }else{c.strokeStyle='#6e8ca5';c.beginPath();c.moveTo(0,21);c.lineTo(600,21);c.stroke();}
+        const mark=document.createElement('span');mark.className='tl-marker';view.append(canvas,mark);
+        view.onclick=e=>{
+          const r=view.getBoundingClientRect();timelineUpdate(A.countIn+dur*Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)));
+          timelineSeek();
+        };
+        row.append(head,view);root.append(row);
+      }
+      timelineUpdate(A.countIn+timelinePos);syncTimelineControls();
+    }
+    function timelineSeek(){
+      const A=state.t4?.A;if(!A)return;
+      if(player4?.btn===$('tlPlay')){const p=player4;p.stop();player4=null;playBuf(p.buf,p.btn,p.label,A.countIn+Math.min(timelinePos,Math.max(0,timelineDuration()-.02)));}
+    }
+    async function prepareWaveforms(){
+      const S=state.t4,A=S?.A;if(!A||waveLoading||timelinePending)return;
+      const generation=++waveGeneration,tracks=Array.from(stateMix.tracks.values());waveLoading=true;waveforms.clear();
+      $('tlRender').disabled=true;$('tlPlay').disabled=true;
+      try{
+        for(let i=0;i<tracks.length;i++){
+          const t=tracks[i];$('tlStatus').textContent=t.label+' 실제 파형 생성 '+(i+1)+' / '+tracks.length;
+          const buf=await dryStem(S,A,t.id);
+          if(generation!==waveGeneration||state.t4?.A!==A)return;
+          waveforms.set(t.id,StudioTracks.wavePeaks(buf,A.countIn,timelineDuration(),600));
+          renderTimeline();
+        }
+        $('tlStatus').textContent='파형 생성 완료 · 각 트랙의 실제 Dry 신호를 화면 높이에 맞춰 표시합니다.';
+      }catch(e){if(generation===waveGeneration)$('tlStatus').textContent=e.message;}
+      finally{if(generation===waveGeneration){waveLoading=false;$('tlRender').disabled=false;$('tlPlay').disabled=false;}}
+    }
     function getInstLabel(id) {
       if (id === 'drums') return '드럼';
       return (typeof Synth !== 'undefined' && Synth.INSTR && Synth.INSTR[id]?.label) || INST_NAMES[id] || id;
@@ -1541,6 +1615,8 @@ const App = (() => {
       const previous = preserve ? new Map(stateMix.tracks) : new Map();
       stateMix.tracks.clear();
       stateMix.renderedBuf = null;
+      waveGeneration++;waveforms.clear();waveLoading=false;timelinePos=0;timelinePending=false;
+      $('tlStatus').textContent='';
       for (const id of trackIds) {
         stateMix.tracks.set(id, {
           id,
@@ -1586,7 +1662,7 @@ const App = (() => {
       if (!grid) return;
       if (!stateMix.tracks.size) {
         grid.innerHTML = '<div class="hint">반주를 만들면 악기별 믹서(볼륨·좌우 패닝·M/S·3밴드 EQ·리버브/딜레이 센드)가 나타납니다.</div>';
-        return;
+        renderTimeline();return;
       }
       grid.innerHTML = Array.from(stateMix.tracks.values()).map(t => `
         <div class="inst-item" style="flex-direction:column;align-items:stretch;gap:5px;padding:10px" data-trk="${t.id}">
@@ -1628,9 +1704,11 @@ const App = (() => {
             invalidateRender();
             if (btn.dataset.act === 'mute') { t.mute = !t.mute; btn.classList.toggle('on', t.mute); }
             if (btn.dataset.act === 'solo') { t.solo = !t.solo; btn.classList.toggle('on', t.solo); }
+            syncTimelineControls();
           };
         });
       });
+      renderTimeline();
     }
 
     async function ensureAllTrackBuffers(onProg) {
@@ -1725,6 +1803,23 @@ const App = (() => {
     }
 
     function initControls() {
+      $('tlRender').onclick=prepareWaveforms;
+      $('tlSeek').oninput=()=>{const A=state.t4?.A;if(A)timelineUpdate(A.countIn+Number($('tlSeek').value));};
+      $('tlSeek').onchange=timelineSeek;
+      $('tlPlay').onclick=async()=>{
+        const btn=$('tlPlay'),label='▶ 믹스 재생',S=state.t4,A=S?.A;
+        if(!A||timelinePending||waveLoading)return;
+        if(player4?.btn===btn){playBuf(null,btn,label);return;}
+        if(!$('b4stop').disabled){$('tlStatus').textContent='녹음을 멈춘 뒤 재생해 주세요.';return;}
+        timelinePending=true;btn.disabled=true;$('tlRender').disabled=true;
+        try{
+          const audio=stateMix.renderedBuf||await renderMixMaster((l,f)=>prog('p4',l,f));
+          if(state.t4?.A!==A)return;
+          if(timelinePos>=timelineDuration()-.02)timelinePos=0;
+          playBuf(audio,btn,label,A.countIn+timelinePos);
+        }catch(e){$('tlStatus').textContent=e.message;}
+        finally{if(state.t4?.A===A){timelinePending=false;btn.disabled=false;$('tlRender').disabled=false;}}
+      };
       const bindSl = (id, outId, fn) => {
         const el = $(id); if (!el) return;
         el.oninput = () => { invalidateRender(); const v = +el.value; if ($(outId)) $(outId).textContent = fn(v, el); };
@@ -1799,7 +1894,7 @@ const App = (() => {
       };
     }
 
-    return { reset, snapshot, restore, dryStem, renderMixMaster, initControls, state: stateMix, getTrack: id => stateMix.tracks.get(id) };
+    return { reset, snapshot, restore, dryStem, renderMixMaster, initControls, timelineUpdate, state: stateMix, getTrack: id => stateMix.tracks.get(id) };
   })();
 
   function t4Init() {

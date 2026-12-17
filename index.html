@@ -268,6 +268,17 @@
         <h3 style="margin:0">🎛️ 악기별 트랙 믹서 · 이펙트(EQ·리버브·딜레이) · 마스터링</h3>
         <label class="chk"><input type="checkbox" id="t4DryMode">Cubase용 Dry WAV (잔향·믹서 효과 제외)</label>
       </div>
+      <section class="studio-timeline" id="studioTimeline" hidden aria-label="멀티트랙 타임라인">
+        <div class="row timeline-tools"><h4>멀티트랙 타임라인</h4>
+          <button type="button" class="btn" id="tlRender">악기별 파형 생성</button>
+          <button type="button" class="btn" id="tlPlay">▶ 믹스 재생</button>
+          <span id="tlTime">0:00 / 0:00</span>
+        </div>
+        <label class="timeline-seek">곡 재생 위치 <input type="range" id="tlSeek" min="0" max="1" value="0" step="0.01"></label>
+        <div id="tlRuler" class="timeline-ruler"></div>
+        <div id="tlRows"></div>
+        <div id="tlStatus" class="hint" role="status"></div>
+      </section>
       <div class="row" style="margin-top:8px">
         <div class="field"><span>리버브 잔향 <b id="v4RevDec">1.8</b>s</span><input type="range" id="t4RevDec" min="0.5" max="4.0" step="0.1" value="1.8"></div>
         <div class="field"><span>리버브 리턴 <b id="v4RevRet">30</b>%</span><input type="range" id="t4RevRet" min="0" max="100" step="5" value="30"></div>

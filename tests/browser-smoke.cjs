@@ -106,6 +106,22 @@ const fs=require('node:fs');
     const baseline = await page.evaluate(()=>({score:JSON.stringify(App.state.t4.sc),events:App.state.t4.A.ev.length,solo:App.state.t4.A.ev.filter(e=>e.inst==='eguitar').length}));
     assert.ok(baseline.solo>0);
     await page.locator('#teTrack').selectOption('guitar');
+    // Actual instrument waveform lanes aligned to the score start; M/S controls
+    // share the existing mixer rather than maintaining a second mixer state.
+    await page.locator('#tlRender').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#tlRows canvas[data-ready="true"]').length===2,{},{timeout:60000});
+    const waveStats=await page.locator('#tlRows canvas').evaluateAll(cs=>cs.map(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v>0)));
+    assert.deepEqual(waveStats,[true,true]);
+    await page.locator('#tlRows [data-id="guitar"] [data-tl="mute"]').click();
+    assert.ok(await page.locator('#t4ChannelsGrid [data-trk="guitar"] [data-act="mute"]').evaluate(e=>e.classList.contains('on')));
+    await page.locator('#tlRows [data-id="guitar"] [data-tl="mute"]').click();
+    await page.locator('#tlSeek').fill('0.5');
+    assert.ok(await page.locator('#tlRows .tl-marker').first().evaluate(e=>parseFloat(e.style.left)>0));
+    await page.locator('#tlPlay').click();
+    await page.waitForFunction(()=>document.querySelector('#tlPlay').textContent.includes('멈춤'),{},{timeout:60000});
+    await page.locator('#tlPlay').click();
+    assert.match(await page.locator('#tlPlay').textContent(),/믹스 재생/);
+    console.log('Multitrack actual waveforms, shared mute, seek and playback passed');
     const rollNote=page.locator('#teRollBoard .studio-roll-note').first();
     await rollNote.scrollIntoViewIfNeeded();
     const rollIdx=Number(await rollNote.getAttribute('data-index'));
