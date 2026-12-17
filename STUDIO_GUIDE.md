@@ -45,3 +45,7 @@
 ①과 ③의 AI 음원 분리 중에는 **AI 분리 건너뛰기**가 표시됩니다. 클릭하면 분리 작업자를 종료하고 ①은 간이 분석, ③은 원곡으로 계속합니다. 이 경우 AI 보컬 및 반주 스템은 생성하지 않으며 결과에 그 사실을 표시합니다. 두 작업실이 동시에 분리를 실행하거나 다른 탭의 분리를 취소하지 않습니다.
 
 현재 모델 배포처의 모델 카드(https://huggingface.co/HRSadeghi/demucs-onnx)는 가중치가 비상업용 CC BY-NC 4.0이라고 명시합니다. 기존 모델을 개인·비상업용으로 표시하며 상업용 다중 악기 분리 모델을 아직 도입하지 않았습니다. Spleeter의 논문은 사전 훈련 모델을 MIT로 명시하지만 ONNX 변환본의 출처/NOTICE 및 실제 브라우저 추론을 검증한 뒤에만 도입할 예정입니다. 원본 음원 사용 권한도 별도로 확보해야 합니다.
+
+## 12단계 Cubase 전달 ZIP
+
+④에서 반주를 생성하고 **Cubase 전달 ZIP (MIDI + Dry WAV)**을 누르세요. 한 ZIP에 Type 1 악기별 MIDI, 같은 0초 위치·44100Hz·16bit 스테레오 Dry WAV, 멜로디공방 프로젝트 JSON, 트랙과 구간 시각 안내 JSON, 가져오기 안내를 넣습니다. 카운트인은 WAV에서 동일한 샘플 수로 제거합니다. 현재 편집된 트랙을 기준으로 출력하고 전조 시 MIDI 조표도 변경합니다. ZIP은 512MB까지만 지원하며 너무 큰 곡은 개별 WAV를 출력하세요. Cubase 12 매뉴얼: https://archive.steinberg.help/cubase_artist/v12/en/Cubase_Artist_12_Operation_Manual_en.pdf (MIDI File Import). 기존 프로젝트에 MIDI를 병합할 때 템포 무시 설정에 주의하세요. .cpr 파일을 직접 만드는 기능은 아니며 실제 Cubase 12의 가져오기 테스트는 아직 별도 확인이 필요합니다.

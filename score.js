@@ -461,6 +461,15 @@ const Score = (() => {
 
 
   // 악기별 편곡 MIDI 내보내기 (Type 1: 메타·원곡 멜로디·악기별 반주·드럼 분리)
+  // Key signature in the exported arrangement must match the transposed pitches.
+  function arrangementFifths(fifths, transpose=0) {
+    const f=Number.isInteger(fifths)?Math.max(-7,Math.min(7,fifths)):0;
+    const tr=Math.round(+transpose||0);
+    if(tr%12===0)return f;
+    const pc=((7*f+tr)%12+12)%12;
+    return Array.from({length:15},(_,i)=>i-7).filter(n=>((7*n)%12+12)%12===pc)
+      .sort((a,b)=>Math.abs(a)-Math.abs(b)||Math.abs(a-f)-Math.abs(b-f))[0];
+  }
   function toArrangementMIDI(song, arrangement, opts = {}) {
     if (!song || !Array.isArray(song.notes) || !arrangement || !Array.isArray(arrangement.ev)) {
       throw new Error('먼저 악보를 불러오고 반주를 만들어 주세요.');
@@ -477,7 +486,7 @@ const Score = (() => {
     const metaTrack = [
       { t: 0, bytes: meta(0x51, [(tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255]) },
       { t: 0, bytes: meta(0x58, [meter & 255, Math.round(Math.log2(beatType)) & 255, 24, 8]) },
-      { t: 0, bytes: meta(0x59, [((+(song.fifths || 0) + 256) & 255), song.mode === 'minor' ? 1 : 0]) },
+      { t: 0, bytes: meta(0x59, [((arrangementFifths(song.fifths,opts.transpose) + 256) & 255), song.mode === 'minor' ? 1 : 0]) },
       { t: 0, bytes: nameMeta(song.title || 'Melody Gongbang') }
     ];
     const tracks = [track(metaTrack)];
@@ -721,6 +730,6 @@ const Score = (() => {
     return out;
   }
 
-  return { chordIntervals, chordQuality, lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toPerformanceMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, arrangementBarStarts, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
+  return { chordIntervals, chordQuality, lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toPerformanceMIDI, toArrangementMIDI, arrangementFifths, parseMusicXML, parseMIDI, chordsFromMelody, arrangementBarStarts, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
 })();
 
