@@ -1,0 +1,68 @@
+'use strict';
+const MODELS = ['acestep-v15-turbo','acestep-v15-sft','acestep-v15-xl-turbo','acestep-v15-xl-sft'];
+function apiBase(value) {
+  const u = new URL(value);
+  if (u.username || u.password || u.search || u.hash || !['http:','https:'].includes(u.protocol)) throw Error('올바른 API 주소를 입력하세요.');
+  if (u.protocol === 'http:' && !['127.0.0.1','localhost','[::1]'].includes(u.hostname)) throw Error('원격 서버는 HTTPS 주소만 허용합니다.');
+  return u.href.replace(/\/$/,'');
+}
+function unwrap(json) {
+  if (!json || json.code !== 200 || json.error) throw Error(String(json?.error || json?.detail || 'ACE-Step 응답 오류'));
+  return json.data;
+}
+function loadedModels(data) {
+  if (!Array.isArray(data?.models)) throw Error('지원되는 ACE-Step 모델 목록 형식이 아닙니다.');
+  return data.models.filter(m=>m && typeof m.name==='string' && m.is_loaded!==false).map(m=>m.name);
+}
+function payload(v) {
+  if (!MODELS.includes(v.model)) throw Error('지원하지 않는 모델입니다.');
+  const bpm=Number(v.bpm), duration=Number(v.duration);
+  if (!Number.isInteger(bpm)||bpm<30||bpm>300||!Number.isFinite(duration)||duration<10||duration>600) throw Error('BPM 또는 길이를 확인하세요.');
+  const prompt=v.prompt.trim(), lyrics=v.lyrics.trim();
+  const voices={male:'warm male mid-low range vocals',female:'female vocals',duet:'male and female duet vocals',instrumental:'instrumental only, no vocals'};
+  if (!prompt || !voices[v.voice] || !['wav','flac','mp3'].includes(v.format)) throw Error('스타일, 보컬 또는 파일 형식을 확인하세요.');
+  if (v.voice!=='instrumental'&&!lyrics) throw Error('보컬곡은 가사를 넣어주세요.');
+  return {prompt:prompt+', '+voices[v.voice],lyrics:v.voice==='instrumental'?'[Instrumental]':lyrics,model:v.model,bpm,key_scale:v.key,time_signature:'4',audio_duration:duration,vocal_language:v.language,audio_format:v.format,thinking:!!v.thinking,task_type:'text2music',batch_size:1,inference_steps:v.model.endsWith('turbo')?8:50,use_random_seed:true};
+}
+function resultFiles(result, expectedModel) {
+  const rows=typeof result==='string'?JSON.parse(result):result;
+  if(!Array.isArray(rows)) throw Error('생성 결과 형식이 올바르지 않습니다.');
+  return rows.filter(r=>r && typeof r.file==='string' && r.file).map(r=>{
+    if(r.dit_model && r.dit_model!==expectedModel) throw Error('서버가 요청과 다른 모델로 생성했습니다: '+r.dit_model);
+    const u=new URL(r.file,'http://127.0.0.1');
+    if(u.pathname!=='/v1/audio'||!u.searchParams.get('path')) throw Error('지원하지 않는 오디오 결과 주소입니다.');
+    return {path:u.pathname+u.search,model:r.dit_model||'서버 미표기',metas:r.metas||{}};
+  });
+}
+if(typeof module!=='undefined') module.exports={apiBase,unwrap,loadedModels,payload,resultFiles};
+if(typeof document!=='undefined') (()=>{
+  const $=id=>document.getElementById(id), val=id=>$(id).value;
+  let active=null, available=[], busy=false, controller=null, epoch=0, urls=[];
+  for(const root of ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']) for(const mode of ['Major','Minor']) {const opt=new Option(root+' '+mode,root+' '+mode);$('key').add(opt);}
+  $('key').value='G Major';
+  if(location.hostname==='127.0.0.1'&&location.port==='8765') { $('endpoint').value=location.origin+'/api'; document.querySelector('header a').href='https://melodygongbang.com/'; }
+  function status(id,msg,error=false){$(id).textContent=msg;$(id).dataset.error=String(error);}
+  function buttons(){const ready=active&&available.includes(val('model'));$('connect').disabled=busy;$('load').disabled=busy||!active||ready;$('generate').disabled=busy||!ready;$('stop').disabled=!controller;$('model').disabled=busy;$('endpoint').disabled=busy;$('token').disabled=busy;$('modelState').textContent=ready?'선택 모델 준비 완료':active?'선택 모델을 불러오세요.':'엔진을 먼저 연결하세요.';}
+  function reset(){active=null;available=[];status('connection','연결 정보가 변경되었습니다. 다시 연결을 확인하세요.');buttons();}
+  $('endpoint').addEventListener('input',reset);$('token').addEventListener('input',reset);$('model').addEventListener('change',buttons);
+  async function request(config,path,body,signal,timeout=60000,blob=false){
+    const headers={};if(config.token) headers.Authorization='Bearer '+config.token;if(body!==undefined)headers['Content-Type']='application/json';
+    const local=new AbortController(), abort=()=>local.abort(); if(signal?.aborted)abort(); else signal?.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,timeout);
+    try{const r=await fetch(config.base+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:local.signal,redirect:'error',cache:'no-store'});if(!r.ok)throw Error('서버 오류 HTTP '+r.status);return blob?await r.blob():unwrap(await r.json());}
+    finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+  }
+  async function refresh(config){available=loadedModels(await request(config,'/v1/models'));buttons();}
+  $('connect').onclick=async()=>{busy=true;active=null;available=[];buttons();status('connection','연결 확인 중…');try{const config={base:apiBase(val('endpoint')),token:val('token').trim()};await request(config,'/health');await refresh(config);active=config;status('connection','ACE-Step 연결됨 · '+(available.join(', ')||'로드된 모델 없음'));}catch(e){status('connection','연결 실패: '+e.message+'\nACE-Step 서버를 실행하세요. 브라우저가 로컬 연결을 막으면 내 PC 스튜디오를 사용하세요.',true);}finally{busy=false;buttons();}};
+  $('load').onclick=async()=>{const config=active, model=val('model');if(!config||busy)return;busy=true;buttons();status('connection','모델 다운로드/초기화 중: '+model+' (수 분 이상 소요될 수 있습니다)');try{const r=await request(config,'/v1/init',{model,slot:1},undefined,1800000);await refresh(config);if(r.loaded_model!==model||!available.includes(model))throw Error('선택한 모델의 로딩을 확인하지 못했습니다.');status('connection','모델 준비 완료: '+model);}catch(e){available=[];status('connection','모델 초기화 실패: '+e.message+'\nVRAM·모델 설치 상태를 확인하고 다시 연결하세요.',true);}finally{busy=false;buttons();}};
+  $('stop').onclick=()=>{if(controller){controller.abort();status('progress','화면 대기만 중단했습니다. 서버에서 이미 시작한 작업은 계속될 수 있습니다.');}};
+  function pause(ms,signal){return new Promise((resolve,reject)=>{if(signal.aborted){reject(Error('중단'));return;}const stop=()=>{clearTimeout(t);reject(Error('중단'));};const t=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve();},ms);signal.addEventListener('abort',stop,{once:true});});}
+  function clearResults(){urls.forEach(URL.revokeObjectURL);urls=[];$('results').replaceChildren();}
+  $('song').onsubmit=async e=>{e.preventDefault();if(!active||busy||!available.includes(val('model')))return;let body;try{body=payload(Object.fromEntries(['model','prompt','lyrics','bpm','duration','key','voice','language','format'].map(k=>[k,val(k)]).concat([['thinking',$('thinking').checked]])));}catch(err){status('progress',err.message,true);return;}
+    const config=active, name=val('title').trim()||'MelodyGongbang', id=++epoch;busy=true;controller=new AbortController();const signal=controller.signal;buttons();status('progress','작곡 요청 중…');clearResults();
+    try{const job=await request(config,'/release_task',body,signal);if(!job?.task_id)throw Error('작업 번호가 없습니다.');const deadline=Date.now()+3600000;let files=[];while(Date.now()<deadline){await pause(2500,signal);const data=await request(config,'/query_result',{task_id_list:[job.task_id]},signal);const row=Array.isArray(data)&&data.find(x=>x.task_id===job.task_id);if(!row)throw Error('작업 상태를 확인할 수 없습니다.');if(Number(row.status)===2)throw Error('서버 생성 실패: '+String(row.error||row.result||'엔진 로그 확인'));if(Number(row.status)===1){files=resultFiles(row.result,body.model);break;}status('progress','생성 중 / 대기 중 · 작업 '+job.task_id);}
+      if(!files.length)throw Error('음원 결과가 없거나 대기 시간이 초과되었습니다.');
+      for(const [i,file] of files.entries()){const b=await request(config,file.path,undefined,signal,180000,true);if(!b.size)throw Error('빈 오디오 파일입니다.');if(id!==epoch||signal.aborted)throw Error('중단');const url=URL.createObjectURL(b);urls.push(url);const article=document.createElement('article'), title=document.createElement('strong'), meta=document.createElement('p'), audio=document.createElement('audio'), a=document.createElement('a');title.textContent=name+' · '+(i+1);meta.textContent='실행 모델: '+file.model+' | '+(file.metas.bpm??body.bpm)+' BPM | '+(file.metas.keyscale??body.key_scale);audio.controls=true;audio.src=url;a.href=url;a.download=name.replace(/[\\/:*?"<>|]/g,'_')+'-'+(i+1)+'.'+body.audio_format;a.className='linkbtn';a.textContent=body.audio_format.toUpperCase()+' 저장';article.append(title,meta,audio,a);$('results').append(article);}
+      status('progress','생성 완료 · '+files.length+'곡');
+    }catch(err){if(!signal.aborted)status('progress','생성 실패: '+err.message,true);if(!$('results').children.length){const p=document.createElement('p');p.textContent='생성된 음악이 없습니다.';$('results').append(p);}}finally{controller=null;busy=false;buttons();}};
+  buttons();
+})();
