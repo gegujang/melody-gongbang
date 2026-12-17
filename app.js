@@ -478,6 +478,17 @@ const App = (() => {
       clear() { hl.style.display = 'none'; ph.style.display = 'none'; }
     };
   }
+  // UI ownership prevents a second workspace from cancelling the first.
+  let sepOwner = null;
+  async function separateFor(tab, buf, onp) {
+    if (sepOwner !== null) throw new Error('다른 작업실에서 AI 음원 분리 중이에요.');
+    const button = $('b' + tab + 'skipSep');
+    sepOwner = tab;
+    button.hidden = false; button.disabled = false;
+    button.onclick = () => { if (sepOwner === tab) { button.disabled = true; Sep.cancel(); } };
+    try { return await Sep.separate(buf, onp); }
+    finally { if (sepOwner === tab) { sepOwner = null; button.hidden = true; button.disabled = false; button.onclick = null; } }
+  }
   // =====================================================================================
   // ① 악보 자동 제작
   async function makeScore(file, opts) {
@@ -493,14 +504,14 @@ const App = (() => {
     let vocal22 = mono22, acc22 = null, stems = null;
     if (ai) {
       try {
-        stems = await Sep.separate(buf, (l, f, x) => P(l, sub('sep', f), x));
+        stems = await separateFor('1', buf, (l, f, x) => P(l, sub('sep', f), x));
         const n = stems.vocal[0].length, vm = new Float32Array(n), am = new Float32Array(n);
         for (let i = 0; i < n; i++) { vm[i] = 0.5 * (stems.vocal[0][i] + stems.vocal[1][i]); am[i] = 0.5 * (stems.acc[0][i] + stems.acc[1][i]); }
         vocal22 = await DSP.resampleArray(vm, 44100, 22050); acc22 = await DSP.resampleArray(am, 44100, 22050);
         mark('separate'); log('separated', { ep: stems.ep, secs: stems.secs.toFixed(1), chunks: stems.chunks });
       } catch (e) {
         log('separation fail', e.message); stems = null;
-        warn('w1', 'AI 음원 분리가 안 돼서 간이 방식(가운데 소리 강조)으로 계속했어요. ' + friendly(e).text); T.results.sepFail = e.message;
+        warn('w1', e.message === '취소됨' ? 'AI 분리를 건너뛰고 간이 방식(가운데 소리 강조)으로 계속했어요. AI 보컬/MR 파일은 생성되지 않아요.' : 'AI 음원 분리가 안 돼서 간이 방식(가운데 소리 강조)으로 계속했어요. ' + friendly(e).text); T.results.sepFail = e.message;
       }
     }
     const H = await DSP.analyzeHarmony(mono22, 22050, (l, f) => P(l, sub('har', f)), { chromaSrc: acc22, vocalOnly: opts.kind === 'vocal' }); mark('harmony');
@@ -1039,11 +1050,11 @@ const App = (() => {
     let stems = null, acc22 = null, voc22 = null;
     if (useSep) {
       try {
-        stems = await Sep.separate(buf, (l, f, x) => P(l, 0.02 + 0.5 * f, x));
+        stems = await separateFor('3', buf, (l, f, x) => P(l, 0.02 + 0.5 * f, x));
         const n = stems.vocal[0].length, vm = new Float32Array(n), am = new Float32Array(n);
         for (let i = 0; i < n; i++) { vm[i] = 0.5 * (stems.vocal[0][i] + stems.vocal[1][i]); am[i] = 0.5 * (stems.acc[0][i] + stems.acc[1][i]); }
         voc22 = await DSP.resampleArray(vm, 44100, 22050); acc22 = await DSP.resampleArray(am, 44100, 22050);
-      } catch (e) { log('t3 sep fail', e.message); stems = null; warn('w3', 'AI로 목소리 빼기가 안 돼서 원곡 그대로 열었어요. ' + friendly(e).text); T.results.sepFail3 = e.message; }
+      } catch (e) { log('t3 sep fail', e.message); stems = null; warn('w3', e.message === '취소됨' ? 'AI 분리를 건너뛰어 원곡 그대로 열었어요. AI MR 파일은 생성되지 않아요.' : 'AI로 목소리 빼기가 안 돼서 원곡 그대로 열었어요. ' + friendly(e).text); T.results.sepFail3 = e.message; }
     }
     const b0 = stems ? 0.52 : 0;
     const H = await DSP.analyzeHarmony(mono22, 22050, (l, f) => P(l, b0 + f * (stems ? 0.15 : 0.6)), { chromaSrc: acc22 });
