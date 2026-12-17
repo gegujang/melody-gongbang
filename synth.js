@@ -344,6 +344,13 @@ const Synth = (() => {
             if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.03, 0.9, p, 58));
             if (on('wind') && isBarStart) add('wind', qq, 1.9, v[v.length - 1] + 12, 52);
         }
+        // An optional melodic electric guitar lead is limited to tagged instrumental sections.
+        if (opts.instrumentalSolo && (section === 'intro' || section === 'interlude')) {
+          const tones = voice(c, 67), phrase = [0, 1, 2, 1];
+          const index = phrase[beat % phrase.length] % tones.length;
+          add('eguitar', qq, beat % 4 === 3 ? 0.9 : 0.43, tones[index], 94, false);
+          if (beat % 4 !== 3) add('eguitar', qq + 0.5, 0.42, tones[(index + 1) % tones.length], 84, false);
+        }
         // 퍼커션 (콩가 + 셰이커)
         if (on('percussion')) {
           add('percussion', qq, 0.25, beat === 0 ? 55 : 60, beat === 0 ? 85 : 65);
@@ -461,9 +468,9 @@ const Synth = (() => {
     for (const e of A.ev) {
       const { buf, rate } = await sample(cache[e.inst], e.p, dctx);
       const ch0 = buf.getChannelData(0), ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
-      const bus = (GAIN[e.inst] || 0.9) * (opts.vol?.[e.inst] ?? 1), th = ((PAN[e.inst] ?? 0) + 1) * Math.PI / 4;
+      const bus = (GAIN[e.inst] || 0.9) * (opts.vol?.[e.inst] ?? 1), th = ((opts.dry ? 0 : (PAN[e.inst] ?? 0)) + 1) * Math.PI / 4;
       const vel = (e.v / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' || e.inst === 'wind' ? 0.5 : 0.25;
-      const pan = PAN[e.inst] ?? 0, x = (pan <= 0 ? pan + 1 : pan) * Math.PI / 2, gl = Math.cos(x), gr = Math.sin(x);
+      const pan = opts.dry ? 0 : (PAN[e.inst] ?? 0), x = (pan <= 0 ? pan + 1 : pan) * Math.PI / 2, gl = Math.cos(x), gr = Math.sin(x);
       const i0 = Math.round(e.t * SR), len = Math.min(Math.round((e.d + rel + 0.05) * SR), Math.floor((ch0.length - 1) / rate));
       const sus = e.d * SR, decay = rel * SR, k = Math.log(0.0005 / vel);
       for (let n = 0; n < len; n++) {
@@ -476,6 +483,21 @@ const Synth = (() => {
         else if (pan <= 0) { L[j] += a + b * gl; R[j] += b * gr; } else { L[j] += a * gl; R[j] += b + a * gr; }
       }
       if ((++i & 127) === 0) { onp && onp('반주 만드는 중', 0.3 + 0.5 * i / A.ev.length); await DSP.sleep0(); }
+    }
+    // Dry stem: no generated hall reverb, limiter, saturation or mixer effects.
+    // Apply identical fixed headroom to all tracks instead of normalizing separately.
+    if (opts.dry) {
+      const out = new AudioBuffer({ length: N, numberOfChannels: 2, sampleRate: SR });
+      const OL = out.getChannelData(0), OR = out.getChannelData(1);
+      OL.set(L); OR.set(R);
+      const gain = 0.78 * (opts.vol?.drums ?? 1);
+      for (const d of A.drum) drumFast(OL, OR, SR, d.t, d.k, d.v ?? 1, gain);
+      for (let n=0; n<N; n++) {
+        OL[n] *= 0.25; OR[n] *= 0.25;
+        if (!Number.isFinite(OL[n]) || !Number.isFinite(OR[n]) || Math.abs(OL[n]) > 1 || Math.abs(OR[n]) > 1)
+          throw new Error('Dry 스템 레벨이 너무 높아요. 악기 음량을 낮추고 다시 만들어 주세요.');
+      }
+      return out;
     }
     onp && onp('스튜디오 홀 잔향 넣는 중', 0.82); await DSP.sleep0();
     const rctx = new OfflineAudioContext(2, N, SR);

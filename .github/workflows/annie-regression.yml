@@ -21,3 +21,4 @@ jobs:
       - run: node --check synth.js && node tests/arrangement-regression.cjs
       - run: node tests/coi-regression.cjs
       - run: node --check mix.js && node tests/stem-alignment.cjs
+      - run: node --check studio_tracks.js && node tests/studio-regression.cjs

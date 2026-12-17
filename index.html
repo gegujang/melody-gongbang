@@ -194,6 +194,8 @@
   <div class="row">
     <label class="drop field" id="d4"><input type="file" id="f4" accept=".musicxml,.xml,.mxl,.mid,.midi,.kar"><b>🎼 악보 파일 고르기</b><br>MusicXML · MXL · MIDI<span class="fname" id="f4n"></span></label>
     <button class="btn" id="b4from1" disabled>① 에서 만든 악보 가져오기</button>
+    <label class="drop field" id="studioProjectLoad"><input type="file" id="f4project" accept=".json,application/json"><b>프로젝트 불러오기</b><br>편곡·트랙 편집·믹서 설정 복원</label>
+    <button class="btn" id="b4projectSave" disabled>프로젝트 저장 (.json)</button>
   </div>
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
@@ -205,6 +207,8 @@
       <div class="field"><span>멜로디 악기</span><select id="o4melinst"><option value="flute">플루트</option><option value="piano">피아노</option><option value="epiano">일렉 피아노</option><option value="guitar">어쿠스틱 기타</option><option value="eguitar">일렉기타</option><option value="wind">윈드(색소폰)</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
       <div class="field"><span>악보 반주 솔로 악기</span><select id="o4solo"><option value="none">사용 안 함</option><option value="wind">윈드(색소폰)</option><option value="eguitar">일렉기타</option><option value="piano">피아노</option><option value="guitar">어쿠스틱 기타</option><option value="flute">플루트</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
       <label class="chk"><input type="checkbox" id="o4adlib" checked>애드립 넣기</label>
+      <label class="chk"><input type="checkbox" id="o4introSolo">전주·간주 일렉기타 솔로</label>
+      <span class="hint">악보에 Intro / Interlude(전주·간주) 구간이 표시된 경우 솔로를 추가합니다.</span>
       <div class="field"><span>가상악기 엔진</span><select id="o4synth"><option value="auto">최강 스튜디오 엔진 (FluidR3 GM + DSP)</option><option value="builtin">내장 리얼 신스 (즉시 실행)</option></select></div>
     </div>
     <div class="row" id="o4inst"></div>
@@ -218,11 +222,38 @@
     <div class="hint">Cubase용 악기별 MIDI와 WAV 스템은 카운트인을 제외하고 곡 시작점에 맞춰 저장해요. 같은 위치에 불러오세요.</div>
     <div class="row" id="b4stemFiles" style="margin-top:6px"></div>
 
+    <section class="stembox studio-editor" id="studioTrackEditor" hidden aria-labelledby="teTitle">
+      <div class="row studio-editor-heading"><h3 id="teTitle">악기별 트랙 편집</h3>
+        <button type="button" class="btn" id="teUndo" disabled>실행 취소</button>
+        <button type="button" class="btn" id="teRedo" disabled>다시 실행</button>
+      </div>
+      <div class="row">
+        <label class="field"><span>편집할 악기 (새 악기 추가 가능)</span><select id="teTrack"></select></label>
+        <span class="hint">원본 멜로디와 가사는 변경하지 않습니다. 위치와 길이의 단위는 4분음표이며 곡 시작은 0입니다.</span>
+      </div>
+      <div class="studio-events" id="teList" aria-label="선택 악기의 음표 목록"></div>
+      <div class="row studio-pages"><button type="button" class="btn" id="tePrev">이전</button><span id="tePage"></span><button type="button" class="btn" id="teNext">다음</button></div>
+      <div class="studio-edit-fields">
+        <label><span>시작 위치</span><input type="number" id="teQ" min="0" step="any" value="0"></label>
+        <label id="teDurLabel"><span>음 길이</span><input type="number" id="teD" min="0.002" step="any" value=".25"></label>
+        <label id="tePitchLabel"><span>MIDI 음높이 (0–127)</span><input type="number" id="teP" min="0" max="127" step="1" value="60"></label>
+        <label id="teDrumLabel" hidden><span>드럼 소리</span><select id="teDrum"></select></label>
+        <label><span>연주 세기 (1–127)</span><input type="number" id="teV" min="1" max="127" step="1" value="90"></label>
+      </div>
+      <div class="row">
+        <button type="button" class="big" id="teUpdate" disabled>선택 음표 수정</button>
+        <button type="button" class="btn" id="teAdd">음표 추가</button>
+        <button type="button" class="btn" id="teDelete" disabled>선택 삭제</button>
+        <button type="button" class="big" id="teRender">편집 반주 다시 만들기</button>
+      </div>
+      <div class="hint" id="teStatus" role="status" aria-live="polite"></div>
+    </section>
+
     <!-- 🎛️ 악기별 트랙 믹서 · 이펙트 · 마스터링 · WAV/MP3 출력 -->
     <div id="t4MixerPanel" class="stembox" style="margin-top:12px">
       <div class="row" style="justify-content:space-between;align-items:center">
         <h3 style="margin:0">🎛️ 악기별 트랙 믹서 · 이펙트(EQ·리버브·딜레이) · 마스터링</h3>
-        <label class="chk"><input type="checkbox" id="t4DryMode">Cubase 후속 작업용 Dry(이펙트 끄기)</label>
+        <label class="chk"><input type="checkbox" id="t4DryMode">Cubase용 Dry WAV (잔향·믹서 효과 제외)</label>
       </div>
       <div class="row" style="margin-top:8px">
         <div class="field"><span>리버브 잔향 <b id="v4RevDec">1.8</b>s</span><input type="range" id="t4RevDec" min="0.5" max="4.0" step="0.1" value="1.8"></div>
@@ -305,5 +336,6 @@
 <script src="synth.js"></script>
 <script src="sep.js"></script>
 <script src="annie_editor.js"></script>
+<script src="studio_tracks.js"></script>
 <script src="app.js"></script>
 </body></html>
