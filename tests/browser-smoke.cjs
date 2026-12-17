@@ -82,7 +82,7 @@ const fs=require('node:fs');
     await page.locator('#b1new').click();
     assert.equal(await page.locator('#b1rawmid').isVisible(),false);
     assert.equal(await page.locator('#o1rstyle').isDisabled(),false);
-    await page.locator('#aeNotes .ae-nchip').nth(1).click();
+    await page.locator('#aeNotes .ae-npitch').nth(1).click();
     await page.locator('#aeNoteStart').fill('4');
     await page.locator('#aeNoteDuration').fill('.5');
     await page.locator('#aeNotePitch').fill('67');
