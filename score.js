@@ -273,7 +273,23 @@ const Score = (() => {
     return { held, slurs };
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-  const KIND = { '': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh', 'sus4': 'suspended-fourth', 'sus2': 'suspended-second', '6': 'major-sixth', 'm6': 'minor-sixth', 'dim': 'diminished', 'aug': 'augmented', '9': 'dominant-ninth' };
+  const KIND = { '': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh', 'sus4': 'suspended-fourth', 'sus2': 'suspended-second', '6': 'major-sixth', 'm6': 'minor-sixth', 'dim': 'diminished', 'aug': 'augmented', '9': 'dominant-ninth', m9:'minor-ninth', maj9:'major-ninth', m7b5:'half-diminished', dim7:'diminished-seventh', add9:'major' };
+  // One chord vocabulary for MusicXML, accompaniment and MIDI chord export.
+  const QUALITIES = Object.freeze({'': [0,4,7], m:[0,3,7], '7':[0,4,7,10], maj7:[0,4,7,11], m7:[0,3,7,10],
+    sus4:[0,5,7], sus2:[0,2,7], '6':[0,4,7,9], m6:[0,3,7,9], dim:[0,3,6], aug:[0,4,8], '9':[0,4,7,10,14],
+    m9:[0,3,7,10,14], maj9:[0,4,7,11,14], m7b5:[0,3,6,10], dim7:[0,3,6,9], add9:[0,4,7,14]});
+  function chordIntervals(q) { return (Object.hasOwn(QUALITIES, q) ? QUALITIES[q] : QUALITIES['']).slice(); }
+  function chordQuality(kind, attr) {
+    const k = (kind || '').trim(), text = (attr || '').trim();
+    const aliases = {min:'m','-':'m',M7:'maj7','Δ7':'maj7','ø7':'m7b5','+':'aug','°':'dim'};
+    const normalized = aliases[text] ?? text;
+    if (normalized && Object.hasOwn(QUALITIES, normalized)) return normalized;
+    const kinds = {'major':'','minor':'m','dominant':'7','major-seventh':'maj7','minor-seventh':'m7',
+      'suspended-fourth':'sus4','suspended-second':'sus2','major-sixth':'6','minor-sixth':'m6',
+      'diminished':'dim','augmented':'aug','dominant-ninth':'9','minor-ninth':'m9','major-ninth':'maj9',
+      'half-diminished':'m7b5','diminished-seventh':'dim7'};
+    return Object.hasOwn(kinds,k) ? kinds[k] : '';
+  }
   const MEL2 = '\u2027'; // 2.3단계: 2절에서 새 글자 없이 앞 글자를 늘이는 음표
 
   /** song: {title, fifths, mode, meter, bpm, notes:[{u0,u1,pitch,lyric}], chords:[{u, root, q}] } (16ths from bar 1 start) */
@@ -416,9 +432,9 @@ const Score = (() => {
     const cs = (song.chords || []).slice().sort((a, b) => a.u - b.u);
     cs.forEach((c, i) => {
       const a = c.u * tpu, b = (i + 1 < cs.length ? cs[i + 1].u : c.u + 16) * tpu;
-      const iv = c.q === 'm' ? [0, 3, 7] : c.q === '7' ? [0, 4, 7, 10] : [0, 4, 7];
+      const iv = chordIntervals(c.q);
       ch.push({ t: a, o: 0, bytes: meta(0x01, Array.from(enc.encode(DSP.pcName(c.root, song.fifths) + c.q))) });
-      for (const x of iv) { const p = 48 + ((c.root + x) % 12); ch.push({ t: a, o: 1, bytes: [0x91, p, 60] }, { t: b, o: -1, bytes: [0x81, p, 0] }); }
+      for (const x of iv) { const p = 48 + c.root + x; ch.push({ t: a, o: 1, bytes: [0x91, p, 60] }, { t: b, o: -1, bytes: [0x81, p, 0] }); }
     });
     const tracks = [track(t0), track(mel), track(ch)];
     const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, (TPQ >> 8) & 255, TPQ & 255];
@@ -582,7 +598,7 @@ const Score = (() => {
           const step = el.querySelector('root-step')?.textContent, alt = +(el.querySelector('root-alter')?.textContent || 0);
           if (step) {
             const kind = el.querySelector('kind'); const k = kind?.textContent || 'major';
-            const q = /minor/.test(k) ? (/seventh/.test(k) ? 'm7' : 'm') : k === 'dominant' ? '7' : k === 'major-seventh' ? 'maj7' : '';
+            const q = chordQuality(k, kind?.getAttribute('text'));
             const off = +(el.querySelector('offset')?.textContent || 0) / div;
             chords.push({ q4: mpos + off, root: (STEP_PC[STEPS.indexOf(step)] + alt + 12) % 12, q });
           }
@@ -705,6 +721,6 @@ const Score = (() => {
     return out;
   }
 
-  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toPerformanceMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, arrangementBarStarts, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
+  return { chordIntervals, chordQuality, lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toPerformanceMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, arrangementBarStarts, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
 })();
 

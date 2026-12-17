@@ -214,12 +214,7 @@ const Synth = (() => {
     jazz:    { label: '재즈 / 스윙',  inst: ['piano', 'bass', 'wind', 'percussion'], drums: 'soft' },
     bossa:   { label: '보사노바',     inst: ['guitar', 'epiano', 'bass', 'percussion'], drums: 'soft' },
   };
-  function chordTones(c) {
-    const iv = c.q === 'm' || c.q === 'm7' ? [0, 3, 7] : c.q === 'dim' ? [0, 3, 6] : c.q === 'aug' ? [0, 4, 8] : c.q === 'sus4' ? [0, 5, 7] : [0, 4, 7];
-    if (c.q === '7' || c.q === 'm7') iv.push(10);
-    if (c.q === 'maj7') iv.push(11);
-    return iv.map(x => (c.root + x) % 12);
-  }
+  function chordTones(c) { return Score.chordIntervals(c.q).map(x => (c.root + x) % 12); }
   function voice(c, lo) { return chordTones(c).map(pc => lo + ((pc - lo) % 12 + 12) % 12).sort((a, b) => a - b); }
 
   function arrange(sc, opts = {}) {
@@ -250,6 +245,19 @@ const Synth = (() => {
       return 'normal';
     };
     const intensity = { intro: 0.72, verse: 0.86, build: 1.0, chorus: 1.14, interlude: 1.02, outro: 0.74, normal: 1 };
+    // Merge melody intervals once, so every phrase fill can check vocal space
+    // without scanning the whole score or altering any melody events.
+    const occupied = [];
+    for (const n of sc.notes.slice().sort((a,b)=>a.q0-b.q0)) {
+      const last = occupied[occupied.length-1];
+      if(last && n.q0<=last[1]) last[1]=Math.max(last[1],n.q1);
+      else if(n.q1>n.q0) occupied.push([n.q0,n.q1]);
+    }
+    const free = (a,b) => {
+      let lo=0,hi=occupied.length;
+      while(lo<hi){const mid=(lo+hi)>>1;if(occupied[mid][1]<=a+1e-7)lo=mid+1;else hi=mid;}
+      return lo===occupied.length || occupied[lo][0]>=b-1e-7;
+    };
     const emit = (inst, q0, dq, p, vel, hum = true, limit = len) => {
       if (!INSTR[inst] || !Number.isFinite(q0) || !Number.isFinite(dq) || q0 < 0 || q0 >= limit || dq <= 0 || !Number.isInteger(p) || p < 0 || p > 127) return;
       const dt = hum ? Math.sin(q0 * 13.7 + p) * 0.005 : 0;
@@ -260,9 +268,28 @@ const Synth = (() => {
     for (let b = 0; b < starts.length; b++) {
       const q = starts[b], end = starts[b + 1] ?? len, section = sectionAt(q), gain = intensity[section];
       const barBeats = (end - q) / beatQ;
+      // Tagged ending: resolve on the actual chord boundaries, including
+      // syncopated changes and short measures, without adding any bars.
+      if(section==='outro' && b===starts.length-1) {
+        const boundaries=[q,...new Set(chords.filter(c=>c.q4>q+1e-7&&c.q4<end).map(c=>c.q4)),end];
+        for(let i=0;i+1<boundaries.length;i++) {
+          const at=boundaries[i], stop=boundaries[i+1], c=chordAt(at); if(!c)continue;
+          const hold=stop-at;
+          for(const inst of ['piano','epiano','guitar','eguitar','strings','accordion','wind'])
+            if(on(inst)) voice(c,inst==='strings'?60:52).forEach((p,k)=>{
+              const offset=Math.min(k*.012*beatQ,hold*.2);
+              emit(inst,at+offset,hold-offset,p,(inst==='strings'?55:68)*gain,false,stop);
+            });
+          if(on('bass'))emit('bass',at,hold,36+c.root,80*gain,false,stop);
+        }
+        if(opts.drums!==false && st.drums!=='none')drum.push({t:time(q),k:'kick',v:.68*gain});
+        if(on('percussion'))emit('percussion',q,.22*beatQ,55,60*gain,false,end);
+        continue;
+      }
       for (let beat = 0; beat < barBeats - 1e-7; beat++) {
         const qq = q + beat * beatQ, c = chordAt(qq); if (!c) continue;
-        const v = voice(c, 55), vl = voice(c, 48), bassP = 36 + ((c.root - 36) % 12 + 12) % 12, fifth = bassP + 7;
+        const v = voice(c, 55), vl = voice(c, 48), bassP = 36 + ((c.root - 36) % 12 + 12) % 12;
+        const intervals=Score.chordIntervals(c.q), third=intervals[1], fifth=bassP+intervals[2];
         const isBarStart = beat === 0, half = meter === 4 && beat === 2;
         const prev = chordAt(qq - beatQ);
         const changed = isBarStart || (prev && (prev.root !== c.root || prev.q !== c.q));
@@ -324,7 +351,7 @@ const Synth = (() => {
             if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.02, 0.9, p, 58));
             break;
           case 'jazz':
-            if (on('bass')) add('bass', qq, 0.9, beat === 0 ? bassP : beat === 1 ? bassP + 4 : beat === 2 ? fifth : bassP + 9, 98);
+            if (on('bass')) add('bass', qq, 0.9, beat === 0 ? bassP : beat === 1 ? bassP + third : beat === 2 ? fifth : bassP + intervals[intervals.length-1], 98);
             if (on('piano') && (beat === 0 || beat === 2)) v.forEach(p => add('piano', qq + (beat === 2 ? 0.66 : 0), 0.7, p + 12, 68));
             if (on('eguitar') && (beat === 1 || beat === 3)) v.forEach(p => add('eguitar', qq, 0.45, p + 12, 64));
             if (on('wind') && isBarStart) add('wind', qq, 1.8, v[v.length - 1] + 12, 62);
@@ -356,14 +383,19 @@ const Synth = (() => {
           add('percussion', qq, 0.25, beat === 0 ? 55 : 60, beat === 0 ? 85 : 65);
           add('percussion', qq + 0.5, 0.2, 76, 58);
         }
-        // Optional fills stay in the selected instrumentation and use actual chord tones.
-        if (opts.adlib && b % 2 === 1 && beat === Math.ceil(barBeats - 1e-7) - 1) {
-          const adInst = INSTR[opts.soloInst] ? opts.soloInst : ['eguitar', 'wind', 'piano', 'guitar', 'epiano'].find(on);
-          if (adInst) {
-            const tones = voice(c, 60);
-            add(adInst, qq, 0.42, tones[0], 78);
-            add(adInst, qq + 0.5, 0.25, tones[1], 84);
-            add(adInst, qq + 0.75, 0.20, tones[2], 88);
+        // Fill only when the melody leaves room, at a phrase ending or section
+        // boundary. Respect the active chord at each hit and the bar end.
+        const sectionChange = b+1<starts.length && sectionAt(starts[b+1])!==section;
+        if (opts.adlib && (b%2===1 || sectionChange) && beat===Math.ceil(barBeats-1e-7)-1 &&
+            section!=='outro' && !(opts.instrumentalSolo && ['intro','interlude'].includes(section)) &&
+            free(Math.max(q,qq-.08*beatQ),Math.min(end,qq+beatQ*1.06))) {
+          const adInst = INSTR[opts.soloInst] ? opts.soloInst : ['eguitar','wind','piano','guitar','epiano'].find(on);
+          if (adInst) for (const [offset,d,i,vel] of [[0,.38,0,76],[.5,.2,1,82],[.75,.2,2,86]]) {
+            const at=qq+offset*beatQ;
+            if(at>=end)continue;
+            const tones=voice(chordAt(at),60);
+            const next=chords.find(x=>x.q4>at+1e-7);
+            add(adInst,qq+offset,Math.min(d,next?(next.q4-at)/beatQ:d),tones[i%tones.length],vel,false);
           }
         }
         let dk = opts.drums === false ? 'none' : st.drums;

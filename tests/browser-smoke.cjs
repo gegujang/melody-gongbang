@@ -64,6 +64,13 @@ const fs=require('node:fs');
     assert.equal(await page.locator('#o1rstyle').isDisabled(),false);
     console.log('Audio transcription UI: notes, original timing MIDI and reset verified');
     await page.locator('nav button[data-tab="t4"]').click();
+    const qualityRoundTrip=await page.evaluate(()=>{
+      const qualities=['sus2','m6','9','m7b5','dim7','add9'];
+      const s={title:'Harmony',bpm:100,meter:4,fifths:0,mode:'major',nBars:2,
+        notes:[{u0:0,u1:4,pitch:60}],chords:qualities.map((q,i)=>({u:i*4,root:0,q}))};
+      return Score.parseMusicXML(Score.toMusicXML(s)).chords.map(c=>c.q);
+    });
+    assert.deepEqual(qualityRoundTrip,['sus2','m6','9','m7b5','dim7','add9']);
     // Real UI workflow: MusicXML import, section guitar, edit, undo/redo, MIDI and Dry WAV, project save/load.
     const xml = `<?xml version="1.0"?><score-partwise version="4.0"><work><work-title>Studio test</work-title></work><part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><direction-type><rehearsal>Intro</rehearsal></direction-type><sound tempo="120"/></direction><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric><text>가</text></lyric></note></measure><measure number="2"><direction><direction-type><rehearsal>Verse</rehearsal></direction-type></direction><note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric><text>나</text></lyric></note></measure></part></score-partwise>`;
     await page.locator('#f4').setInputFiles({name:'studio-test.musicxml',mimeType:'application/xml',buffer:Buffer.from(xml)});

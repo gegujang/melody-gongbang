@@ -33,20 +33,8 @@ const Sheet = (() => {
     return out;
   }
   function qualOf(kindText, kindAttr) {
-    const t = (kindAttr ?? '').trim();
-    if (t) return t === 'min' || t === '-' ? 'm' : t;
-    const k = kindText || 'major';
-    if (k === 'none') return '';
-    if (/^minor-seventh/.test(k)) return 'm7';
-    if (/^minor/.test(k)) return 'm';
-    if (k === 'dominant') return '7';
-    if (k === 'major-seventh') return 'maj7';
-    if (k === 'suspended-fourth') return 'sus4';
-    if (k === 'suspended-second') return 'sus2';
-    if (k === 'major-sixth') return '6';
-    if (k === 'diminished') return 'dim';
-    if (k === 'augmented') return 'aug';
-    return '';
+    const q = Score.chordQuality(kindText, kindAttr);
+    return q || ((kindAttr ?? '').trim() && !['major','none'].includes(kindText) ? (kindAttr ?? '').trim() : '');
   }
   function readXML(text) {
     const doc = new DOMParser().parseFromString(text, 'application/xml');
