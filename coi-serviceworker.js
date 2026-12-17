@@ -96,6 +96,8 @@ if (typeof window === 'undefined') {
         if (n.serviceWorker) {
             n.serviceWorker.register(window.document.currentScript.src).then(
                 (registration) => {
+                    // Some restricted browsers/test contexts resolve registration without a worker.
+                    if (!registration || typeof registration.addEventListener !== "function") return;
                     !coi.quiet && console.log("COOP/COEP Service Worker registered", registration.scope);
 
                     registration.addEventListener("updatefound", () => {

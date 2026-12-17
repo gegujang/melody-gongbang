@@ -305,3 +305,17 @@ footer{padding:0 16px 20px;font-size:.8rem}
 .kscore-inner{position:relative;width:100%}
 .k3mhl{position:absolute;pointer-events:none;background:rgba(37,99,235,0.14);border:1.5px solid rgba(37,99,235,0.45);border-radius:4px;display:none;z-index:2}
 .k3playhead{position:absolute;pointer-events:none;width:3px;background:#ef4444;box-shadow:0 0 8px rgba(239,68,68,0.85);border-radius:2px;display:none;z-index:3}
+
+/* MIDI event workspace: accessible list + exact numeric editing. */
+.studio-editor{margin:14px 0;padding:14px;border:1px solid #cbd5e1;border-radius:12px;background:#f8fafc}
+.studio-editor[hidden],.studio-edit-fields [hidden]{display:none!important}
+.studio-editor-heading{margin-top:0;align-items:center}
+.studio-editor-heading h3{margin:0;margin-right:auto;color:#1d2b44}
+.studio-events{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:5px;max-height:220px;overflow:auto;padding:8px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;min-height:42px}
+.te-event{padding:7px 9px;text-align:left;border:1px solid #dae2ef;background:#f8fafc;color:#1d2b44;border-radius:6px;cursor:pointer;font-size:.85rem}
+.te-event.selected{color:#fff;background:#1f5fbf;border-color:#1f5fbf}
+.studio-pages{justify-content:center}
+.studio-edit-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.studio-edit-fields label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:.85rem;min-width:0}
+.studio-edit-fields input,.studio-edit-fields select{width:100%;min-height:38px;padding:6px 8px}
+.studio-editor button.btn,.studio-editor button.big{min-height:38px;padding:7px 12px;font-size:.9rem}

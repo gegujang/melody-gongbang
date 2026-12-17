@@ -1,0 +1,24 @@
+name: Annie regression
+on:
+  pull_request:
+  push:
+    branches: [fix/annie-safe-music-edits]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check annie_editor.js
+      - run: node tests/annie-regression.cjs
+
+      - run: node --check app.js && node --check score.js && node tests/score-preserve.cjs
+
+      - run: node --check synth.js && node tests/arrangement-regression.cjs
+      - run: node tests/coi-regression.cjs
+      - run: node --check mix.js && node tests/stem-alignment.cjs
+      - run: node --check studio_tracks.js && node tests/studio-regression.cjs

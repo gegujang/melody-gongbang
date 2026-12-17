@@ -36,6 +36,7 @@ const AnnieEditor = (() => {
 
   let curDur = 4;
   let curBar = 0;
+  let restCursor = null;
   let selNoteIdx = -1;
   let insertMode = 'append';
   let undoStack = [];
@@ -75,6 +76,7 @@ const AnnieEditor = (() => {
       undoOwner = S;
       undoStack = [];
       curBar = 0;
+      restCursor = null;
       selNoteIdx = -1;
       updateUndoBtn();
     }
@@ -86,7 +88,7 @@ const AnnieEditor = (() => {
   function snapshot() {
     const song = getTargetSong();
     if (!song) return;
-    undoStack.push(JSON.stringify(song));
+    undoStack.push(JSON.stringify({ song, curBar, restCursor }));
     if (undoStack.length > 40) undoStack.shift();
     updateUndoBtn();
   }
@@ -95,7 +97,10 @@ const AnnieEditor = (() => {
     if (!getTargetSong()) return;
     if (!undoStack.length) { addChat('annie', '되돌릴 이전 작업이 없어요.'); return; }
     const S = App.state.t1;
-    const prev = JSON.parse(undoStack.pop());
+    const saved = JSON.parse(undoStack.pop());
+    const prev = saved.song;
+    curBar = saved.curBar;
+    restCursor = saved.restCursor;
     S.shown = prev;
     S.song = prev;
     selNoteIdx = -1;
@@ -145,15 +150,11 @@ const AnnieEditor = (() => {
       commitRender(`${midiName(midi)} 음정으로 수정했어요.`);
       return;
     }
-    const barStart = curBar * bl, barEnd = barStart + bl;
-    const barNotes = song.notes.filter(n => n.u0 >= barStart && n.u0 < barEnd).sort((a, b) => a.u0 - b.u0);
-    let cursor = barNotes.length ? Math.max(...barNotes.map(n => n.u1)) : barStart;
-    if (cursor >= barEnd) {
-      curBar++;
-      if (curBar >= nBarsOf(song)) song.nBars = curBar + 1;
-      cursor = curBar * bl;
-    }
+    let cursor = appendCursor(song);
+    curBar = Math.floor(cursor / bl);
     const u1 = Math.min(cursor + curDur, (curBar + 1) * bl);
+    song.nBars = Math.max(nBarsOf(song), curBar + 1);
+    restCursor = null;
     const note = { u0: cursor, u1, pitch: midi, lyric: '' };
     song.notes.push(note);
     song.notes.sort((a, b) => a.u0 - b.u0);
@@ -162,19 +163,36 @@ const AnnieEditor = (() => {
     commitRender(`${curBar + 1}마디에 ${midiName(midi)} 추가`);
   }
 
-  function addRestAtCursor() {
-    const song = getTargetSong();
-    if (!song) return;
-    const bl = barLenOf(song);
-    const barStart = curBar * bl, barEnd = barStart + bl;
-    const barNotes = song.notes.filter(n => n.u0 >= barStart && n.u0 < barEnd);
-    const cursor = barNotes.length ? Math.max(...barNotes.map(n => n.u1)) : barStart;
-    if (cursor + curDur >= barEnd) {
-      curBar++;
-      if (curBar >= nBarsOf(song)) { snapshot(); song.nBars = curBar + 1; commitRender('새 마디 추가'); return; }
+  function appendCursor(song) {
+    const bl=barLenOf(song), start=curBar*bl;
+    let cursor=Math.max(start, restCursor === null ? start : restCursor);
+    // Skip existing notes in the selected bar, including sustained notes.
+    for (const n of song.notes) {
+      if(n.u0 < start+bl && n.u1 > start) cursor=Math.max(cursor,n.u1);
     }
-    setStatus(`쉼표(${curDur / 4}박) 이동 완료`);
-    renderPanel();
+    // Never insert into an occupied later bar.
+    let changed=true;
+    while(changed) {
+      changed=false;
+      for(const n of song.notes) {
+        if(n.u0 < cursor+Math.min(curDur,bl-cursor%bl) && n.u1>cursor) {
+          cursor=n.u1; changed=true;
+        }
+      }
+    }
+    return cursor;
+  }
+  function addRestAtCursor() {
+    const song=getTargetSong(); if(!song) return;
+    const bl=barLenOf(song);
+    snapshot();
+    restCursor=appendCursor(song)+curDur;
+    curBar=Math.floor(restCursor/bl);
+    if(curBar>=nBarsOf(song)) {
+      song.nBars=curBar+1;
+      commitRender('쉼표 입력 위치 이동');
+    } else renderPanel();
+    setStatus('쉼표 '+curDur/4+'박 예약: 다음 음표는 '+(curBar+1)+'마디에 입력됩니다.');
   }
 
   function tidyScore() {
@@ -218,11 +236,25 @@ const AnnieEditor = (() => {
     commitRender(root === null ? `${curBar + 1}마디 코드 삭제` : `${curBar + 1}마디 코드 ${DSP.pcName(root, song.fifths)}${q} 적용`);
   }
 
+  function songTonic(song) {
+    const major = ((Number(song.fifths || 0)*7)%12+12)%12;
+    return (major + (song.mode === 'minor' ? 9 : 0))%12;
+  }
+  function canShift(notes, semi) {
+    return Number.isInteger(semi) && notes.every(n => Number.isInteger(n.pitch) && n.pitch+semi>=0 && n.pitch+semi<=127);
+  }
+  function progressionTonic(song) {
+    // Existing progression templates use major-scale degrees; use relative major for minor songs.
+    return (songTonic(song) + (song.mode === 'minor' ? 3 : 0)) % 12;
+  }
+  function chordDegrees(song) {
+    return song.mode === 'minor' ? [[0,'m'],[2,'dim'],[3,''],[5,'m'],[7,'m'],[7,'7'],[8,''],[10,'']] : [[0,''],[2,'m'],[4,'m'],[5,''],[7,''],[7,'7'],[9,'m'],[11,'dim']];
+  }
   function applyProgression(key) {
     const song = getTargetSong(), p = PROGS[key];
     if (!song || !p) return;
     snapshot();
-    const tonic = FIFTHS_TONIC[String(song.fifths || 0)] ?? 0;
+    const tonic = progressionTonic(song);
     const bl = barLenOf(song), nb = nBarsOf(song);
     song.chords = [];
     for (let b = 0; b < nb; b++) {
@@ -451,7 +483,7 @@ const AnnieEditor = (() => {
 
     if (/분석|무슨\s*키|몇\s*마디|구조/i.test(q)) {
       const nb = nBarsOf(song);
-      const key = DSP.keyName({ tonic: FIFTHS_TONIC[String(song.fifths || 0)] ?? 0, mode: song.mode || 'major' });
+      const key = DSP.keyName({ tonic: songTonic(song), mode: song.mode || 'major' });
       const chs = (song.chords || []).slice(0, 8).map(c => DSP.pcName(c.root, song.fifths) + c.q).join(' → ') || '없음';
       const reps = Object.entries(song.marks || {}).filter(([, m]) => m.fwd || m.bwd || m.ds || m.segno || m.coda).map(([b, m]) => `${+b + 1}마디(${[m.fwd && '‖:', m.bwd && ':‖', m.segno && '𝄋', m.tocoda && 'To Coda', m.ds && 'D.S.', m.coda && '𝄌'].filter(Boolean).join(' ')})`).join(', ') || '없음';
       addChat('annie', `📊 현재 곡 분석: 조성 ${key}, 템포 ${Math.round(song.bpm)} BPM, ${song.meter}/4박자, 총 ${nb}마디 / 음표 ${song.notes.length}개.\n코드 흐름: ${chs}\n반복·되돌이 기호: ${reps}`);
@@ -488,11 +520,24 @@ const AnnieEditor = (() => {
       return;
     }
 
+    const scopedOct = q.match(/^(\d+)\s*(?:[~\-–]\s*(\d+)\s*)?마디.*?옥타브\s*(올|높|위|\+|내|낮|아래|-)/);
+    if (scopedOct) {
+      const a=Number(scopedOct[1]), b=Number(scopedOct[2]||scopedOct[1]), bl=barLenOf(song);
+      if(a<1 || b<a || b>nBarsOf(song)) { addChat('annie','마디 범위를 확인해 주세요.'); return; }
+      const notes=song.notes.filter(n=>n.u0 >= (a-1)*bl && n.u0 < b*bl);
+      const semi=/올|높|위|\+/.test(scopedOct[3])?12:-12;
+      if(!notes.length || !canShift(notes,semi)) { addChat('annie','음표가 없거나 MIDI 음역을 벗어나므로 변경하지 않았어요.'); return; }
+      snapshot(); notes.forEach(n=>n.pitch+=semi);
+      commitRender(a+'~'+b+'마디 옥타브 변경');
+      addChat('annie','지정 마디에서 시작하는 음표만 이동했어요. 코드와 가사는 유지했어요.'); return;
+    }
+    if (/마디/.test(q) && /옥타브/.test(q)) { addChat('annie','예: 2~4마디 옥타브 올려. 악보는 변경하지 않았어요.'); return; }
     if (/옥타브\s*(올|높|위|\+)|옥타브\s*(내|낮|아래|-)/i.test(q)) {
       const up = /올|높|위|\+/i.test(q);
       const semi = up ? 12 : -12;
+      if (!canShift(song.notes, semi)) { addChat('annie','MIDI 음역을 벗어나므로 변경하지 않았어요.'); return; }
       snapshot();
-      song.notes.forEach(n => { n.pitch = Math.max(36, Math.min(96, n.pitch + semi)); });
+      song.notes.forEach(n => { n.pitch += semi; });
       commitRender(`전체 멜로디 ${up ? '+1' : '-1'}옥타브 이동`);
       addChat('annie', `전체 멜로디를 ${up ? '한 옥타브 올렸어요' : '한 옥타브 내렸어요'}.`);
       return;
@@ -514,15 +559,16 @@ const AnnieEditor = (() => {
       else if (trm[2]) {
         const map = { C: 0, 'C#': 1, Db: 1, D: 2, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
         const tgt = map[trm[2][0].toUpperCase() + trm[2].slice(1)];
-        const cur = FIFTHS_TONIC[String(song.fifths || 0)] ?? 0;
+        const cur = songTonic(song);
         semi = ((tgt - cur + 18) % 12) - 6;
       }
       if (semi !== 0) {
+        if (!canShift(song.notes, semi)) { addChat('annie','MIDI 음역을 벗어나므로 변경하지 않았어요.'); return; }
         snapshot();
-        song.notes.forEach(n => { n.pitch = Math.max(36, Math.min(96, n.pitch + semi)); });
-        song.chords.forEach(c => { c.root = (c.root + semi + 120) % 12; });
-        const curTonic = FIFTHS_TONIC[String(song.fifths || 0)] ?? 0;
-        const newTonic = (curTonic + semi + 120) % 12;
+        song.notes.forEach(n => { n.pitch += semi; });
+        song.chords.forEach(c => { c.root = ((c.root + semi) % 12 + 12) % 12; });
+        const curTonic = songTonic(song);
+        const newTonic = ((curTonic + semi) % 12 + 12) % 12;
         song.fifths = DSP.keyFifths({ tonic: newTonic, mode: song.mode || 'major' });
         commitRender(`${semi > 0 ? '+' : ''}${semi}반음 조옮김 완료`);
         addChat('annie', `${semi > 0 ? '+' : ''}${semi}반음 조옮김(${DSP.keyName({ tonic: newTonic, mode: song.mode || 'major' })})을 악보·코드에 모두 적용했어요!`);
@@ -568,6 +614,7 @@ const AnnieEditor = (() => {
 
     if (/코드\s*진행|화성|반주\s*코드/i.test(q)) {
       const key = /재즈|jazz/i.test(q) ? 'jazz' : /캐논/i.test(q) ? 'canon' : /감성/i.test(q) ? 'emo' : 'pop';
+      if ((song.chords || []).length && !/교체|덮어쓰|적용/.test(q)) { addChat('annie', PROGS[key].label+' 추천. 기존 코드는 유지했어요. 변경하려면 코드 진행 적용이라고 입력해 주세요.'); return; }
       applyProgression(key);
       addChat('annie', `${PROGS[key].label} 코드 진행을 마디마다 배치했어요!`);
       return;
@@ -793,7 +840,7 @@ const AnnieEditor = (() => {
       const chTxt = ch ? DSP.pcName(ch.root, song.fifths) + ch.q : '';
       return `<button class="ae-bar ${i === curBar ? 'on' : ''}" data-b="${i}"><b>${i + 1}</b>${chTxt ? `<small>${chTxt}</small>` : ''}${tag ? `<span class="ae-btag">${tag}</span>` : ''}</button>`;
     }).join('');
-    $('aeBars').querySelectorAll('[data-b]').forEach(b => b.onclick = () => { curBar = +b.dataset.b; renderPanel(); });
+    $('aeBars').querySelectorAll('[data-b]').forEach(b => b.onclick = () => { curBar = +b.dataset.b; restCursor = null; renderPanel(); });
 
     const s = curBar * bl, e = s + bl;
     const barNotes = song.notes.map((n, idx) => ({ n, idx })).filter(x => x.n.u0 >= s && x.n.u0 < e);
@@ -839,8 +886,8 @@ const AnnieEditor = (() => {
       });
     }
 
-    const tonic = FIFTHS_TONIC[String(song.fifths || 0)] ?? 0;
-    const degs = [[0, ''], [2, 'm'], [4, 'm'], [5, ''], [7, ''], [7, '7'], [9, 'm'], [11, 'dim']];
+    const tonic = songTonic(song);
+    const degs = chordDegrees(song);
     $('aeChords').innerHTML = degs.map(([d, q]) => {
       const r = (tonic + d) % 12;
       return `<button class="btn" data-cr="${r}" data-cq="${q}">${DSP.pcName(r, song.fifths)}${q}</button>`;

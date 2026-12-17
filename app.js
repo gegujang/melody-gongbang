@@ -96,6 +96,7 @@ const App = (() => {
   }
   const fmtT = s => { s = Math.max(0, s); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
   const fmtDb = v => isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(1) : '−∞';
+  const esc4 = v => String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const safeName = s => (s || '곡').replace(/[\\/:*?"<>|]/g, '_').trim() || '곡';
 
   // ---------- saving with sandbox fallbacks
@@ -543,7 +544,7 @@ const App = (() => {
     }
     if (syl.length) notes = Score.splitForSyllables(notes, syl);
     const placed = Score.alignSyllables(notes, syl, typed ? { skip: 6, cap: 2.5 } : {});
-    const oct = Score.fixOctaves(notes, useSimple); // 간이 방식(분리 없음)은 예전처럼 구절 옥타브 정리를 씀 — 41곡 시험은 깨끗한 목소리에서만 했음
+    const oct = opts.pitchMode === 'preserve' ? 0 : Score.fixOctaves(notes, useSimple); // 간이 방식(분리 없음)은 예전처럼 구절 옥타브 정리를 씀 — 41곡 시험은 깨끗한 목소리에서만 했음
     if (opts.kind === 'vocal' && notes.length > 20) { // 보컬만: 반주가 없으니 멜로디 음으로 조성(조표)을 정함
       const k = DSP.keyFromNotes(notes); H.keyChroma = H.keyName;
       H.key = { tonic: k.tonic, mode: k.mode, r: k.r }; H.keyName = DSP.keyName(H.key); H.fifths = DSP.keyFifths(H.key);
@@ -1327,7 +1328,7 @@ const App = (() => {
     const normChs = await Mix.normalizeLimit(Mix.toStereo(buf, buf.length), -14, -1, f => prog('p3', '반주 음량 최적화 (−14 LUFS)', 0.8 + 0.15 * f));
     buf = Mix.arrToBuffer(normChs, buf.sampleRate);
     renderK3InstBar(sc, title, opts);
-    const spq = A.spq, T0 = A.countIn, ms = sc.measureStarts, order = sc.unroll ? sc.unroll.order : ms.map((_, i) => [i + 1, 1]);
+    const spq = A.spq, T0 = A.countIn, ms = Score.arrangementBarStarts(sc), order = sc.unroll ? sc.unroll.order : ms.map((_, i) => [i + 1, 1]);
     const chords = (sc.chords.length ? sc.chords : Score.chordsFromMelody(sc)).slice().sort((a, b) => a.q4 - b.q4);
     const keyTonicMaj = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12];
     const name = c => DSP.pcName(c.root, sc.fifths) + c.q;
@@ -1344,7 +1345,7 @@ const App = (() => {
     finalLines = customLyr.lines; syls = customLyr.syls || syls;
     const H = { bpm: sc.bpm, keyName: sc.mode === 'minor' ? DSP.pcName((keyTonicMaj + 9) % 12, sc.fifths) + 'm' : DSP.pcName(keyTonicMaj, sc.fifths), fifths: sc.fifths, meter: sc.meter };
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
-    progDone('p3', `악보 반주 준비 완료 — ${secs}초 · 템포 ${Math.round(sc.bpm)} · 키 ${H.keyName} · ${sc.meter}/4 · 악보 ${sc.unroll ? sc.unroll.printedBars : bars.length}마디 → 연주 ${bars.length}마디${sc.unroll && sc.unroll.folded ? ' (되돌이표·D.S. 펼침)' : ''}`);
+    progDone('p3', `악보 반주 준비 완료 — ${secs}초 · 템포 ${Math.round(sc.bpm)} · 키 ${H.keyName} · ${sc.meter}/${sc.beatType || 4} · 악보 ${sc.unroll ? sc.unroll.printedBars : bars.length}마디 → 연주 ${bars.length}마디${sc.unroll && sc.unroll.folded ? ' (되돌이표·D.S. 펼침)' : ''}`);
     T.results.banjugi = { fromScore: true, bpm: sc.bpm, key: H.keyName, meter: sc.meter, bars: bars.length, printedBars: sc.unroll ? sc.unroll.printedBars : null, folded: sc.unroll ? sc.unroll.folded : false, order: order.map(o => o.join(':')).join(' '), syls: syls.length, secs: +secs };
     return { buf, H, bars, lines: finalLines, syls, title, acc: null, fromScore: true, xml: sc._xml || (state.t1 && state.t1.xml) || null };
   }
@@ -1377,12 +1378,13 @@ const App = (() => {
     const xt = await xmlTextOf(f); const sc = Score.parseMusicXML(xt); sc._xml = xt; return sc;
   }
   function setScore4(sc, title) {
+    if (player4) { player4.stop(); player4 = null; }
     const S = state.t4 = { sc, title: title || sc.title || '곡', acc: null, guide: null, takes: [], take: null };
     const nLy = sc.notes.filter(n => n.lyric).length;
     const keyTonicMaj = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12];
     S.keyName = sc.mode === 'minor' ? DSP.pcName((keyTonicMaj + 9) % 12, sc.fifths) + 'm' : DSP.pcName(keyTonicMaj, sc.fifths);
     $('s4').innerHTML = [['제목', S.title], ['키', S.keyName], ['박자', `${sc.meter}/${sc.beatType || 4}`], ['템포', `${Math.round(sc.bpm)} BPM`], ['음표', sc.notes.length], ['가사 음절', nLy], ['코드', sc.chords.length ? sc.chords.length + '개' : '멜로디로 추정']].concat(sc.unroll && sc.unroll.folded ? [['되돌이표·D.S.', `악보 ${sc.unroll.printedBars}마디 → 펼쳐서 ${sc.unroll.order.length}마디`]] : [])
-      .map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('');
+      .map(([a, b]) => `<div class="stat"><small>${esc4(a)}</small><b>${esc4(b)}</b></div>`).join('');
     $('r4').style.display = ''; $('o4style').value = sc.meter === 3 ? 'waltz' : 'ballad'; styleChanged();
     $('o4k').value = 0; $('o4t').value = 100; $('o4k').oninput(); $('o4t').oninput();
     $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true;
@@ -1455,7 +1457,7 @@ const App = (() => {
     vol.drums = +($('o4drumv')?.value ?? 100) / 100;
     vol[mInst] = Math.max(vol[mInst] ?? 0, +($('o4melv')?.value ?? 100) / 100);
     vol.flute = +($('o4melv')?.value ?? 100) / 100;
-    return { style: $('o4style').value, inst, vol, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: $('o4mel').checked, melodyInst: mInst, soloInst: $('o4solo')?.value || 'none', adlib: $('o4adlib') ? $('o4adlib').checked : true, countInBars: 1, synthMode: $('o4synth')?.value || 'auto' };
+    return { style: $('o4style').value, inst, vol, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: $('o4mel').checked, melodyInst: mInst, soloInst: $('o4solo')?.value || 'none', adlib: $('o4adlib') ? $('o4adlib').checked : true, instrumentalSolo: $('o4introSolo').checked, countInBars: 1, synthMode: $('o4synth')?.value || 'auto' };
   }
   let player4 = null;
   function playBuf(buf, btn, label, startAt = 0) {
@@ -1515,7 +1517,8 @@ const App = (() => {
       return buf;
     }
 
-    function reset(trackIds) {
+    function reset(trackIds, preserve = false) {
+      const previous = preserve ? new Map(stateMix.tracks) : new Map();
       stateMix.tracks.clear();
       stateMix.renderedBuf = null;
       for (const id of trackIds) {
@@ -1531,6 +1534,7 @@ const App = (() => {
           high: 0,
           rev: 0.2,
           dly: 0,
+          ...(previous.get(id) || {}),
           buf: null
         });
       }
@@ -1540,6 +1544,22 @@ const App = (() => {
     function invalidateRender() {
       stateMix.renderedBuf = null;
     }
+    function snapshot() {
+      const {tracks,renderedBuf,...rest}=stateMix;
+      return {...rest,tracks:Array.from(tracks.values(),({buf,label,...t})=>t)};
+    }
+    function restore(m) {
+      for(const t of m.tracks){const current=stateMix.tracks.get(t.id);if(current)Object.assign(current,t,{buf:null});}
+      const mapping={revDecay:['t4RevDec',1],revReturn:['t4RevRet',100],dlyTime:['t4DlyTime',1],dlyFb:['t4DlyFb',100],dlyReturn:['t4DlyRet',100],masterLow:['t4MLow',1],masterHigh:['t4MHigh',1],masterCompThresh:['t4MComp',1]};
+      for(const [k,[id,mult]] of Object.entries(mapping)){stateMix[k]=m[k];$(id).value=m[k]*mult;$(id).oninput();}
+      stateMix.dryMode=m.dryMode;$('t4DryMode').checked=m.dryMode;
+      stateMix.masterLimiter=m.masterLimiter;$('t4MasterLim').checked=m.masterLimiter;
+      invalidateRender();renderUI();
+    }
+    async function dryStem(S,source,id,onProg) {
+      return Synth.renderAccompFast(StudioTracks.stem(source,id),{...S.opts,dry:true,clicksInMix:false},onProg);
+    }
+
 
     function renderUI() {
       const grid = $('t4ChannelsGrid');
@@ -1596,8 +1616,10 @@ const App = (() => {
     async function ensureAllTrackBuffers(onProg) {
       const S = state.t4;
       if (!S || !S.A) throw new Error('먼저 반주를 만들어 주세요.');
+      const source = S.A;
       const list = Array.from(stateMix.tracks.values());
       for (let i = 0; i < list.length; i++) {
+        if (state.t4 !== S || S.A !== source) throw new Error('반주가 바뀌었어요. 다시 실행해 주세요.');
         const t = list[i];
         if (!t.buf) {
           const stemA = {
@@ -1607,9 +1629,11 @@ const App = (() => {
             clicks: []
           };
           const stemOpts = { ...(S.opts || {}), clicksInMix: false };
-          t.buf = await Synth.renderAccompFast(stemA, stemOpts, (msg, f) => {
+          const buf = await Synth.renderAccompFast(stemA, stemOpts, (msg, f) => {
             if (onProg) onProg(`${t.label} 트랙 준비 중 (${i + 1}/${list.length})`, ((i + f) / list.length) * 0.65);
           });
+          if (state.t4 !== S || S.A !== source) throw new Error('반주가 바뀌었어요. 다시 실행해 주세요.');
+          t.buf=buf;
         }
       }
       return list;
@@ -1617,6 +1641,7 @@ const App = (() => {
 
     async function renderMixMaster(onProg, options = {}) {
       const { soloTrackId = null, forceDry = false } = options;
+      const S=state.t4, source=S?.A;
       const list = await ensureAllTrackBuffers(onProg);
       if (!list.length) throw new Error('렌더링할 악기 트랙이 없습니다.');
 
@@ -1674,6 +1699,7 @@ const App = (() => {
       const rendered = await octx.startRendering();
       const norm = await Mix.normalizeLimit(Mix.toStereo(rendered, rendered.length), -14, -1, f => onProg && onProg('마스터 레벨 최적화 (−14 LUFS)', 0.8 + 0.2 * f));
       const outBuf = Mix.arrToBuffer(norm, sr);
+      if(state.t4!==S||S.A!==source)throw new Error('반주가 바뀌었어요. 다시 실행해 주세요.');
       if (!soloTrackId && !forceDry) stateMix.renderedBuf = outBuf;
       return outBuf;
     }
@@ -1732,24 +1758,28 @@ const App = (() => {
       if ($('b4MixStems')) $('b4MixStems').onclick = async () => {
         const btn = $('b4MixStems'); btn.disabled = true;
         try {
+          const S=state.t4, arrangement = S?.A;
+          if (!arrangement) throw new Error('먼저 반주를 만들어 주세요.');
           const isDry = stateMix.dryMode;
           const modeTxt = isDry ? 'Dry' : 'Wet';
-          const list = await ensureAllTrackBuffers((l, f) => prog('p4', l, f * 0.5));
+          const list = isDry ? Array.from(stateMix.tracks.values()) : await ensureAllTrackBuffers((l, f) => prog('p4', l, f * 0.5));
           for (let i = 0; i < list.length; i++) {
             const t = list[i];
             prog('p4', `Cubase용 스템 출력 (${i + 1}/${list.length}): ${t.label} [${modeTxt}]`, 0.5 + 0.5 * (i / list.length));
-            const buf = await renderMixMaster(null, { soloTrackId: t.id, forceDry: isDry });
-            const blob = Mix.wavBlob([buf.getChannelData(0), buf.getChannelData(1)], buf.sampleRate);
+            if (state.t4!==S||S.A!==arrangement) throw new Error('반주가 바뀌었어요. 스템을 다시 저장해 주세요.');
+            const buf = isDry ? await dryStem(S,arrangement,t.id) : await renderMixMaster(null, { soloTrackId: t.id, forceDry: false });
+            if (state.t4?.A !== arrangement) throw new Error('반주가 바뀌었어요. 스템을 다시 저장해 주세요.');
+            const blob = Mix.stemWavBlob(buf, arrangement.countIn);
             saveFile(blob, `${safeName(state.t4?.title)}_${String(i + 1).padStart(2, '0')}_${t.label}_${modeTxt}.wav`, 'fb4');
             await new Promise(r => setTimeout(r, 250));
           }
-          progDone('p4', `Cubase용 악기별 WAV 스템 ${list.length}개 저장 완료 (${modeTxt} 모드)`);
+          progDone('p4', `Cubase용 악기별 WAV 스템 ${list.length}개 저장 완료 (${modeTxt} · MIDI 곡 시작점에 맞춤)`);
         } catch (e) { showError('p4', e); }
         btn.disabled = false;
       };
     }
 
-    return { reset, renderMixMaster, initControls, state: stateMix, getTrack: id => stateMix.tracks.get(id) };
+    return { reset, snapshot, restore, dryStem, renderMixMaster, initControls, state: stateMix, getTrack: id => stateMix.tracks.get(id) };
   })();
 
   function t4Init() {
@@ -1773,46 +1803,108 @@ const App = (() => {
       $('b4scoretog').textContent = show ? '🎼 악보 진행바 숨기기' : '🎼 악보 진행바 보기';
       if (show) state.t4?.scoreCtl?.ensure?.();
     };
-    const invalidate = () => { const S = state.t4; if ($('b4midi')) $('b4midi').disabled = true; if ($('b4stems')) $('b4stems').disabled = true; if ($('b4MixPlay')) $('b4MixPlay').disabled = true; if ($('b4MixWav')) $('b4MixWav').disabled = true; if ($('b4MixMp3')) $('b4MixMp3').disabled = true; if ($('b4MixStems')) $('b4MixStems').disabled = true; t4Mixer.reset([]); if (S && S.acc) { S.acc = null; S.guide = null; $('b4accplay').disabled = true; $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('p4').querySelector('.txt').textContent = '설정이 바뀌었어요 — 반주를 다시 만들어 주세요.'; } };
+    const exportButtons = ['b4midi','b4stems','b4MixPlay','b4MixWav','b4MixMp3','b4MixStems','b4projectSave'];
+    let rendering = false;
+    const editor = StudioTracks.mount($('studioTrackEditor'),{get:()=>state.t4,onChange:next=>{
+      const S=state.t4;if(rendering||!$('b4stop').disabled)throw new Error('녹음 또는 반주 생성이 끝난 뒤 편집해 주세요.');
+      if(player4){player4.stop();player4=null;}
+      S.A=next;S.acc=null;S.final=null;S.edited=true;$('r4b').style.display='none';
+      $('b4accplay').disabled=true;$('b4rec').disabled=true;$('b4mix').disabled=true;
+      $('b4stemFiles').innerHTML='';t4Mixer.reset(StudioTracks.trackIds(next),true);enableExports(S);
+    }});
+    function enableExports(S) {
+      const ready=!!S?.A, tracks=ready&&StudioTracks.trackIds(S.A).length>0;
+      for(const id of exportButtons)$(id).disabled=!ready||(id!=='b4midi'&&id!=='b4projectSave'&&!tracks);
+    }
+    const invalidate = () => {
+      const S=state.t4;if(!S)return;
+      if(S.A&&S.edited){
+        // A control change is only a pending regeneration, never silently discard hand-edited notes.
+        S.scoreCtl?.setKeyTempo(S.opts.transpose,S.opts.tempoPct,S.A.countIn);
+        $('teStatus').textContent='새 설정은 자동 반주를 다시 만들 때 적용됩니다. 현재 편집 내용과 내보내기는 유지됩니다.';
+        return;
+      }
+      if(player4){player4.stop();player4=null;}
+      const had=!!S.A;S.A=null;S.acc=null;S.guide=null;S.final=null;S.edited=false;
+      $('b4accplay').disabled=true;$('b4guide').disabled=true;$('b4guideplay').disabled=true;$('b4rec').disabled=true;$('b4mix').disabled=true;$('r4b').style.display='none';
+      $('b4stemFiles').innerHTML='';enableExports(S);t4Mixer.reset([]);editor.reset();
+      if(had)progDone('p4','설정이 바뀌었어요 — 반주를 다시 만들어 주세요.');
+    };
+    sel.onchange=()=>{styleChanged();invalidate();};
+    $('o4inst').onchange=invalidate;
+    for(const id of ['o4melinst','o4solo','o4adlib','o4introSolo','o4synth'])$(id).onchange=invalidate;
+    function restoreOpts(o) {
+      sel.value=o.style;styleChanged();
+      $('o4k').value=o.transpose;$('v4k').textContent=o.transpose===0?'원키':(o.transpose>0?'+':'')+o.transpose;
+      $('o4t').value=o.tempoPct;$('v4t').textContent=o.tempoPct;$('v4bpm').textContent=Math.round(state.t4.sc.bpm*o.tempoPct/100);
+      $('o4melinst').value=o.melodyInst;$('o4solo').value=o.soloInst;$('o4synth').value=o.synthMode;
+      $('o4adlib').checked=o.adlib;$('o4introSolo').checked=o.instrumentalSolo;$('o4drum').checked=o.drums;$('o4mel').checked=o.melodyGuide;
+      document.querySelectorAll('#o4inst [data-inst]').forEach(c=>c.checked=!!o.inst[c.dataset.inst]);
+      document.querySelectorAll('#o4inst [data-vol]').forEach(r=>r.value=(o.vol[r.dataset.vol]??1)*100);
+      $('o4drumv').value=(o.vol.drums??1)*100;$('o4melv').value=(o.vol[o.melodyInst]??1)*100;
+    }
+    $('b4projectSave').onclick=()=>{
+      const S=state.t4;
+      try{
+        if(!S?.A)throw new Error('먼저 반주를 만들어 주세요.');
+        const data=StudioTracks.serialize({title:S.title,lyrics:$('o4lyr').value,score:S.sc,arrangement:S.A,options:S.opts,mixer:t4Mixer.snapshot()});
+        saveFile(new Blob([data],{type:'application/json'}),safeName(S.title)+'.mgproject.json','fb4',{text:data});
+        progDone('p4','프로젝트 저장 완료 — 악보·편곡·편집·믹서 설정 포함. 녹음 파일은 별도 저장하세요.');
+      }catch(e){showError('p4',e);}
+    };
+    $('f4project').onchange=async()=>{
+      const input=$('f4project'),file=input.files[0];if(!file)return;input.value='';
+      try{
+        if(rendering||!$('b4stop').disabled)throw new Error('현재 작업이 끝난 뒤 프로젝트를 불러와 주세요.');
+        if(file.size>20000000)throw new Error('프로젝트 파일이 너무 커요.');
+        const p=StudioTracks.parse(await file.text());
+        setScore4(p.score,p.title);const S=state.t4;
+        restoreOpts(p.options);S.opts=p.options;S.A=p.arrangement;S.edited=true;
+        $('o4lyr').value=p.lyrics;lyrUpdate();
+        t4Mixer.reset(StudioTracks.trackIds(S.A));t4Mixer.restore(p.mixer);editor.reset();enableExports(S);
+        await renderCurrent(S);
+      }catch(e){$('s4').textContent='프로젝트 불러오기 실패: '+e.message;showError('p4',e);}
+    };
     dropInit('d4', 'f4', 'f4n', async f => { try { setScore4(await readScoreFile(f), f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${e.message}</div>`; T.results.error4 = e.message; } });
     $('b4from1').onclick = loadScoreFrom1;
     let lyrT = null; $('o4lyr').addEventListener('input', () => { clearTimeout(lyrT); lyrT = setTimeout(lyrChanged, 250); });
     $('b4lyrReset').onclick = () => { const S = state.t4; if (!S) return; $('o4lyr').value = S.lyrFromScore || ''; lyrChanged(); };
     $('b4lyrClear').onclick = () => { $('o4lyr').value = ''; lyrChanged(); };
     $('lyrMap').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) lyrClick(+b.dataset.i); });
-    $('b4acc').onclick = async () => {
-      const S = state.t4; $('b4acc').disabled = true;
-      if ($('b4stems')) $('b4stems').disabled = true;
-      if ($('b4stemFiles')) $('b4stemFiles').innerHTML = '';
-      const t0 = performance.now();
+    async function renderCurrent(S) {
+      if(rendering||!S?.A)return;
+      const A=S.A,opts=S.opts,t0=performance.now();
+      rendering=true;$('b4acc').disabled=true;$('f4project').disabled=true;editor.setBusy(true);
+      for(const id of exportButtons)$(id).disabled=true;
+      $('b4accplay').disabled=true;$('b4rec').disabled=true;$('b4mix').disabled=true;$('b4guide').disabled=true;
       try {
-        S.opts = opts4(); S.A = Synth.arrange(S.sc, S.opts);
-        try { S.acc = await Synth.renderAccompFast(S.A, S.opts, (l, f) => prog('p4', l, f * 0.85)); S.accEngine = 'fast'; }
-        catch (e) { log('fast render fail → old', e.message); S.acc = await Synth.renderAccomp(S.A, S.opts, (l, f) => prog('p4', l, f * 0.85)); S.accEngine = 'webaudio'; }
-        const normAcc = await Mix.normalizeLimit(Mix.toStereo(S.acc, S.acc.length), -14, -1, f => prog('p4', '반주 음량 최적화 (−14 LUFS)', 0.85 + 0.14 * f));
-        S.acc = Mix.arrToBuffer(normAcc, S.acc.sampleRate);
-        S.clicks = await Synth.clickBuffer(S.A);
-        S.scoreCtl?.setKeyTempo(S.opts.transpose, S.opts.tempoPct, S.A.countIn);
-
-        // 악기별 트랙 믹서 채널 자동 생성
-        const trackIds = [...new Set((S.A.ev || []).map(e => e.inst))];
-        if (S.A.drum && S.A.drum.length) trackIds.push('drums');
-        t4Mixer.reset(trackIds);
-
-        const secs = ((performance.now() - t0) / 1000).toFixed(1);
-        progDone('p4', `반주 완료 — ${fmtT(S.acc.duration)} 길이 · ${fmtDur(secs)} 걸림 (첫 마디는 카운트인 자리)`);
-        $('b4accplay').disabled = false;
-        if ($('b4midi')) $('b4midi').disabled = false;
-        if ($('b4stems')) $('b4stems').disabled = false;
-        if ($('b4MixPlay')) $('b4MixPlay').disabled = false;
-        if ($('b4MixWav')) $('b4MixWav').disabled = false;
-        if ($('b4MixMp3')) $('b4MixMp3').disabled = false;
-        if ($('b4MixStems')) $('b4MixStems').disabled = false;
-        $('b4guide').disabled = false; $('b4rec').disabled = !micOK; $('b4mix').disabled = !(S.guide || S.take);
-        T.results.accomp = { engine: S.accEngine, secs: +secs, dur: S.acc.duration, events: S.A.ev.length, drums: S.A.drum.length, style: S.opts.style, transpose: S.opts.transpose, tempoPct: S.opts.tempoPct };
-      } catch (e) { log('t4 acc error', e.stack || e.message); showError('p4', e); T.results.error4 = e.message; }
-      $('b4acc').disabled = false;
+        let audio,engine;
+        try {audio=await Synth.renderAccompFast(A,opts,(l,f)=>prog('p4',l,f*.85));engine='fast';}
+        catch(e){log('fast render fail → old',e.message);audio=await Synth.renderAccomp(A,opts,(l,f)=>prog('p4',l,f*.85));engine='webaudio';}
+        const norm=await Mix.normalizeLimit(Mix.toStereo(audio,audio.length),-14,-1,f=>prog('p4','반주 음량 최적화 (−14 LUFS)',.85+.14*f));
+        const clicks=await Synth.clickBuffer(A);
+        if(state.t4!==S||S.A!==A)return;
+        S.acc=Mix.arrToBuffer(norm,audio.sampleRate);S.clicks=clicks;S.accEngine=engine;
+        S.scoreCtl?.setKeyTempo(opts.transpose,opts.tempoPct,A.countIn);
+        const secs=((performance.now()-t0)/1000).toFixed(1);
+        progDone('p4',`반주 완료 — ${fmtT(S.acc.duration)} 길이 · ${fmtDur(secs)} 걸림 (첫 마디는 카운트인 자리)`);
+        $('b4accplay').disabled=false;$('b4guide').disabled=false;$('b4rec').disabled=!micOK;$('b4mix').disabled=!(S.guide||S.take);
+        T.results.accomp={engine,secs:+secs,dur:S.acc.duration,events:A.ev.length,drums:A.drum.length,style:opts.style,transpose:opts.transpose,tempoPct:opts.tempoPct};
+      }catch(e){if(state.t4===S&&S.A===A){log('t4 acc error',e.stack||e.message);showError('p4',e);T.results.error4=e.message;}}
+      finally{rendering=false;$('b4acc').disabled=false;$('f4project').disabled=false;editor.setBusy(false);enableExports(state.t4);}
+    }
+    $('b4acc').onclick=async()=>{
+      const S=state.t4;if(!S?.sc||rendering||!$('b4stop').disabled)return;
+      try{
+        if(S.edited&&!window.confirm('자동 반주를 새로 만들면 현재 트랙 편집이 사라집니다. 계속할까요?'))return;
+        if(player4){player4.stop();player4=null;}
+        S.opts=opts4();S.A=Synth.arrange(S.sc,S.opts);S.acc=null;S.guide=null;S.final=null;S.edited=false;
+        $('b4guideplay').disabled=true;$('r4b').style.display='none';$('b4stemFiles').innerHTML='';
+        t4Mixer.reset(StudioTracks.trackIds(S.A));editor.reset();
+        await renderCurrent(S);
+      }catch(e){showError('p4',e);}
     };
+    $('teRender').onclick=()=>renderCurrent(state.t4);
     $('b4accplay').onclick = () => playBuf(state.t4.acc, $('b4accplay'), '▶ 반주 듣기');
     if ($('b4midi')) $('b4midi').onclick = () => {
       const S = state.t4; if (!S || !S.sc || !S.A) return;
@@ -1843,16 +1935,18 @@ const App = (() => {
           const old = btn.textContent;
           const stemLabel = inst === 'drums' ? '드럼' : label;
           try {
-            const stemA = { ...S.A, ev: inst === 'drums' ? [] : S.A.ev.filter(e => e.inst === inst), drum: inst === 'drums' ? S.A.drum : [], clicks: [] };
+            const stemSource = S.A;
+            const stemA = { ...stemSource, ev: inst === 'drums' ? [] : S.A.ev.filter(e => e.inst === inst), drum: inst === 'drums' ? S.A.drum : [], clicks: [] };
             const stemOpts = { ...(S.opts || {}), clicksInMix: false };
             prog('p4', stemLabel + ' WAV 렌더링 중', 0);
-            const audio = await Synth.renderAccompFast(stemA, stemOpts, (msg, f) => prog('p4', stemLabel + ' · ' + msg, f));
+            const isDry=t4Mixer.state.dryMode;
+            const audio = isDry ? await t4Mixer.dryStem(S,stemSource,inst,(msg,f)=>prog('p4',stemLabel+' · '+msg,f)) : await Synth.renderAccompFast(stemA, stemOpts, (msg, f) => prog('p4', stemLabel + ' · ' + msg, f));
+            if (state.t4 !== S || S.A !== stemSource) throw new Error('반주가 바뀌었어요. 스템을 다시 저장해 주세요.');
             const trkObj = t4Mixer.getTrack(inst);
-            if (trkObj) trkObj.buf = audio;
-            const channels = [audio.getChannelData(0), audio.getChannelData(1)];
-            const blob = Mix.wavBlob(channels, audio.sampleRate);
+            if (trkObj && !isDry) trkObj.buf = audio;
+            const blob = Mix.stemWavBlob(audio, stemSource.countIn);
             const suffix = inst === 'drums' ? '(드럼)' : '(' + stemLabel + ')';
-            saveFile(blob, safeName(S.title) + suffix + '.wav', 'fb4');
+            saveFile(blob, safeName(S.title) + suffix + (isDry?'_Dry':'') + '.wav', 'fb4');
             progDone('p4', stemLabel + ' WAV 저장 준비 완료 · ' + (blob.size / 1048576).toFixed(1) + ' MB');
             btn.textContent = label + ' WAV 다시 저장';
           } catch (e) {

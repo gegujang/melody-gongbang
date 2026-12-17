@@ -1,0 +1,26 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const ctx={};
+vm.runInNewContext(fs.readFileSync('score.js','utf8')+'\nglobalThis.api=Score;',ctx);
+const grid={pos:t=>t};
+const notes=[{on:0,off:.08,pitch:60},{on:.09,off:.2,pitch:61},{on:1,off:1.25,pitch:61},{on:1.5,off:1.75,pitch:61}];
+const before=JSON.stringify(notes);
+const q=ctx.api.quantize(notes,grid,4,false,true);
+assert.equal(q.length,4);
+assert.equal(q.map(n=>n.pitch).join(','),'60,61,61,61');
+assert.ok(q.every((n,i)=>n.u1>n.u0&&(!i||q[i-1].u1<=n.u0)));
+assert.equal(q[3].u0-q[2].u1,1);
+assert.equal(JSON.stringify(notes),before);
+assert.equal(ctx.api.quantize(notes,grid,4,false,false).length<4,true);
+console.log('6 score preservation assertions passed');
+
+const minor={mode:'minor',fifths:0,meter:4,lengthQ:8,notes:[{q0:0,q1:1,pitch:69},{q0:1,q1:2,pitch:72},{q0:2,q1:4,pitch:76}]};
+const original=JSON.stringify(minor);
+const harmony=ctx.api.chordsFromMelody(minor);
+assert.equal(harmony[0].root,9);
+assert.equal(harmony[0].q,'m');
+assert.equal(harmony[1].root,9);
+assert.equal(JSON.stringify(minor),original);
+assert.equal(ctx.api.chordsFromMelody({...minor,meter:0}).length,0);
+console.log('5 accompaniment assertions passed');

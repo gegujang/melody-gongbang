@@ -118,7 +118,7 @@ const Score = (() => {
       if (n.u1 <= n.u0) n.u1 = n.u0 + 1;
       const last = out[out.length - 1];
       if (last && n.u0 <= last.u0) { // same slot: keep the one with lyric or longer
-        if (keepLyr && last.lyric && n.lyric) { // 2.2단계: 가사 글자가 둘 다 있으면 뒤 음을 16분 하나 뒤로 (글자를 잃지 않게)
+        if (preserveRhythm || (keepLyr && last.lyric && n.lyric)) { // 2.2단계: 가사 글자가 둘 다 있으면 뒤 음을 16분 하나 뒤로 (글자를 잃지 않게)
           n.u0 = last.u0 + 1; if (n.u1 <= n.u0) n.u1 = n.u0 + 1; last.u1 = n.u0; out.push(n); continue;
         }
         if (!last.lyric && (n.lyric || n.u1 - n.u0 > last.u1 - last.u0)) out[out.length - 1] = n;
@@ -465,7 +465,7 @@ const Score = (() => {
     const gm = { piano: 0, epiano: 4, guitar: 24, eguitar: 27, strings: 48, bass: 32, wind: 66, flute: 73, accordion: 21, percussion: 12 };
     const names = { piano: 'Piano', epiano: 'Electric Piano', guitar: 'Acoustic Guitar', eguitar: 'Electric Guitar', strings: 'Strings', bass: 'Bass', wind: 'Saxophone', flute: 'Flute', accordion: 'Accordion', percussion: 'Percussion' };
     const instruments = [...new Set(arrangement.ev.map(e => e.inst))].filter(k => Object.prototype.hasOwnProperty.call(gm, k));
-    let channel = 0;
+    let channel = 1; // Channel 0 belongs to the original melody.
     for (const inst of instruments) {
       if (channel === 9) channel++;
       if (channel > 15) throw new Error('MIDI 악기 트랙이 너무 많습니다.');
@@ -620,7 +620,7 @@ const Score = (() => {
     if (str(4) !== 'MThd') throw new Error('MIDI 아님');
     const tpq = d.getUint16(12); p = 8 + d.getUint32(4);
     const ntr = d.getUint16(10);
-    const tracks = []; let tempo = 500000, beats = 4, fifths = 0, mode = 'major', title = '';
+    const tracks = []; let tempo = 500000, beats = 4, beatType = 4, fifths = 0, mode = 'major', title = '';
     const decode = bytes => { const u = new Uint8Array(bytes); try { return new TextDecoder('utf-8', { fatal: true }).decode(u); } catch { try { return new TextDecoder('euc-kr').decode(u); } catch { return ''; } } };
     for (let t = 0; t < ntr && p < d.byteLength; t++) {
       if (str(4) !== 'MTrk') break;
@@ -633,7 +633,7 @@ const Score = (() => {
         if (st === 0xff) {
           const ty = d.getUint8(q++), l = rv(); const bytes = []; for (let i = 0; i < l; i++) bytes.push(d.getUint8(q + i)); q += l;
           if (ty === 0x51 && t <= 1 && tempo === 500000) tempo = (bytes[0] << 16) | (bytes[1] << 8) | bytes[2];
-          else if (ty === 0x58) beats = bytes[0];
+          else if (ty === 0x58 && bytes.length >= 2) { beats = bytes[0]; beatType = 2 ** bytes[1]; }
           else if (ty === 0x59) { fifths = bytes[0] > 127 ? bytes[0] - 256 : bytes[0]; mode = bytes[1] ? 'minor' : 'major'; }
           else if (ty === 0x03) { name = decode(bytes); if (t === 0) title = name; }
           else if (ty === 0x05 || (ty === 0x01 && /[\uAC00-\uD7A3]/.test(decode(bytes)))) { const s = decode(bytes).replace(/[\r\n\/\\]/g, '').trim(); if (s) lyr.push({ tick, s }); }
@@ -649,24 +649,36 @@ const Score = (() => {
       tracks.push({ name, notes, lyr, prog, ch: chn });
     }
     // melody: track with lyrics, else highest-mean monophonic non-drum track
-    let mel = tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
+    let mel = tracks.find(t => t.name === 'Melody - Original' && t.notes.length) || tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
     function avg(t) { return t.notes.reduce((s, n) => s + n.pitch, 0) / t.notes.length; }
     if (!mel) throw new Error('음표 없음');
     let lyrTrack = mel.lyr.length ? mel : tracks.find(t => t.lyr.length);
     const ns = mel.notes.slice().sort((a, b) => a.t0 - b.t0 || b.pitch - a.pitch).filter((n, i, A) => i === 0 || n.t0 !== A[i - 1].t0);
     const notes = ns.map(n => ({ q0: n.t0 / tpq, q1: n.t1 / tpq, pitch: n.pitch, lyric: '' }));
     if (lyrTrack) for (const l of lyrTrack.lyr) { const n = notes.find(n => Math.abs(n.q0 - l.tick / tpq) < 0.05); if (n && !n.lyric) n.lyric = l.s; }
-    return { title, fifths, mode, meter: beats, beatType: 4, bpm: 60000000 / tempo, notes, chords: [], lengthQ: Math.max(...notes.map(n => n.q1)) };
+    return { title, fifths, mode, meter: beats, beatType, bpm: 60000000 / tempo, notes, chords: [], lengthQ: Math.max(...notes.map(n => n.q1)) };
+  }
+
+  // Use MusicXML's actual measure boundaries (including pickup/short measures).
+  function arrangementBarStarts(sc) {
+    const barQ = Number(sc.meter ?? 4) * 4 / Number(sc.beatType ?? 4);
+    const len = Number(sc.lengthQ);
+    if (!Number.isFinite(barQ) || barQ <= 0 || !Number.isFinite(len) || len <= 0) return [];
+    const ms = sc.measureStarts;
+    if (Array.isArray(ms) && ms.length && ms[0] === 0 && ms.every((q, i) => Number.isFinite(q) && q >= 0 && q < len && (!i || q > ms[i - 1]))) return ms.slice();
+    return Array.from({ length: Math.ceil(len / barQ) }, (_, i) => i * barQ);
   }
 
   // chords from melody when the score has none: best diatonic triad per bar
   function chordsFromMelody(sc) {
-    const tonic = sc.mode === 'minor' ? ((([0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12]) + 9) % 12) : [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5][(sc.fifths + 12) % 12];
-    const majTon = sc.mode === 'minor' ? (tonic + 3) % 12 : tonic;
-    const cands = [[0, ''], [5, ''], [7, ''], [9, 'm'], [2, 'm'], [4, 'm'], [7, '7']].map(([r, q]) => ({ root: (majTon + r) % 12, q }));
-    const out = [], barQ = sc.meter * 4 / (sc.beatType || 4);
-    for (let b = 0; b * barQ < sc.lengthQ; b++) {
-      const a = b * barQ, e = a + barQ, w = new Float32Array(12);
+    const minor = sc.mode === 'minor';
+    const major = ((Number(sc.fifths || 0)*7)%12+12)%12;
+    const tonic = (major + (minor ? 9 : 0))%12;
+    const degrees = minor ? [[0,'m'],[5,'m'],[7,'m'],[7,'7'],[3,''],[8,''],[10,'']] : [[0,''],[5,''],[7,''],[9,'m'],[2,'m'],[4,'m'],[7,'7']];
+    const cands = degrees.map(([r,q])=>({root:(tonic+r)%12,q}));
+    const out = [], starts = arrangementBarStarts(sc);
+    for (let b = 0; b < starts.length; b++) {
+      const a = starts[b], e = starts[b + 1] ?? sc.lengthQ, w = new Float32Array(12);
       for (const n of sc.notes) { const o = Math.min(e, n.q1) - Math.max(a, n.q0); if (o > 0) w[n.pitch % 12] += o * (n.q0 >= a && (n.q0 - a) % 1 === 0 ? 1.5 : 1); }
       let best = out.length ? out[out.length - 1] : cands[0], bs = -1;
       for (const c of cands) { const iv = c.q === '7' ? [0, 4, 7, 10] : c.q === 'm' ? [0, 3, 7] : [0, 4, 7]; let s = 0; for (const x of iv) s += w[(c.root + x) % 12]; s -= 0.1 * w.reduce((p, v) => p + v, 0) * (c.q === '7' ? 1 : 0); if (out.length && out[out.length - 1].root === c.root && out[out.length - 1].q === c.q) s += 0.05; if (s > bs) { bs = s; best = c; } }
@@ -675,5 +687,6 @@ const Score = (() => {
     return out;
   }
 
-  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
+  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, arrangementBarStarts, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
 })();
+
