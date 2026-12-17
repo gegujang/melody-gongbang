@@ -39,7 +39,7 @@ const AnnieEditor = (() => {
   let restCursor = null;
   let selNoteIdx = -1;
   let insertMode = 'append';
-  let undoStack = [];
+  let undoStack = [], redoStack = [];
   let undoOwner = null;
   let previewStop = null;
   let audioCtx = null;
@@ -74,7 +74,7 @@ const AnnieEditor = (() => {
     const S = App.state.t1;
     if (S !== undoOwner) {
       undoOwner = S;
-      undoStack = [];
+      undoStack = []; redoStack = [];
       curBar = 0;
       restCursor = null;
       selNoteIdx = -1;
@@ -85,33 +85,30 @@ const AnnieEditor = (() => {
     return S.shown;
   }
 
+  function historyState(song) { return JSON.stringify({song,curBar,restCursor,selNoteIdx}); }
   function snapshot() {
     const song = getTargetSong();
     if (!song) return;
-    undoStack.push(JSON.stringify({ song, curBar, restCursor }));
+    undoStack.push(historyState(song));
     if (undoStack.length > 40) undoStack.shift();
-    updateUndoBtn();
+    redoStack=[]; updateUndoBtn();
   }
 
-  function undo() {
-    if (!getTargetSong()) return;
-    if (!undoStack.length) { addChat('annie', '되돌릴 이전 작업이 없어요.'); return; }
-    const S = App.state.t1;
-    const saved = JSON.parse(undoStack.pop());
-    const prev = saved.song;
-    curBar = saved.curBar;
-    restCursor = saved.restCursor;
-    S.shown = prev;
-    S.song = prev;
-    selNoteIdx = -1;
-    S.title = prev.title || S.title;
-    updateUndoBtn();
-    commitRender('이전 상태로 되돌렸어요.');
+  function restoreHistory(from,to,msg) {
+    const song=getTargetSong();
+    if(!song||!from.length)return;
+    to.push(historyState(song));if(to.length>40)to.shift();
+    const S=App.state.t1,saved=JSON.parse(from.pop());
+    curBar=saved.curBar;restCursor=saved.restCursor;selNoteIdx=saved.selNoteIdx??-1;
+    S.shown=saved.song;S.song=saved.song;S.title=saved.song.title||S.title;
+    updateUndoBtn();commitRender(msg);
   }
-
+  function undo(){restoreHistory(undoStack,redoStack,'이전 상태로 되돌렸어요.');}
+  function redo(){restoreHistory(redoStack,undoStack,'되돌렸던 편집을 다시 적용했어요.');}
   function updateUndoBtn() {
-    const b = $('aeUndo');
-    if (b) b.disabled = undoStack.length === 0;
+    const b=$('aeUndo'),r=$('aeRedo');
+    if(b)b.disabled=!undoStack.length;
+    if(r)r.disabled=!redoStack.length;
   }
 
   async function commitRender(msg) {
@@ -216,13 +213,34 @@ const AnnieEditor = (() => {
     commitRender('선택한 음표를 삭제했어요.');
   }
 
+  // Only the selected note is changed; the neighbouring melody and lyrics
+  // remain untouched. Reject overlaps rather than silently shortening notes.
+  function noteTiming(song,index,startQ,durationQ,pitch) {
+    const note=song?.notes?.[index],u0=startQ*4,d=durationQ*4,u1=u0+d;
+    if(!note||!Number.isInteger(u0)||!Number.isInteger(d)||u0<0||d<1||u1>nBarsOf(song)*barLenOf(song)||!Number.isInteger(pitch)||pitch<0||pitch>127)
+      throw new Error('시작·길이는 0.25박 단위이고 곡 범위 안이어야 해요. 음높이는 0~127입니다.');
+    if(song.notes.some((n,i)=>i!==index&&n.u0<u1&&n.u1>u0))
+      throw new Error('다른 음표와 겹쳐요. 다른 시작 위치 또는 길이를 입력해 주세요.');
+    return {...note,u0,u1,pitch};
+  }
+  function editSelectedTiming(startQ,durationQ,pitch) {
+    const song=getTargetSong();
+    try {
+      if(!song||!song.notes[selNoteIdx])throw new Error('먼저 음표를 선택해 주세요.');
+      const edit=noteTiming(song,selNoteIdx,startQ,durationQ,pitch);
+      const old=song.notes[selNoteIdx];
+      if(old.u0===edit.u0&&old.u1===edit.u1&&old.pitch===edit.pitch)return;
+      snapshot();
+      song.notes[selNoteIdx]=edit;song.notes.sort((a,b)=>a.u0-b.u0);
+      selNoteIdx=song.notes.indexOf(edit);curBar=Math.floor(edit.u0/barLenOf(song));restCursor=null;
+      commitRender('선택한 음표의 위치·길이·음높이를 수정했어요.');
+    }catch(e){setStatus(e.message);}
+  }
   function shiftPitch(delta) {
-    const song = getTargetSong();
-    if (!song || selNoteIdx < 0 || !song.notes[selNoteIdx]) return;
-    snapshot();
-    song.notes[selNoteIdx].pitch = Math.max(36, Math.min(96, song.notes[selNoteIdx].pitch + delta));
-    playTone(song.notes[selNoteIdx].pitch, 0.3);
-    commitRender(`음정 ${delta > 0 ? '+' : ''}${delta} 반음 이동`);
+    const song=getTargetSong(),n=song?.notes[selNoteIdx];
+    if(!n)return;
+    if(n.pitch+delta<0||n.pitch+delta>127){setStatus('MIDI 음높이 범위를 벗어날 수 없어요.');return;}
+    snapshot();n.pitch+=delta;playTone(n.pitch,.3);commitRender('선택한 음표의 음높이를 수정했어요.');
   }
 
   function applyChordToBar(root, q) {
@@ -638,6 +656,7 @@ const AnnieEditor = (() => {
           <div class="ae-head-btns">
             <button class="btn" id="aePlayBtn">▶ 편집 악보 미리듣기</button>
             <button class="btn" id="aeUndo" disabled>↶ 되돌리기</button>
+            <button class="btn" id="aeRedo" disabled>↷ 다시 실행</button>
           </div>
         </div>
 
@@ -676,6 +695,12 @@ const AnnieEditor = (() => {
               <span class="ae-lbl">3) 마디 선택 &amp; 인라인 음표·가사 편집 (가사 칸에서 Space/Enter → 다음 음표 이동)</span>
               <div class="ae-bars" id="aeBars"></div>
               <div class="ae-notes" id="aeNotes"></div>
+              <div class="ae-row" id="aeExactEdit" hidden>
+                <label>곡 시작부터 위치(박) <input class="ae-input" id="aeNoteStart" type="number" min="0" step=".25" style="width:90px"></label>
+                <label>길이(박) <input class="ae-input" id="aeNoteDuration" type="number" min=".25" step=".25" style="width:80px"></label>
+                <label>MIDI 음높이 <input class="ae-input" id="aeNotePitch" type="number" min="0" max="127" step="1" style="width:75px"></label>
+                <button class="btn" id="aeNoteApply">선택 음표 수정</button>
+              </div>
             </div>
 
             <div class="ae-sec">
@@ -745,7 +770,7 @@ const AnnieEditor = (() => {
         renderPanel();
       } else if (song) {
         curBar = Math.max(0, Math.min(nBarsOf(song) - 1, Math.floor((x / cv.width) * nBarsOf(song))));
-        renderPanel();
+        selNoteIdx=-1;restCursor=null;renderPanel();
       }
     };
 
@@ -761,6 +786,8 @@ const AnnieEditor = (() => {
 
     $('aePlayBtn').onclick = playPreview;
     $('aeUndo').onclick = undo;
+    $('aeRedo').onclick = redo;
+    $('aeNoteApply').onclick=()=>editSelectedTiming(...['aeNoteStart','aeNoteDuration','aeNotePitch'].map(id=>$(id).value.trim()===''?NaN:Number($(id).value)));
     $('aeModeBtn').onclick = () => {
       insertMode = insertMode === 'append' ? 'edit' : 'append';
       $('aeModeBtn').textContent = insertMode === 'append' ? '입력 모드: 끝에 추가' : '입력 모드: 선택 음표 음정 수정';
@@ -807,7 +834,8 @@ const AnnieEditor = (() => {
         const tag = document.activeElement?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         if (!getTargetSong()) return;
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if(e.shiftKey)redo();else undo(); return; }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
         if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); deleteSelectedNote(); return; }
         if (['1', '2', '3', '4', '5'].includes(e.key)) { curDur = [16, 8, 4, 2, 1][+e.key - 1]; renderPanel(); return; }
         const m = QWERTY_MIDI[e.key.toLowerCase()];
@@ -840,7 +868,7 @@ const AnnieEditor = (() => {
       const chTxt = ch ? DSP.pcName(ch.root, song.fifths) + ch.q : '';
       return `<button class="ae-bar ${i === curBar ? 'on' : ''}" data-b="${i}"><b>${i + 1}</b>${chTxt ? `<small>${chTxt}</small>` : ''}${tag ? `<span class="ae-btag">${tag}</span>` : ''}</button>`;
     }).join('');
-    $('aeBars').querySelectorAll('[data-b]').forEach(b => b.onclick = () => { curBar = +b.dataset.b; restCursor = null; renderPanel(); });
+    $('aeBars').querySelectorAll('[data-b]').forEach(b => b.onclick = () => { curBar = +b.dataset.b; restCursor = null; selNoteIdx=-1; renderPanel(); });
 
     const s = curBar * bl, e = s + bl;
     const barNotes = song.notes.map((n, idx) => ({ n, idx })).filter(x => x.n.u0 >= s && x.n.u0 < e);
@@ -851,7 +879,7 @@ const AnnieEditor = (() => {
       notesEl.innerHTML = barNotes.map(({ n, idx }) => `
         <div class="ae-nchip ${idx === selNoteIdx ? 'on' : ''}" data-ni="${idx}">
           <div class="ae-npitch">${midiName(n.pitch)} <small>(${((n.u1 - n.u0) / 4).toFixed(2).replace(/\.00$/, '')}박)</small></div>
-          <input type="text" class="ae-nlyr" data-li="${idx}" value="${(n.lyric || '').replace(/"/g, '&quot;')}" placeholder="가사" maxlength="6">
+          <input type="text" class="ae-nlyr" data-li="${idx}" value="${String(n.lyric || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}" placeholder="가사" maxlength="6">
         </div>
       `).join('');
       notesEl.querySelectorAll('.ae-nchip').forEach(el => {
@@ -886,6 +914,10 @@ const AnnieEditor = (() => {
       });
     }
 
+    const selected=song.notes[selNoteIdx];
+    $('aeExactEdit').hidden=!selected;
+    if(selected){$('aeNoteStart').value=selected.u0/4;$('aeNoteDuration').value=(selected.u1-selected.u0)/4;$('aeNotePitch').value=selected.pitch;}
+    updateUndoBtn();
     const tonic = songTonic(song);
     const degs = chordDegrees(song);
     $('aeChords').innerHTML = degs.map(([d, q]) => {
@@ -904,3 +936,4 @@ const AnnieEditor = (() => {
 
   return { mount, renderPanel, undo, runAnnieCommand };
 })();
+
