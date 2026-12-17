@@ -38,6 +38,14 @@ const StudioTracks = (() => {
     if(action==='add')list.push(event);else list[index]=event;
     return {...A,[key]:list};
   }
+  // Map piano-roll drag deltas to score-relative quarter notes and semitones.
+  // Keep original offsets in free mode; clamp to valid score boundaries.
+  function rollValues(A,lengthQ,e,dq,dp,resize,snap) {
+    assert([dq,dp,snap].every(Number.isFinite)&&[0,.25,.5,1].includes(snap));
+    const q=start(A,e), d=e.d/A.spq, quant=v=>snap?Math.round(v/snap)*snap:v;
+    if(resize)return {q,d:Math.min(lengthQ-q,Math.max(1/480,quant(d+dq))),p:e.p,v:e.v};
+    return {q:Math.min(lengthQ-d,Math.max(0,quant(q+dq))),d,p:Math.max(0,Math.min(127,e.p+Math.round(dp))),v:e.v};
+  }
   function stem(A,id) {
     assert(ids.includes(id));
     return {...A,ev:id==='drums'?[]:A.ev.filter(e=>e.inst===id),drum:id==='drums'?A.drum:[],clicks:[]};
@@ -87,7 +95,9 @@ const StudioTracks = (() => {
   // The DOM controller edits the arrangement only. Source score and lyrics are read-only here.
   function mount(root,{get,onChange}) {
     const $=id=>root.querySelector('#'+id), select=$('teTrack'), source=$('teList'), msg=$('teStatus');
-    let id='piano', index=null, page=0, past=[], future=[], busy=false;
+    let id='piano', index=null, page=0, past=[], future=[], busy=false, rollPage=0, rollFocus=true;
+    const RQ=8,PX=64,ROW=18,LEFT=58,TOP=26;
+    const board=$('teRollBoard'),scroll=$('teRollScroll');
     for(const k of ids){const o=document.createElement('option');o.value=k;o.textContent=label(k);select.append(o);}
     for(const k of drums){const o=document.createElement('option');o.value=k;o.textContent=labels[k];$('teDrum').append(o);}
     function fields(row){
@@ -111,7 +121,7 @@ const StudioTracks = (() => {
       rs.slice(page*40,page*40+40).forEach(r=>{
         const e=r.e,b=document.createElement('button');b.type='button';b.className='te-event'+(current===r?' selected':'');b.dataset.index=r.index;
         b.textContent=start(A,e).toFixed(3)+'박 · '+(id==='drums'?labels[e.k]:pitchName(e.p)+' ('+e.p+')')+' · 세기 '+(id==='drums'?Math.round((e.v??1)*100):e.v);
-        b.disabled=busy;b.onclick=()=>{fields(r);source.querySelectorAll('button').forEach(x=>x.classList.toggle('selected',x===b));};source.append(b);
+        b.disabled=busy;b.onclick=()=>{fields(r);source.querySelectorAll('button').forEach(x=>x.classList.toggle('selected',x===b));if(id!=='drums'){rollPage=Math.floor(start(A,r.e)/RQ);rollFocus=true;drawRoll();}};source.append(b);
       });
       $('tePage').textContent=(page+1)+' / '+(max+1)+' · '+rs.length+'개';
       $('tePrev').disabled=busy||page===0;$('teNext').disabled=busy||page===max;
@@ -119,7 +129,85 @@ const StudioTracks = (() => {
       select.disabled=busy;$('teAdd').disabled=busy;$('teRender').disabled=busy;
       ['teQ','teD','teP','teV','teDrum'].forEach(k=>$(k).disabled=busy);
       fields(current);
+      drawRoll();
     }
+    function drawRoll(){
+      const S=get(),A=S?.A,panel=$('teRollPanel');
+      panel.hidden=!A||id==='drums';
+      if(panel.hidden)return;
+      const max=Math.max(0,Math.ceil(S.sc.lengthQ/RQ)-1);
+      rollPage=Math.max(0,Math.min(max,rollPage));
+      const first=rollPage*RQ,last=Math.min(first+RQ,S.sc.lengthQ);
+      $('teRollPosition').textContent=first.toFixed(0)+' – '+last.toFixed(2)+' 박';
+      $('teRollPrev').disabled=busy||rollPage===0;$('teRollNext').disabled=busy||rollPage===max;
+      $('teRollSnap').disabled=busy;
+      board.replaceChildren();
+      const frag=document.createDocumentFragment(),header=document.createElement('div');
+      header.className='studio-roll-header';
+      for(let k=0;k<=RQ;k++){
+        const l=document.createElement('span');l.style.left=LEFT+k*PX+'px';l.textContent=first+k;header.append(l);
+      }
+      frag.append(header);
+      for(let p=127;p>=0;p--){
+        const row=document.createElement('div');row.className='studio-roll-row '+([1,3,6,8,10].includes(p%12)?'dark':'light')+(p%12===0?' octave':'');
+        row.style.top=TOP+(127-p)*ROW+'px';const text=document.createElement('span');text.textContent=pitchName(p);row.append(text);frag.append(row);
+      }
+      for(let k=0;k<=RQ*4;k++){
+        const l=document.createElement('div');l.className='studio-roll-line'+(k%4===0?' beat':'');
+        l.style.left=LEFT+k*PX/4+'px';frag.append(l);
+      }
+      const rs=rows(A,id),visible=rs.filter(r=>start(A,r.e)<last && start(A,r.e)+r.e.d/A.spq>first);
+      for(const r of visible){
+        const e=r.e,q=start(A,e),d=e.d/A.spq,b=document.createElement('button');
+        const x=LEFT+(Math.max(first,q)-first)*PX,w=(Math.min(last,q+d)-Math.max(first,q))*PX;
+        b.type='button';b.className='studio-roll-note'+(index===r.index?' selected':'');b.dataset.index=r.index;
+        b.style.left=x+'px';b.style.top=TOP+(127-e.p)*ROW+1+'px';b.style.width=Math.max(3,w)+'px';
+        b.textContent=pitchName(e.p);b.title=pitchName(e.p)+' · '+q.toFixed(3)+'박 / '+d.toFixed(3)+'박';b.setAttribute('aria-label',b.title);
+        b.disabled=busy;
+        if(q+d<=last+1e-7&&w>=10){const h=document.createElement('span');h.className='studio-roll-handle';h.title='길이 조절';b.append(h);}
+        const selectRow=()=>{page=Math.floor(rs.findIndex(x=>x.index===r.index)/40);index=r.index;refresh(true);};
+        b.onclick=event=>{if(event.detail===0)selectRow();}; // keyboard activation
+        b.onpointerdown=event=>{
+          if(busy||event.button!==0)return;
+          event.preventDefault();b.setPointerCapture(event.pointerId);
+          fields(r);source.querySelectorAll('button').forEach(x=>x.classList.toggle('selected',Number(x.dataset.index)===r.index));
+          board.querySelectorAll('.studio-roll-note').forEach(x=>x.classList.toggle('selected',x===b));
+          const x0=event.clientX,y0=event.clientY,resize=event.target.classList.contains('studio-roll-handle');
+          let moving=false,value;
+          b.classList.add('dragging');
+          b.onpointermove=event=>{
+            const dx=event.clientX-x0,dy=event.clientY-y0;
+            if(!moving&&Math.hypot(dx,dy)<4)return;
+            moving=true;value=rollValues(A,S.sc.lengthQ,e,dx/PX,-dy/ROW,resize,+$('teRollSnap').value);
+            if(resize)b.style.width=Math.max(3,(Math.min(last,value.q+value.d)-Math.max(first,value.q))*PX)+'px';
+            else b.style.transform='translate('+((value.q-q)*PX)+'px,'+((e.p-value.p)*ROW)+'px)';
+          };
+          const finish=commit=>{
+            b.onpointermove=b.onpointerup=b.onpointercancel=null;b.classList.remove('dragging');
+            if(commit&&moving&&value){
+              try{
+                const current=get();assert(current?.A===A,'반주가 바뀌었어요. 다시 선택해 주세요.');
+                rollPage=Math.floor(value.q/RQ);rollFocus=true;
+                commitEdit(change(A,S.sc.lengthQ,id,r.index,'update',value),'피아노롤 편집 완료');
+              }catch(e){msg.textContent=e.message;drawRoll();}
+            }else if(commit)selectRow();else drawRoll();
+          };
+          b.onpointerup=()=>finish(true);b.onpointercancel=()=>finish(false);
+        };
+        frag.append(b);
+      }
+      board.append(frag);
+      if(rollFocus){
+        const selected=visible.find(r=>r.index===index),p=selected?.e.p??visible[Math.floor(visible.length/2)]?.e.p??60;
+        scroll.scrollTop=Math.max(0,TOP+(127-p)*ROW-scroll.clientHeight/2);rollFocus=false;
+      }
+    }
+    function commitEdit(next,message){
+      const old=get().A;onChange(next);past.push(old);if(past.length>20)past.shift();future=[];index=null;refresh();
+      msg.textContent=message+'. MIDI/WAV 저장 또는 편집 반주 다시 만들기를 선택하세요.';
+    }
+    $('teRollPrev').onclick=()=>{rollPage--;rollFocus=true;drawRoll();};
+    $('teRollNext').onclick=()=>{rollPage++;rollFocus=true;drawRoll();};
     // Each history entry is an immutable arrangement reference; no source-score edits.
     function apply(action){
       try{
@@ -127,14 +215,14 @@ const StudioTracks = (() => {
         const old=S.A;
         const input=k=>$(k).value.trim()===''?NaN:Number($(k).value);
         const next=change(old,S.sc.lengthQ,id,index,action,{q:input('teQ'),d:input('teD'),p:input('teP'),v:input('teV'),k:$('teDrum').value});
-        onChange(next);past.push(old);if(past.length>20)past.shift();future=[];index=null;refresh();msg.textContent='반주 트랙 편집 완료. MIDI/WAV 저장 또는 편집 반주 다시 만들기를 선택하세요.';
+        commitEdit(next,'반주 트랙 편집 완료');
       }catch(e){msg.textContent=e.message;}
     }
     function history(from,to){try{if(!from.length||busy)return;const old=get().A,next=from[from.length-1];onChange(next);from.pop();to.push(old);index=null;refresh();msg.textContent='편집 이력을 적용했어요.';}catch(e){msg.textContent=e.message;}}
-    select.onchange=()=>{id=select.value;page=0;refresh();};$('tePrev').onclick=()=>{page--;refresh();};$('teNext').onclick=()=>{page++;refresh();};
+    select.onchange=()=>{id=select.value;page=0;rollPage=0;rollFocus=true;refresh();};$('tePrev').onclick=()=>{page--;refresh();};$('teNext').onclick=()=>{page++;refresh();};
     $('teAdd').onclick=()=>apply('add');$('teUpdate').onclick=()=>apply('update');$('teDelete').onclick=()=>apply('delete');
     $('teUndo').onclick=()=>history(past,future);$('teRedo').onclick=()=>history(future,past);
-    return {reset(){past=[];future=[];page=0;index=null;id=trackIds(get()?.A||{ev:[],drum:[]})[0]||'piano';msg.textContent='';refresh();},refresh,setBusy(v){busy=v;refresh(true);}};
+    return {reset(){past=[];future=[];page=0;rollPage=0;rollFocus=true;index=null;id=trackIds(get()?.A||{ev:[],drum:[]})[0]||'piano';msg.textContent='';refresh();},refresh,setBusy(v){busy=v;refresh(true);}};
   }
-  return {ids,drums,trackIds,rows,change,stem,serialize,parse,mount};
+  return {ids,drums,trackIds,rows,change,rollValues,stem,serialize,parse,mount};
 })();

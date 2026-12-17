@@ -319,3 +319,24 @@ footer{padding:0 16px 20px;font-size:.8rem}
 .studio-edit-fields label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:.85rem;min-width:0}
 .studio-edit-fields input,.studio-edit-fields select{width:100%;min-height:38px;padding:6px 8px}
 .studio-editor button.btn,.studio-editor button.big{min-height:38px;padding:7px 12px;font-size:.9rem}
+
+/* Piano roll: 8 quarter-note viewport, full MIDI pitch range. */
+.studio-roll-panel[hidden]{display:none!important}
+.studio-roll-panel{margin:10px 0 14px}
+.studio-roll-tools{align-items:center;gap:8px;flex-wrap:wrap}
+.studio-roll-tools label{display:flex;align-items:center;gap:6px}
+.studio-roll-scroll{max-width:100%;height:320px;overflow:auto;border:1px solid #475569;border-radius:8px;background:#0e182a;margin-top:6px;overscroll-behavior:contain}
+.studio-roll-board{position:relative;width:570px;min-height:2330px;color:#d9e7f8;isolation:isolate}
+.studio-roll-row{position:absolute;left:0;right:0;height:18px;border-bottom:1px solid #25374d}
+.studio-roll-row.dark{background:#101f32}.studio-roll-row.light{background:#152a41}
+.studio-roll-row span{position:absolute;left:0;top:0;height:17px;width:57px;padding-left:8px;background:#c0cfde;color:#25374d;font-size:11px;line-height:17px;border-right:1px solid #52667c}
+.studio-roll-row.dark span{background:#33465d;color:#d3e1f1}
+.studio-roll-row.octave{border-top:1px solid #7494b1}
+.studio-roll-line{position:absolute;width:1px;background:#344d68;top:26px;bottom:0;pointer-events:none}
+.studio-roll-line.beat{background:#6b89a7}
+.studio-roll-header{position:sticky;top:0;z-index:4;height:26px;background:#0a1525;border-bottom:1px solid #67819b}
+.studio-roll-header span{position:absolute;font-size:12px;color:#d9e7f8;line-height:25px}
+.studio-roll-note{position:absolute;display:block;min-width:3px;height:16px;padding:0 4px;border:1px solid #84d7ef;background:#2284ad;color:#fff;border-radius:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:14px;cursor:grab;touch-action:none;z-index:2;text-align:left}
+.studio-roll-note.selected,.studio-roll-note:focus-visible{background:#d6a04c;color:#172238;border-color:#fff;z-index:3;outline:2px solid #fff}
+.studio-roll-note.dragging{cursor:grabbing;z-index:5}
+.studio-roll-handle{position:absolute;right:0;top:0;bottom:0;width:8px;border-left:1px solid #bbeafc;background:#8cdbf0a0;cursor:ew-resize}
