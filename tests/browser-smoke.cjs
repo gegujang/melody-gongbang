@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const fs=require('node:fs');
 (async () => {
-  const browser = await chromium.launch({headless:true});
+  const browser = await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {})});
   try {
     const page = await browser.newPage({serviceWorkers:'block'});
     const errors = [];
@@ -31,6 +31,39 @@ const fs=require('node:fs');
     assert.ok(Math.abs(rendered.duration-5)<0.001);
     assert.ok(rendered.finite && rendered.nonzero);
     assert.ok(Math.abs(rendered.stemSeconds-3)<0.001);
+    // Real audio input: preserve the low notes, semitone passage and
+    // repeated pitch; then export original detected timestamps in MIDI.
+    await page.locator('nav button[data-tab="t1"]').click();
+    const sr=22050, length=sr*3, wave=Buffer.alloc(44+length*2);
+    wave.write('RIFF',0);wave.writeUInt32LE(wave.length-8,4);wave.write('WAVEfmt ',8);wave.writeUInt32LE(16,16);
+    wave.writeUInt16LE(1,20);wave.writeUInt16LE(1,22);wave.writeUInt32LE(sr,24);wave.writeUInt32LE(sr*2,28);
+    wave.writeUInt16LE(2,32);wave.writeUInt16LE(16,34);wave.write('data',36);wave.writeUInt32LE(length*2,40);
+    const expectedNotes=[[.23,.65,48],[.75,1.1,49],[1.21,1.36,51],[1.49,1.75,51],[1.95,2.4,63]];
+    for(const [a,b,p] of expectedNotes)for(let i=Math.ceil(a*sr);i<Math.floor(b*sr);i++){
+      const t=i/sr-a,f=440*2**((p-69)/12),env=Math.min(1,t/.01,(b-i/sr)/.01);
+      wave.writeInt16LE(Math.round(12000*env*(Math.sin(2*Math.PI*f*t)+.15*Math.sin(4*Math.PI*f*t))),44+2*i);
+    }
+    await page.locator('#f1').setInputFiles({name:'preserve-test.wav',mimeType:'audio/wav',buffer:wave});
+    await page.locator('#o1kind').selectOption('vocal');
+    await page.locator('#o1lyr').selectOption('none');
+    await page.locator('#o1pitchMode').selectOption('preserve');
+    await page.locator('#b1go').click();
+    await page.waitForFunction(()=>!!window.__cham.results.score,{},{timeout:60000});
+    const detected=await page.evaluate(()=>App.state.t1.performanceNotes.map(n=>[n.on,n.off,n.pitch]));
+    assert.deepEqual(detected.map(n=>n[2]),expectedNotes.map(n=>n[2]));
+    assert.ok(detected.every((n,i)=>Math.abs(n[0]-expectedNotes[i][0])<.06&&Math.abs(n[1]-expectedNotes[i][1])<.06));
+    assert.equal(await page.locator('#o1rstyle').inputValue(),'none');
+    assert.equal(await page.locator('#o1unify').isDisabled(),true);
+    const [rawDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#b1rawmid').click()]);
+    const raw=fs.readFileSync(await rawDownload.path());
+    const rawNotes=await page.evaluate(data=>{const p=Score.parseMIDI(Uint8Array.from(data));return p.notes.map(n=>[n.q0*60/p.bpm,n.q1*60/p.bpm,n.pitch]);},Array.from(raw));
+    assert.deepEqual(rawNotes.map(n=>n[2]),detected.map(n=>n[2]));
+    assert.ok(rawNotes.every((n,i)=>Math.abs(n[0]-detected[i][0])<.001&&Math.abs(n[1]-detected[i][1])<.001));
+    await page.locator('#b1new').click();
+    assert.equal(await page.locator('#b1rawmid').isVisible(),false);
+    assert.equal(await page.locator('#o1rstyle').isDisabled(),false);
+    console.log('Audio transcription UI: notes, original timing MIDI and reset verified');
+    await page.locator('nav button[data-tab="t4"]').click();
     // Real UI workflow: MusicXML import, section guitar, edit, undo/redo, MIDI and Dry WAV, project save/load.
     const xml = `<?xml version="1.0"?><score-partwise version="4.0"><work><work-title>Studio test</work-title></work><part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><direction-type><rehearsal>Intro</rehearsal></direction-type><sound tempo="120"/></direction><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric><text>가</text></lyric></note></measure><measure number="2"><direction><direction-type><rehearsal>Verse</rehearsal></direction-type></direction><note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric><text>나</text></lyric></note></measure></part></score-partwise>`;
     await page.locator('#f4').setInputFiles({name:'studio-test.musicxml',mimeType:'application/xml',buffer:Buffer.from(xml)});

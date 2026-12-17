@@ -509,12 +509,18 @@ const App = (() => {
     const useSimple = full && !stems;
     if (useSimple) vocal22 = await DSP.centerVocal(buf, 22050, f => P('보컬 강조(간이)', 0.35 + 0.15 * f)); mark('vocal');
     const v11 = await DSP.resampleArray(vocal22, 22050, 11025);
-    if (useSimple) DSP.highpass(v11, 11025, 140);
+    if (useSimple) DSP.highpass(v11, 11025, opts.pitchMode === 'preserve' ? 85 : 140);
     // 간이 방식(전체 곡): 노래 음역(80~800Hz)만, 가운데 소리가 적은 순간과 중심 음역에서 먼 음은 버림 (1단계 값)
     // AI 분리 보컬: 깨끗한 목소리라 "목소리만" 파일과 같은 값 (음역 제한 넣어 본 것보다 약간 나음 — mg-test/mel_*.json)
     // 2.1단계: 깨끗한 목소리(AI 분리·목소리만 파일)는 41곡 시험으로 고른 값 — 고르게 하기 0.06초, 끊김 0.1초 이내 같은 음은 이어 붙임 (mg-test/mx)
     const SEG_CLEAN = { gate: 0.1, smooth: 0.06, joinGap: 0.1, mergeGap: 0.1 };
     const MP = stems ? (opts.melodyP || { yin: {}, seg: SEG_CLEAN }) : useSimple ? { yin: { fmin: 80, fmax: 800 }, seg: { gate: 0.12, vad: 0.2, range: 12 } } : { yin: {}, seg: SEG_CLEAN };
+    const preserve = opts.pitchMode === 'preserve';
+    if (preserve) {
+      MP.yin = { ...MP.yin, fmin: 55, centered: true };
+      MP.seg = { preserve: true, gate: useSimple ? 0.12 : 0.045, vad: useSimple ? 0.2 : 0 };
+      if (useSimple) warn('w1', '원곡 보존 모드에서도 간이 보컬 분리는 반주 음을 멜로디로 인식할 수 있어요. 가능하면 AI 분리 또는 목소리만 올려 주세요.', true);
+    }
     const PT = await DSP.yinPitch(v11, 11025, 128, f => P('멜로디 음높이 찾기', sub('pit', f)), MP.yin); mark('pitch');
     if (useSimple && vocal22.act) PT.act = vocal22.act;
     const seg = DSP.segmentNotes(PT, MP.seg);
@@ -542,8 +548,11 @@ const App = (() => {
       log('typed lyrics', typedInfo);
       if (lyrModel === 'none') warn('w1', '받아쓰기 모델을 "안 함"으로 골라서 가사 글자를 노래 소리에 고르게 나눴어요. 글자 자리가 많이 어긋날 수 있어요 — 자동(small)을 권해요.', true);
     }
-    if (syl.length) notes = Score.splitForSyllables(notes, syl);
+    if (syl.length && !preserve) notes = Score.splitForSyllables(notes, syl);
+    if (preserve) notes.forEach(n => { n.preserveAttack = true; });
     const placed = Score.alignSyllables(notes, syl, typed ? { skip: 6, cap: 2.5 } : {});
+    if (preserve && placed < syl.length) warn('w1', '원곡 보존: 가사 때문에 검출된 음표를 인위적으로 나누지 않았어요. 일부 가사는 악보 편집기에서 직접 배치해 주세요.', true);
+    if (!notes.length) warn('w1', '멜로디 음표가 검출되지 않았어요. 목소리만 있는 파일 또는 AI 분리 방식을 사용해 주세요.', true);
     const oct = opts.pitchMode === 'preserve' ? 0 : Score.fixOctaves(notes, useSimple); // 간이 방식(분리 없음)은 예전처럼 구절 옥타브 정리를 씀 — 41곡 시험은 깨끗한 목소리에서만 했음
     if (opts.kind === 'vocal' && notes.length > 20) { // 보컬만: 반주가 없으니 멜로디 음으로 조성(조표)을 정함
       const k = DSP.keyFromNotes(notes); H.keyChroma = H.keyName;
@@ -557,7 +566,7 @@ const App = (() => {
     const r = buildSong(H, notes, opts.title || file.name.replace(/\.[^.]+$/, ''), 1, typed, opts.pitchMode === 'preserve');
     mark('total'); // 분석이 끝난 시점 (악보 그리기 전) — '걸린 시간' 칸에 바로 보이도록 먼저 기록
     const showChords = opts.kind !== 'vocal';
-    state.t1 = { H, notes, words, syl, lyrText, title: r.song.title, beatMul: 1, preserveRhythm: opts.pitchMode === 'preserve', file: file.name, buf, times, kind: opts.kind, showChords, stems, LP: typed ? LP : null, typedInfo, view: 'fold', unitAnch: typed ? unitAnch : null };
+    state.t1 = { H, notes, words, syl, lyrText, title: r.song.title, beatMul: 1, preserveRhythm: preserve, performanceNotes: preserve ? notes.map(n => ({ ...n })) : null, file: file.name, buf, times, kind: opts.kind, showChords, stems, LP: typed ? LP : null, typedInfo, view: 'fold', unitAnch: typed ? unitAnch : null };
     showStems(stems, r.song.title);
     $('o1chd').checked = showChords; $('chdNote').style.display = showChords ? 'none' : '';
     await applySong(r);
@@ -704,7 +713,9 @@ const App = (() => {
   // 2.3단계: 구간 연습기호 + 반복 정리 (데스크톱 v1.7.4 방식 — Sheet.foldCtx). S.song = 펼친 악보(MIDI·④용), S.shown = 화면·저장용
   //   MusicXML 경로: S.sheetCtx (악보 음표에 가사를 배치한 상태) · 음원 경로 + 구간 태그: Sheet.ctxFromSong · 태그 없음: 2.2 선율 닮음 찾기
   function foldSong(S) {
-    const song = S.song, style = $('o1rstyle').value, unify = $('o1unify').checked;
+    const song = S.song, style = S.preserveRhythm ? 'none' : $('o1rstyle').value, unify = !S.preserveRhythm && $('o1unify').checked;
+    $('o1rstyle').disabled = $('o1unify').disabled = !!S.preserveRhythm;
+    if (S.preserveRhythm) $('o1rstyle').value = 'none';
     let res = null, folded = null, flat, lines = [], map = null, nIn = null, nOut = null, unified = 0;
     if (S.sheetCtx) {
       res = Sheet.foldCtx(S.sheetCtx, { style, unify });
@@ -783,6 +794,7 @@ const App = (() => {
     applyStatsOnly();
     $('r1').style.display = '';
     $('b4from1').disabled = false;
+    $('b1rawmid').style.display = S.performanceNotes?.length ? '' : 'none';
     try { await renderScore(S.xml); } catch (e) { $('scoreBox').innerHTML = `<div class="note bad">악보 그리기 실패: ${e.message}</div>`; log('osmd fail', e.message); }
     T.results.xmlLen = S.xml.length; T.results.foldNow = S.foldInfo;
     if (typeof AnnieEditor !== 'undefined') AnnieEditor.mount();
@@ -806,6 +818,7 @@ const App = (() => {
       syl: [], LP: null, showChords: true, times: { total: 0.1 }, view: 'unfold'
     };
     state.t1.xml = Score.toMusicXML(song);
+    $('o1rstyle').disabled = $('o1unify').disabled = false; $('b1rawmid').style.display = 'none';
     engraveNote(); applyStatsOnly();
     $('r1').style.display = ''; $('b4from1').disabled = false; $('tempoRow').style.display = 'none';
     try { await renderScore(state.t1.xml); } catch (e) { log('osmd fail', e.message); }
@@ -865,6 +878,13 @@ const App = (() => {
     $('o1chd').onchange = () => { const S = state.t1; if (!S) return; S.showChords = $('o1chd').checked; if (S.sheetCtx) { refold(); T.results.chordToggle = { shown: S.showChords }; return; } applySong(buildSong(S.H, S.notes, S.title, S.beatMul, !!S.LP, S.preserveRhythm)); T.results.chordToggle = { shown: S.showChords, n: S.song.chords.length }; };
     $('b1xml').onclick = () => { const S = state.t1; saveFile(new Blob([S.xml], { type: 'application/vnd.recordare.musicxml+xml' }), safeName(S.title) + '.musicxml', 'fb1', { text: S.xml }); };
     $('b1mid').onclick = () => { const S = state.t1; const m = Score.toMIDI(S.song); saveFile(new Blob([m], { type: 'audio/midi' }), safeName(S.title) + '.mid', 'fb1'); };
+    $('b1rawmid').onclick = () => {
+      const S = state.t1; if (!S?.performanceNotes?.length) return;
+      try {
+        const m = Score.toPerformanceMIDI(S.song, S.performanceNotes);
+        saveFile(new Blob([m], { type: 'audio/midi' }), safeName(S.title) + '_원곡시각.mid', 'fb1');
+      } catch (e) { warn('w1', e.message, true); }
+    };
     $('b1pdf').onclick = () => {
       if (sandboxed) { const fb = $('fb1'); fb.classList.add('on'); fb.innerHTML = '<div class="note">이 화면(보안 상자)에서는 인쇄 창이 열리지 않아요. <b>독립 실행판</b>에서 "PDF로 저장 / 인쇄"를 누르고 프린터를 "PDF로 저장"으로 고르세요. 또는 MusicXML을 복사해 MuseScore에서 PDF로 내보내세요.</div>'; }
       try { window.print(); } catch (e) { log('print fail', e.message); }

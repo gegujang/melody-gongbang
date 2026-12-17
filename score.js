@@ -246,7 +246,7 @@ const Score = (() => {
     for (const [b, m] of Object.entries(marks || {})) if (m.fwd || m.endStart || m.coda || m.segno) stopAt.add(+b * barLen);
     for (let i = 1; i < N; i++) {
       const a = notes[i - 1], b = notes[i];
-      if (b.tiePrev || a.tieNext || a.inst || b.inst) continue;
+      if (b.tiePrev || a.tieNext || a.inst || b.inst || b.preserveAttack) continue;
       if (a.u1 !== b.u0 || a.pitch !== b.pitch || !a.lyric || sungN(b) || stopAt.has(b.u0)) continue;
       const c = notes[i + 1];
       if (c && c.u0 === b.u1 && !sungN(c)) continue;
@@ -408,7 +408,7 @@ const Score = (() => {
     const t0 = [{ t: 0, bytes: meta(0x51, [(tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255]) }, { t: 0, bytes: meta(0x58, [M, 2, 24, 8]) }, { t: 0, bytes: meta(0x59, [(song.fifths + 256) & 255, song.mode === 'minor' ? 1 : 0]) }, { t: 0, bytes: meta(0x03, Array.from(enc.encode(song.title || '곡'))) }];
     const mel = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('멜로디'))) }, { t: 0, bytes: [0xc0, opts.melodyProgram ?? 0] }];
     for (const n of song.notes) {
-      const a = n.u0 * tpu, b = n.u1 * tpu;
+      const a = Math.round(n.u0 * tpu), b = Math.max(a + 1, Math.round(n.u1 * tpu));
       if (n.lyric) mel.push({ t: a, o: 0, bytes: meta(0x05, Array.from(enc.encode(n.lyric))) });
       mel.push({ t: a, o: 1, bytes: [0x90, n.pitch, 90] }, { t: b, o: -1, bytes: [0x80, n.pitch, 0] });
     }
@@ -423,6 +423,24 @@ const Score = (() => {
     const tracks = [track(t0), track(mel), track(ch)];
     const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, (TPQ >> 8) & 255, TPQ & 255];
     return new Uint8Array([...head, ...tracks.flat()]);
+  }
+
+  // An independent, melody-only export with the original *detected* timing.
+  // Constant tempo gives the DAW the original elapsed seconds (including
+  // leading silence); it is not a claim that the detected beat map is exact.
+  function toPerformanceMIDI(song, notes) {
+    const bpm = Number(song.bpm);
+    if (!Number.isFinite(bpm) || bpm < 10 || bpm > 500) throw new Error('템포를 확인해 주세요.');
+    if (!notes.length) throw new Error('내보낼 멜로디 음표가 없어요.');
+    // Use the rounded MIDI tempo to avoid cumulative time error.
+    const secPerQ = Math.round(60000000 / bpm) / 1000000;
+    const timed = notes.map(n => {
+      if (!Number.isFinite(n.on) || !Number.isFinite(n.off) || n.on < 0 ||
+          n.off <= n.on || !Number.isInteger(n.pitch) || n.pitch < 0 || n.pitch > 127)
+        throw new Error('멜로디 음표 데이터가 올바르지 않아요.');
+      return { ...n, u0: n.on / secPerQ * 4, u1: n.off / secPerQ * 4 };
+    });
+    return toMIDI({ ...song, notes: timed, chords: [] });
   }
 
 
@@ -687,6 +705,6 @@ const Score = (() => {
     return out;
   }
 
-  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, arrangementBarStarts, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
+  return { lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toPerformanceMIDI, toArrangementMIDI, parseMusicXML, parseMIDI, chordsFromMelody, arrangementBarStarts, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
 })();
 
