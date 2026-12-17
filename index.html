@@ -200,6 +200,12 @@
     <label class="drop field" id="studioProjectLoad"><input type="file" id="f4project" accept=".json,application/json"><b>프로젝트 불러오기</b><br>편곡·트랙 편집·믹서 설정 복원</label>
     <button class="btn" id="b4projectSave" disabled>프로젝트 저장 (.json)</button>
   </div>
+  <div class="stembox" id="studioRecovery">
+    <div class="row"><label class="chk"><input type="checkbox" id="o4autosave" checked>프로젝트 자동저장 (이 브라우저)</label><span id="auto4status" role="status" class="hint">반주 생성 후 자동저장합니다.</span></div>
+    <div class="row"><label class="field"><span>자동저장 보관본</span><select id="auto4list"><option value="">보관본 확인 중…</option></select></label>
+      <button class="btn" id="b4recover" disabled>보관본 복구</button><button class="btn" id="b4forget" disabled>보관본 삭제</button></div>
+    <div class="hint">악보·편곡·가사·믹서 설정만 기기에 저장합니다. 녹음과 렌더링 WAV는 따로 저장하세요. 브라우저 데이터 삭제 시 보관본도 사라집니다.</div>
+  </div>
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
     <h3>1. 반주</h3>
@@ -364,5 +370,6 @@
 <script src="sep.js"></script>
 <script src="annie_editor.js"></script>
 <script src="studio_tracks.js"></script>
+<script src="studio_recovery.js"></script>
 <script src="app.js"></script>
 </body></html>

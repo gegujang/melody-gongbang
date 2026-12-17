@@ -5,6 +5,7 @@ function fmtDur(x) { if (+x < 1) return '1초 미만'; x = Math.round(+x); retur
 const App = (() => {
   const $ = id => document.getElementById(id);
   const state = { t1: null, t2: null, t3: null, t4: {} };
+  let requestAutosave4=()=>{},flushAutosave4=()=>Promise.resolve();
   const T = window.__cham = { log: [], results: {} };
   const log = (...a) => { const s = a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); T.log.push(s); console.log('[cham] ' + s); };
 
@@ -1409,6 +1410,7 @@ const App = (() => {
     const xt = await xmlTextOf(f); const sc = Score.parseMusicXML(xt); sc._xml = xt; return sc;
   }
   function setScore4(sc, title) {
+    flushAutosave4();
     if (player4) { player4.stop(); player4 = null; }
     const S = state.t4 = { sc, title: title || sc.title || '곡', acc: null, guide: null, takes: [], take: null };
     const nLy = sc.notes.filter(n => n.lyric).length;
@@ -1469,7 +1471,7 @@ const App = (() => {
     else ta.value = v.slice(0, tk.pos) + '- ' + v.slice(tk.pos);
     lyrChanged();
   }
-  function lyrChanged() { lyrUpdate(); const S = state.t4; if (S && S.guide) { S.guide = null; $('b4guideplay').disabled = true; $('p4').querySelector('.txt').textContent = '가사가 바뀌었어요 — "가이드 보컬 만들기"를 다시 눌러 주세요.'; } }
+  function lyrChanged() { lyrUpdate(); requestAutosave4(); const S = state.t4; if (S && S.guide) { S.guide = null; $('b4guideplay').disabled = true; $('p4').querySelector('.txt').textContent = '가사가 바뀌었어요 — "가이드 보컬 만들기"를 다시 눌러 주세요.'; } }
   function loadScoreFrom1() {
     const S1 = state.t1; if (!S1) return;
     const sc = Score.parseMusicXML(S1.xml); setScore4(sc, S1.title); $('f4n').textContent = '① 에서 만든 악보: ' + S1.title;
@@ -1649,7 +1651,7 @@ const App = (() => {
     }
 
     function invalidateRender() {
-      stateMix.renderedBuf = null;
+      stateMix.renderedBuf = null;requestAutosave4();
     }
     function snapshot() {
       const {tracks,renderedBuf,...rest}=stateMix;
@@ -1941,6 +1943,7 @@ const App = (() => {
     function enableExports(S) {
       const ready=!!S?.A, tracks=ready&&StudioTracks.trackIds(S.A).length>0;
       for(const id of exportButtons)$(id).disabled=!ready||(id!=='b4midi'&&id!=='b4projectSave'&&!tracks)||(id==='b4cubaseZip'&&exportingCubase);
+      requestAutosave4();
     }
     const invalidate = () => {
       const S=state.t4;if(!S)return;
@@ -1990,19 +1993,81 @@ const App = (() => {
         progDone('p4','프로젝트 저장 완료 — 악보·편곡·편집·믹서 설정 포함. 녹음 파일은 별도 저장하세요.');
       }catch(e){showError('p4',e);}
     };
+    async function openProject4(p){
+      if(rendering||!$('b4stop').disabled)throw new Error('현재 작업이 끝난 뒤 프로젝트를 불러와 주세요.');
+      setScore4(p.score,p.title);const S=state.t4;
+      restoreOpts(p.options);S.opts=p.options;S.A=p.arrangement;S.edited=true;
+      $('o4lyr').value=p.lyrics;lyrUpdate();
+      t4Mixer.reset(StudioTracks.trackIds(S.A));t4Mixer.restore(p.mixer);editor.reset();enableExports(S);
+      await renderCurrent(S);
+    }
     $('f4project').onchange=async()=>{
       const input=$('f4project'),file=input.files[0];if(!file)return;input.value='';
       try{
-        if(rendering||!$('b4stop').disabled)throw new Error('현재 작업이 끝난 뒤 프로젝트를 불러와 주세요.');
         if(file.size>20000000)throw new Error('프로젝트 파일이 너무 커요.');
-        const p=StudioTracks.parse(await file.text());
-        setScore4(p.score,p.title);const S=state.t4;
-        restoreOpts(p.options);S.opts=p.options;S.A=p.arrangement;S.edited=true;
-        $('o4lyr').value=p.lyrics;lyrUpdate();
-        t4Mixer.reset(StudioTracks.trackIds(S.A));t4Mixer.restore(p.mixer);editor.reset();enableExports(S);
-        await renderCurrent(S);
+        await openProject4(StudioTracks.parse(await file.text()));
       }catch(e){$('s4').textContent='프로젝트 불러오기 실패: '+e.message;showError('p4',e);}
     };
+    // Autosave copies remain local and are never automatically deleted or opened.
+    const enabled=$('o4autosave'),autoStatus=$('auto4status'),draftList=$('auto4list');
+    let autoTimer=null,autoQueue=Promise.resolve(),lastId='',lastText='',refreshN=0,saveRev=0;
+    try{enabled.checked=localStorage.getItem('mg-autosave4')!=='off';}catch{}
+    function recoveryButtons(){const id=draftList.value;$('b4recover').disabled=!id;$('b4forget').disabled=!id||id===state.t4?.draftId;}
+    async function refreshRecovery(){
+      const seq=++refreshN,previous=draftList.value;
+      try{
+        const records=await StudioRecovery.list();if(seq!==refreshN)return;
+        draftList.replaceChildren(new Option(records.length?'보관본 선택':'보관된 프로젝트 없음',''));
+        for(const r of records)draftList.add(new Option(r.title+' · '+new Date(r.updated).toLocaleString('ko-KR'),r.id));
+        if(records.some(r=>r.id===previous))draftList.value=previous;
+        recoveryButtons();
+      }catch(e){if(seq===refreshN)autoStatus.textContent='자동저장 공간 확인 실패: '+e.message;}
+    }
+    function draftId(){return typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
+    flushAutosave4=()=>{
+      clearTimeout(autoTimer);const S=state.t4;if(!enabled.checked||!S?.A)return autoQueue;
+      let data;
+      try{data=StudioTracks.serialize({title:S.title,lyrics:$('o4lyr').value,score:S.sc,arrangement:S.A,options:S.opts,mixer:t4Mixer.snapshot()});}
+      catch(e){autoStatus.textContent='자동저장할 수 없어요. 수동 프로젝트 저장을 확인하세요: '+e.message;return autoQueue;}
+      const id=S.draftId||(S.draftId=draftId()),rev=saveRev;
+      autoQueue=autoQueue.then(async()=>{
+        if(lastId===id&&lastText===data){if(state.t4===S&&enabled.checked&&saveRev===rev)autoStatus.textContent='자동저장 완료';return;}
+        try{
+          await StudioRecovery.save(id,data);lastId=id;lastText=data;
+          if(state.t4===S&&enabled.checked&&saveRev===rev)autoStatus.textContent='자동저장 완료 · '+new Date().toLocaleTimeString('ko-KR');
+          await refreshRecovery();
+        }catch(e){if(state.t4===S&&enabled.checked&&saveRev===rev)autoStatus.textContent='자동저장 실패 (기존 보관본 유지): '+e.message;}
+      });
+      return autoQueue;
+    };
+    requestAutosave4=()=>{
+      clearTimeout(autoTimer);
+      if(!enabled.checked||!state.t4?.A)return;
+      saveRev++;autoStatus.textContent='자동저장 대기 중…';
+      autoTimer=setTimeout(flushAutosave4,550);
+    };
+    enabled.onchange=()=>{
+      try{localStorage.setItem('mg-autosave4',enabled.checked?'on':'off');}catch{}
+      if(enabled.checked)requestAutosave4();else{clearTimeout(autoTimer);autoStatus.textContent='자동저장 꺼짐 (보관본 유지)';}
+    };
+    draftList.onchange=recoveryButtons;
+    $('b4recover').onclick=async()=>{
+      const id=draftList.value;if(!id)return;
+      if(rendering||!$('b4stop').disabled){autoStatus.textContent='현재 작업이 끝난 뒤 복구해 주세요.';return;}
+      if(state.t4?.A&&!window.confirm('현재 화면을 보관본으로 바꿀까요? 녹음 오디오는 자동저장되지 않습니다.'))return;
+      try{await flushAutosave4();await openProject4(StudioTracks.parse(await StudioRecovery.read(id)));autoStatus.textContent='보관본 복구 완료 · 원래 보관본 유지';}
+      catch(e){autoStatus.textContent='복구 실패: '+e.message;}
+      recoveryButtons();
+    };
+    $('b4forget').onclick=async()=>{
+      const id=draftList.value;
+      if(!id||id===state.t4?.draftId||!window.confirm('선택한 브라우저 보관본만 삭제할까요? 저장한 프로젝트 파일에는 영향이 없습니다.'))return;
+      try{await StudioRecovery.remove(id);await refreshRecovery();autoStatus.textContent='보관본 삭제 완료';}catch(e){autoStatus.textContent='보관본 삭제 실패: '+e.message;}
+    };
+    window.addEventListener('pagehide',()=>{flushAutosave4();});
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushAutosave4();});
+    if(!enabled.checked)autoStatus.textContent='자동저장 꺼짐 (보관본 유지)';
+    refreshRecovery();
     dropInit('d4', 'f4', 'f4n', async f => { try { setScore4(await readScoreFile(f), f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${e.message}</div>`; T.results.error4 = e.message; } });
     $('b4from1').onclick = loadScoreFrom1;
     let lyrT = null; $('o4lyr').addEventListener('input', () => { clearTimeout(lyrT); lyrT = setTimeout(lyrChanged, 250); });
