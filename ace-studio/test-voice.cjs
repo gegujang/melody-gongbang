@@ -1,0 +1,10 @@
+'use strict';
+const a=require('node:assert/strict'),m=require('./voice.js');
+const x=m.monoFromChannels([Float32Array.of(1,-1,.5),Float32Array.of(0,0,.5)]);
+a.deepEqual([...x],[.5,-.5,.5]);
+const q=m.encodeMonoWav(Float32Array.of(-1,0,1),44100),d=new DataView(q.buffer);
+a.equal(q.buffer.byteLength,50);a.equal(d.getUint16(22,true),1);
+a.equal(d.getUint32(24,true),44100);a.equal(d.getInt16(44,true),-32768);
+a.equal(d.getInt16(48,true),32767);a.match(m.qualityMessage(q),/클리핑/);
+a.throws(()=>m.encodeMonoWav([],44100));a.equal(m.durationLabel(123),'2분 03초');
+console.log('PCM WAV, mono mix, validation, clipping test PASS');
