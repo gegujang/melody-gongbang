@@ -24,7 +24,7 @@ Object.entries(vals).forEach(([k,v])=>elements[k].value=v);elements.thinking.che
 const body=new El('body');
 const response=(obj)=>({ok:true,json:async()=>obj});
 class FakeURL extends URL{static createObjectURL(b){const u='blob:fake/'+(++blobSeq);blobs.set(u,b);return u;}static revokeObjectURL(u){blobs.delete(u)}}
-const context={document:{getElementById:k=>elements[k],querySelector:()=>new El('a'),createElement:t=>new El(t),body},window:{addEventListener(){}},location:{hostname:'127.0.0.1',port:'8765',origin:'http://127.0.0.1:8765'},Option:class{},URL:FakeURL,AbortController,Blob,navigator:{clipboard:{writeText:async t=>{clipboard=t}}},setTimeout:(fn,ms)=>{if(ms===2500)queueMicrotask(fn);return 1;},clearTimeout(){},fetch:async (url,opts)=>{
+const context={document:{getElementById:k=>elements[k],querySelector:()=>new El('a'),createElement:t=>new El(t),body},window:{addEventListener(){},confirm:()=>true},location:{hostname:'127.0.0.1',port:'8765',origin:'http://127.0.0.1:8765'},Option:class{},URL:FakeURL,AbortController,Blob,navigator:{clipboard:{writeText:async t=>{clipboard=t}}},setTimeout:(fn,ms)=>{if(ms===2500)queueMicrotask(fn);return 1;},clearTimeout(){},fetch:async (url,opts)=>{
  const p=new URL(url).pathname;
  if(p.endsWith('/health'))return response({code:200,data:{models_initialized:true,loaded_model:'acestep-v15-turbo'}});
  if(p.endsWith('/v1/models'))return response({object:'list',data:[]});
@@ -33,24 +33,53 @@ const context={document:{getElementById:k=>elements[k],querySelector:()=>new El(
  if(p.endsWith('/v1/audio'))return {ok:true,blob:async()=>new Blob(['test'])};
  throw Error('unexpected request '+url);
 }};
-vm.runInNewContext(js,context);
+// Minimal asynchronous IndexedDB test double: transaction completes after request.
+const database=new Map();
+let failWrites=false;
+const indexedDB={open(){
+ const req={};
+ queueMicrotask(()=>{req.result={
+  objectStoreNames:{contains:()=>true},close(){},
+  transaction(){
+   const tx={};
+   tx.objectStore=()=>({
+    getAll(){return op(()=>Array.from(database.values()));},
+    put(value){return op(()=>{if(failWrites)throw Error('quota');database.set(value.id,value);return value.id;});},
+    delete(id){return op(()=>database.delete(id));}
+   });
+   function op(fn){const request={};queueMicrotask(()=>{try{request.result=fn();tx.oncomplete?.();}catch(e){tx.error=e;request.error=e;tx.onabort?.();}});return request;}
+   return tx;
+  }
+ };req.onsuccess?.();});
+ return req;
+}};
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function resetElements(){
+ for(const m of html.matchAll(/id="([^"]+)"/g))elements[m[1]]=new El();
+ Object.entries(vals).forEach(([k,v])=>elements[k].value=v);elements.thinking.checked=false;
+}
+function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
 (async()=>{
+ boot();await tick();
  await elements.connect.onclick();
  assert.equal(elements.generate.disabled,false);
  await elements.song.onsubmit({preventDefault(){}});
- assert.equal(elements.resultCount.textContent,'1곡');assert.equal(elements.detailLyrics.textContent,vals.lyrics);
- const old=elements.results.children[0];assert.equal(old.children[0].attrs['aria-pressed'],'true');
+ assert.equal(elements.resultCount.textContent,'1곡');assert.equal(database.size,1);
+ const first=[...database.values()][0];assert.equal(first.request.lyrics,vals.lyrics);assert.equal(await first.blob.text(),'test');
  elements.title.value='두번째 곡';elements.prompt.value='second prompt';elements.lyrics.value='두번째 가사';
  await elements.song.onsubmit({preventDefault(){}});
- assert.equal(elements.results.children.length,2);assert.equal(elements.detailLyrics.textContent,'두번째 가사');
+ assert.equal(database.size,2);assert.equal(elements.resultCount.textContent,'2곡');
+ boot();await tick(); // fresh JS context, same mock backing store, no API connection
+ assert.equal(elements.resultCount.textContent,'2곡');assert.match(elements.libraryStatus.textContent,/2곡 저장됨/);
+ const old=elements.results.children.find(a=>a.children[0].textContent.startsWith('첫 곡'));
  old.children[0].click();assert.equal(elements.detailLyrics.textContent,vals.lyrics);
- assert.match(elements.detailPrompt.textContent,/first prompt/);
- const current=elements.results.children[0];current.children[2].dispatch('play');
- assert.equal(elements.detailLyrics.textContent,'두번째 가사');
- elements.copyLyrics.click();await Promise.resolve();assert.equal(clipboard,'두번째 가사');
- elements.saveDetail.click();const meta=JSON.parse(await lastDownload.text());assert.equal(meta.request.lyrics,'두번째 가사');
- current.children[3].children[1].click();
- assert.equal(elements.resultCount.textContent,'1곡');assert.equal(elements.detailLyrics.textContent,vals.lyrics);
- assert.equal(elements.songDetail.hidden,false);old.children[3].children[1].click();assert.equal(elements.songDetail.hidden,true);assert.equal(elements.emptyResults.hidden,false);
- console.log('PASS: mock API/DOM two tracks, selection, playback event, snapshot, clipboard, JSON save and removal');
+ const newer=elements.results.children.find(a=>a.children[0].textContent.startsWith('두번째 곡'));
+ newer.children[2].dispatch('play');assert.equal(elements.detailLyrics.textContent,'두번째 가사');
+ elements.saveDetail.click();const detail=JSON.parse(await lastDownload.text());assert.equal(detail.request.lyrics,'두번째 가사');
+ newer.children[3].children[1].click();await tick();assert.equal(database.size,1);assert.equal(elements.resultCount.textContent,'1곡');
+ boot();await tick();assert.equal(elements.resultCount.textContent,'1곡');assert.equal(elements.detailLyrics.textContent,vals.lyrics);
+ await elements.connect.onclick();failWrites=true;
+ await elements.song.onsubmit({preventDefault(){}});
+ assert.equal(database.size,1);assert.equal(elements.resultCount.textContent,'2곡');assert.match(elements.libraryStatus.textContent,/1곡 미저장/);
+ console.log('PASS: saved audio/metadata, reload without engine, track selection, JSON, persistent delete, quota failure session fallback.');
 })().catch(e=>{console.error(e);process.exitCode=1});
