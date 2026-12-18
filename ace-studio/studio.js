@@ -36,6 +36,10 @@ function payload(v) {
   if (v.voice!=='instrumental'&&!lyrics) throw Error('보컬곡은 가사를 넣어주세요.');
   return {prompt:prompt+', '+voices[v.voice],lyrics:v.voice==='instrumental'?'[Instrumental]':lyrics,model:v.model,bpm,key_scale:v.key,time_signature:'4',audio_duration:duration,vocal_language:v.language,audio_format:v.format,thinking:!!v.thinking,task_type:'text2music',batch_size:1,inference_steps:v.model.endsWith('turbo')?8:50,use_random_seed:true};
 }
+function elapsedLabel(ms) {
+  const sec=Math.max(0,Math.floor(ms/1000));
+  return Math.floor(sec/60)+'분 '+String(sec%60).padStart(2,'0')+'초';
+}
 function resultFiles(result, expectedModel) {
   const rows=typeof result==='string'?JSON.parse(result):result;
   if(!Array.isArray(rows)) throw Error('생성 결과 형식이 올바르지 않습니다.');
@@ -46,7 +50,7 @@ function resultFiles(result, expectedModel) {
     return {path:u.pathname+u.search,model:r.dit_model||'서버 미표기',metas:r.metas||{}};
   });
 }
-if(typeof module!=='undefined') module.exports={apiBase,unwrap,loadedModels,payload,resultFiles};
+if(typeof module!=='undefined') module.exports={apiBase,unwrap,loadedModels,payload,resultFiles,elapsedLabel};
 if(typeof document!=='undefined') (()=>{
   const $=id=>document.getElementById(id), val=id=>$(id).value;
   let active=null, available=[], busy=false, controller=null, epoch=0, urls=[];
@@ -70,11 +74,11 @@ if(typeof document!=='undefined') (()=>{
   function pause(ms,signal){return new Promise((resolve,reject)=>{if(signal.aborted){reject(Error('중단'));return;}const stop=()=>{clearTimeout(t);reject(Error('중단'));};const t=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve();},ms);signal.addEventListener('abort',stop,{once:true});});}
   function clearResults(){urls.forEach(URL.revokeObjectURL);urls=[];$('results').replaceChildren();}
   $('song').onsubmit=async e=>{e.preventDefault();if(!active||busy||!available.includes(val('model')))return;let body;try{body=payload(Object.fromEntries(['model','prompt','lyrics','bpm','duration','key','voice','language','format'].map(k=>[k,val(k)]).concat([['thinking',$('thinking').checked]])));}catch(err){status('progress',err.message,true);return;}
-    const config=active, name=val('title').trim()||'MelodyGongbang', id=++epoch;busy=true;controller=new AbortController();const signal=controller.signal;buttons();status('progress','작곡 요청 중…');clearResults();
-    try{const job=await request(config,'/release_task',body,signal);if(!job?.task_id)throw Error('작업 번호가 없습니다.');const deadline=Date.now()+3600000;let files=[];while(Date.now()<deadline){await pause(2500,signal);const data=await request(config,'/query_result',{task_id_list:[job.task_id]},signal);const row=Array.isArray(data)&&data.find(x=>x.task_id===job.task_id);if(!row)throw Error('작업 상태를 확인할 수 없습니다.');if(Number(row.status)===2)throw Error('서버 생성 실패: '+String(row.error||row.result||'엔진 로그 확인'));if(Number(row.status)===1){files=resultFiles(row.result,body.model);break;}status('progress','생성 중 / 대기 중 · 작업 '+job.task_id);}
-      if(!files.length)throw Error('음원 결과가 없거나 대기 시간이 초과되었습니다.');
+    const config=active, name=val('title').trim()||'MelodyGongbang', id=++epoch;busy=true;controller=new AbortController();const signal=controller.signal, startedAt=Date.now();buttons();status('progress','작곡 요청 중…');clearResults();
+    try{const job=await request(config,'/release_task',body,signal);if(!job?.task_id)throw Error('작업 번호가 없습니다.');const deadline=Date.now()+8100000;let files=[];while(Date.now()<deadline){await pause(2500,signal);const data=await request(config,'/query_result',{task_id_list:[job.task_id]},signal);const row=Array.isArray(data)&&data.find(x=>x.task_id===job.task_id);if(!row)throw Error('작업 상태를 확인할 수 없습니다.');if(Number(row.status)===2)throw Error('서버 생성 실패: '+String(row.error||row.result||'엔진 로그 확인'));if(Number(row.status)===1){files=resultFiles(row.result,body.model);break;}status('progress','생성 중 / 대기 중 · 경과 '+elapsedLabel(Date.now()-startedAt)+' · 작업 '+job.task_id);}
+      if(!files.length)throw Error('음원 결과가 없거나 화면 대기(최대 135분)가 초과되었습니다. 엔진 로그를 확인하세요.');
       for(const [i,file] of files.entries()){const b=await request(config,file.path,undefined,signal,180000,true);if(!b.size)throw Error('빈 오디오 파일입니다.');if(id!==epoch||signal.aborted)throw Error('중단');const url=URL.createObjectURL(b);urls.push(url);const article=document.createElement('article'), title=document.createElement('strong'), meta=document.createElement('p'), audio=document.createElement('audio'), a=document.createElement('a');title.textContent=name+' · '+(i+1);meta.textContent='실행 모델: '+file.model+' | '+(file.metas.bpm??body.bpm)+' BPM | '+(file.metas.keyscale??body.key_scale);audio.controls=true;audio.src=url;a.href=url;a.download=name.replace(/[\\/:*?"<>|]/g,'_')+'-'+(i+1)+'.'+body.audio_format;a.className='linkbtn';a.textContent=body.audio_format.toUpperCase()+' 저장';article.append(title,meta,audio,a);$('results').append(article);}
-      status('progress','생성 완료 · '+files.length+'곡');
+      status('progress','생성 완료 · '+files.length+'곡 · 소요 '+elapsedLabel(Date.now()-startedAt));
     }catch(err){if(!signal.aborted)status('progress','생성 실패: '+err.message,true);if(!$('results').children.length){const p=document.createElement('p');p.textContent='생성된 음악이 없습니다.';$('results').append(p);}}finally{controller=null;busy=false;buttons();}};
   buttons();
 })();
