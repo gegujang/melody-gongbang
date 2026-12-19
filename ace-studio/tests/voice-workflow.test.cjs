@@ -1,0 +1,68 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../voice.js'),'utf8');
+const apiCode=source.slice(source.indexOf('// Applio Desktop Workflow API'));
+assert(apiCode.startsWith('// Applio Desktop Workflow API'));
+class Element {
+ constructor(){this.value='';this.files=[];this.disabled=false;this.checked=false;this.textContent='';this.events={};this.options=[];}
+ addEventListener(type,callback){(this.events[type]??=[]).push(callback);}
+ async fire(type){for(const fn of this.events[type]??[])await fn({type});}
+ dispatchEvent(event){this.fire(event.type);return true;}
+ replaceChildren(...children){this.options=children;this.value=children[0]?.value??'';}
+ add(o){this.options.push(o);}
+}
+class Option{constructor(text,value){this.text=text;this.value=value;}}
+class Event{constructor(type){this.type=type;}}
+class DataTransfer{constructor(){this.files=[];this.items={add:f=>this.files.push(f)};}}
+class FormData{constructor(){this.fields=[];}append(k,v){this.fields.push([k,v]);}}
+class File{constructor(parts,name,opts){this.parts=parts;this.name=name;this.type=opts.type;this.size=parts.reduce((a,b)=>a+b.size,0);}}
+function setup(local=true){
+ const els=new Map(),get=i=>{if(!els.has(i))els.set(i,new Element());return els.get(i);};
+ const history=[],state={resets:0,failArtifact:false};
+ const document={getElementById:get,dispatchEvent:e=>{if(e.type==='voiceSourceReset')state.resets++;}};
+ const reply=(data,code=200)=>({ok:code>=200&&code<300,status:code,json:async()=>data,blob:async()=>({size:70})});
+ const fetch=async(url,opts)=>{
+  history.push({url,opts});
+  assert.equal(opts.headers.Authorization,'Bearer local-test');
+  assert.equal(opts.headers['X-Melody-Voice'],'1');assert.equal(opts.headers['X-Applio-Port'],'3000');
+  if(url.endsWith('/models')&&!url.endsWith('/separation-models'))return reply({models:['logs/A/A.pth','logs/A/G_123.pth','logs/B/B.pth'],indexes:['logs/A/A.index','logs/B/B.index']});
+  if(url.endsWith('/separation-models'))return reply({models:[{id:'not-installed',downloaded:false,stems:['Vocals','Instrumental']},{id:'four',downloaded:true,stems:['Vocals','Drums','Bass','Other']},{id:'good',name:'Good Model',downloaded:true,stems:['Vocals','Instrumental']}]});
+  if(url.endsWith('/separate')){const fields=Object.fromEntries(opts.body.fields);assert.equal(fields.model,'good');assert.equal(fields.device,'cpu');assert.equal(fields.outputFormat,'WAV');return reply({jobId:'sep-42'},202);}
+  if(url.endsWith('/jobs/sep-42'))return reply({job:{status:'done',result:{stems:[{label:'Instrumental',file:'outputs\\mr.wav'},{label:'Vocals',file:'outputs\\lead.wav'}]}}});
+  if(url.endsWith('/jobs/sep-42/artifacts'))return reply({artifacts:[{name:'mr.wav',url:'/v1/jobs/sep-42/artifacts/0'},{name:'lead.wav',url:'/v1/jobs/sep-42/artifacts/1'}]});
+  if(url.endsWith('/jobs/sep-42/artifacts/0'))return reply({},state.failArtifact?502:200);
+  if(url.endsWith('/jobs/sep-42/artifacts/1'))return reply({});
+  if(url.endsWith('/convert')){const fields=Object.fromEntries(opts.body.fields);assert.equal(fields.pthPath,'logs/A/A.pth');assert.equal(fields.indexPath,'logs/A/A.index');assert.equal(fields.indexRate,'0.75');assert.equal(fields.pitch,'0');assert.equal(fields.audio.name,'Lead_Vocals.wav');return reply({jobId:'voice-1'},202);}
+  if(url.endsWith('/jobs/voice-1'))return reply({job:{status:'done'}});
+  if(url.endsWith('/jobs/voice-1/content'))return reply({});
+  throw Error('unexpected '+url);
+ };
+ for(const [key,v] of Object.entries({'va-port':'3000','va-key':'local-test','va-embedder':'contentvec','va-slot':'a','vs-device':'cpu'}))get(key).value=v;
+ vm.runInNewContext(apiCode,{document,location:{origin:local?'http://127.0.0.1:8765':'https://melodygongbang.com'},Option,Event,DataTransfer,FormData,File,fetch,AbortSignal,console,setTimeout:fn=>fn()});
+ return {get,history,state};
+}
+(async()=>{
+ const x=setup(),$=x.get;
+ assert($('va-run').disabled&&$('vs-run').disabled);
+ await $('va-connect').fire('click');
+ assert.deepEqual($('va-model').options.map(o=>o.value),['','logs/A/A.pth','logs/B/B.pth']);
+ $('va-model').value='logs/A/A.pth';await $('va-model').fire('change');assert.equal($('va-index').value,'logs/A/A.index');
+ await $('vs-load').fire('click');assert.deepEqual($('vs-model').options.map(o=>o.value),['','good']);
+ $('vs-song').files=[{name:'song.wav',size:1000}];await $('vs-song').fire('change');assert($('vs-run').disabled);
+ $('va-consent').checked=true;await $('va-consent').fire('change');assert(!$('vs-run').disabled);
+ x.state.failArtifact=true;await $('vs-run').fire('click');assert.equal(x.state.resets,0);assert.match($('vs-status').textContent,/실패/);
+ x.state.failArtifact=false;await $('vs-run').fire('click');assert.equal(x.state.resets,1);
+ assert.equal($('vc-file-original').files[0].name,'Lead_Vocals.wav');assert.equal($('vm-file-backing').files[0].name,'Instrumental_MR.wav');
+ assert(!$('va-run').disabled);await $('va-run').fire('click');assert.equal($('vc-file-a').files[0].name,'A_converted.wav');
+ $('va-key').value='changed';await $('va-key').fire('input');assert($('va-run').disabled&&$('vs-run').disabled);
+ const y=setup(false);assert(y.get('va-connect').disabled&&y.get('vs-load').disabled&&y.get('va-key').disabled);
+ console.log('PASS: public lock, consent, local model list, checkpoint filter, two-stem filter, failed download preserves UI, successful stem routing, voice conversion routing, key-change invalidation');
+ const {mixVoiceTracks,encodeMonoWav}=require(path.join(__dirname,'../voice.js'));
+ assert.equal(typeof encodeMonoWav,'function');
+ const a=[new Float32Array(8000).fill(.8)],b=[new Float32Array(8000).fill(.7)];
+ const out=mixVoiceTracks(a,b,8000,0,0,100);
+ const sample=(buffer,i)=>new DataView(buffer).getInt16(44+i*4,true);
+ assert.equal(out.duration,1.1);assert.equal(sample(out.vocal,0),0);assert(out.attenuationDb<0);
+ assert(Math.abs(sample(out.mix,1000)-sample(out.vocal,1000)-sample(out.backing,1000))<=1);
+ console.log('PASS: aligned WAV stems, mix reconstruction, headroom, existing recorder exports');
+})().catch(e=>{console.error(e);process.exitCode=1;});
