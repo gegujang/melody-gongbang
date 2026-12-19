@@ -61,7 +61,7 @@ function setup(local=true){
  $('va-key').value='changed';await $('va-key').fire('input');assert($('va-run').disabled&&$('vs-run').disabled);
  const y=setup(false);assert(y.get('va-connect').disabled&&y.get('vs-load').disabled&&y.get('va-key').disabled);
  console.log('PASS: public lock, consent, local model list, checkpoint filter, two-stem filter, failed download preserves UI, successful stem routing, voice conversion routing, key-change invalidation');
- const {mixVoiceTracks,encodeMonoWav}=require(path.join(__dirname,'../voice.js'));
+ const {mixVoiceTracks,encodeMonoWav,toneVoiceTracks}=require(path.join(__dirname,'../voice.js'));
  assert.equal(typeof encodeMonoWav,'function');
  const a=[new Float32Array(8000).fill(.8)],b=[new Float32Array(8000).fill(.7)];
  const out=mixVoiceTracks(a,b,8000,0,0,100);
@@ -69,4 +69,25 @@ function setup(local=true){
  assert.equal(out.duration,1.1);assert.equal(sample(out.vocal,0),0);assert(out.attenuationDb<0);
  assert(Math.abs(sample(out.mix,1000)-sample(out.vocal,1000)-sample(out.backing,1000))<=1);
  console.log('PASS: aligned WAV stems, mix reconstruction, headroom, existing recorder exports');
+ const rate=44100;
+ const signal=f=>Float32Array.from({length:rate},(_,i)=>.2*Math.sin(2*Math.PI*f*i/rate));
+ const rms=x=>Math.sqrt(x.subarray(5000).reduce((sum,v)=>sum+v*v,0)/(x.length-5000));
+ const low=signal(180),high=signal(4000),original=[low];
+ assert.equal(toneVoiceTracks(original,rate,'original'),original);
+ assert.equal(toneVoiceTracks(original,rate,'warm',0),original);
+ const warmed=toneVoiceTracks([low],rate,'warm')[0];
+ const softened=toneVoiceTracks([high],rate,'warm')[0];
+ assert.equal(warmed.length,low.length);
+ assert(rms(warmed)>rms(low)*1.15);
+ assert(rms(softened)<rms(high)*.93);
+ const crossings=x=>x.subarray(5001).reduce((n,v,i)=>n+(v>0&&x[i+5000]<=0?1:0),0);
+ assert(Math.abs(crossings(warmed)-crossings(low))<=1);
+ assert.deepEqual(toneVoiceTracks([new Float32Array(500)],rate,'rock')[0],new Float32Array(500));
+ assert.throws(()=>toneVoiceTracks([low],rate,'unknown'));
+ assert.throws(()=>toneVoiceTracks([low],rate,'warm',101));
+ const mixed=mixVoiceTracks([warmed],[high],rate);
+ assert.equal(mixed.duration,1);
+ assert(Math.abs(sample(mixed.mix,10000)-sample(mixed.vocal,10000)-sample(mixed.backing,10000))<=1);
+ console.log('PASS: tone bypass, low boost, presence cut, no frequency/length shift on test tone, silence, bounded settings, aligned mix');
+
 })().catch(e=>{console.error(e);process.exitCode=1;});
