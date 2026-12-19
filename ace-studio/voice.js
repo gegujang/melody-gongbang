@@ -247,6 +247,50 @@ function toneVoiceTracks(channels,rate,preset='original',strength=100){
     return out;
   });
 }
+// Linked-channel compressor and adaptive high-band attenuation for vocal sibilance.
+// Zero strength bypasses processing. No makeup gain, pitch shift or time-stretch.
+function dynamicsVoiceTracks(channels,rate,compression=0,deess=0){
+  if(!Number.isInteger(rate)||rate<8000||rate>48000||![compression,deess].every(x=>Number.isFinite(x)&&x>=0&&x<=100))throw Error('다이내믹 설정 범위 오류');
+  if(!Array.isArray(channels)||channels.length<1||channels.length>2||!channels[0].length||channels.some(x=>x.length!==channels[0].length))throw Error('보컬 채널 오류');
+  if(compression===0&&deess===0)return {channels,compressionDb:0,deessDb:0};
+  const n=channels[0].length,c=channels.length;
+  const out=Array.from({length:c},()=>new Float32Array(n)),low=new Float64Array(c),x=new Float64Array(c),hi=new Float64Array(c);
+  const lc=1-Math.exp(-2*Math.PI*Math.min(4500,rate*.3)/rate);
+  const smooth=(ms)=>Math.exp(-1000/(rate*ms));
+  const ea=smooth(6),er=smooth(85),da=smooth(2),dr=smooth(65),ca=smooth(12),cr=smooth(110);
+  const follow=(before,target,attack,release)=>target+(before-target)*(target>before?attack:release);
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  let energy=0,highEnergy=0,compEnvelope=0,compReduction=0,deessReduction=0,maxComp=0,maxDeess=0;
+  for(let i=0;i<n;i++){
+    let full=0,high=0;
+    for(let j=0;j<c;j++){
+      x[j]=Number.isFinite(channels[j][i])?channels[j][i]:0;
+      low[j]+=lc*(x[j]-low[j]);hi[j]=x[j]-low[j];
+      full=Math.max(full,x[j]*x[j]);high=Math.max(high,hi[j]*hi[j]);
+    }
+    if(deess){
+      energy=follow(energy,full,ea,er);highEnergy=follow(highEnergy,high,ea,er);
+      const fraction=Math.sqrt(highEnergy/Math.max(energy,1e-12));
+      const level=Math.sqrt(highEnergy);
+      const target=5*deess/100*clamp((fraction-.22)/.45,0,1)*clamp((level-.015)/.06,0,1);
+      deessReduction=follow(deessReduction,target,da,dr);
+      const g=10**(-deessReduction/20);
+      full=0;for(let j=0;j<c;j++){x[j]-=(1-g)*hi[j];full=Math.max(full,x[j]*x[j]);}
+      maxDeess=Math.max(maxDeess,deessReduction);
+    }
+    if(compression){
+      compEnvelope=follow(compEnvelope,full,ea,er);
+      const db=10*Math.log10(Math.max(compEnvelope,1e-12));
+      const target=clamp((db+18)*(1-1/2.5),0,8)*compression/100;
+      compReduction=follow(compReduction,target,ca,cr);
+      const g=10**(-compReduction/20);
+      for(let j=0;j<c;j++)x[j]*=g;
+      maxComp=Math.max(maxComp,compReduction);
+    }
+    for(let j=0;j<c;j++)out[j][i]=x[j];
+  }
+  return {channels:out,compressionDb:maxComp,deessDb:maxDeess};
+}
 // Offline mixdown: one gain factor for both stems and the mix preserves balance.
 function mixVoiceTracks(vocal, backing, sampleRate, vocalDb=0, backingDb=0, offsetMs=0) {
   if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 48000) throw Error('지원하지 않는 샘플레이트');
@@ -278,7 +322,7 @@ function mixVoiceTracks(vocal, backing, sampleRate, vocalDb=0, backingDb=0, offs
   }
   return {mix:buffers[0].buffer,vocal:buffers[1].buffer,backing:buffers[2].buffer,duration:n/sampleRate,attenuationDb:20*Math.log10(gain)};
 }
-if(typeof module!=='undefined')Object.assign(module.exports,{mixVoiceTracks,toneVoiceTracks});
+if(typeof module!=='undefined')Object.assign(module.exports,{mixVoiceTracks,toneVoiceTracks,dynamicsVoiceTracks});
 if(typeof document!=='undefined')(()=>{
   const $=id=>document.getElementById(id);
   const root=$('voiceMix');if(!root)return;
@@ -300,12 +344,13 @@ if(typeof document!=='undefined')(()=>{
   }
   for(const k of ['vocal','backing'])$('vm-file-'+k).addEventListener('change',e=>{setFile(k,e.target.files[0]);});
   root.addEventListener('voiceSelected',e=>{if(!busy){setFile('vocal',e.detail);root.scrollIntoView({block:'start'});}});
-  for(const k of ['vg','bg','offset','tone','tone-strength'])$('vm-'+k).addEventListener('input',()=>{++revision;clear();status.textContent='설정이 변경되었습니다. 다시 합성하세요.';});
+  for(const k of ['vg','bg','offset','tone','tone-strength','compress','deess'])$('vm-'+k).addEventListener('input',()=>{++revision;clear();status.textContent='설정이 변경되었습니다. 다시 합성하세요.';});
   run.addEventListener('click',async()=>{
     if(busy||!vocal||!backing)return;
     busy=true;clear();refresh();const version=revision;
     const params=['vg','bg','offset'].map(k=>Number($('vm-'+k).value));
     const tone=$('vm-tone').value,strength=Number($('vm-tone-strength').value);
+    const compression=Number($('vm-compress').value),deess=Number($('vm-deess').value);
     status.textContent='로컬에서 WAV 합성 중…';
     let ctx;
     try{
@@ -318,7 +363,8 @@ if(typeof document!=='undefined')(()=>{
       if(a.numberOfChannels>2||b.numberOfChannels>2)throw Error('모노 또는 스테레오 파일이 필요합니다.');
       const channels=x=>Array.from({length:x.numberOfChannels},(_,i)=>x.getChannelData(i));
       const processed=toneVoiceTracks(channels(a),ctx.sampleRate,tone,strength);
-      const result=mixVoiceTracks(processed,channels(b),ctx.sampleRate,...params);
+      const dynamics=dynamicsVoiceTracks(processed,ctx.sampleRate,compression,deess);
+      const result=mixVoiceTracks(dynamics.channels,channels(b),ctx.sampleRate,...params);
       if(version!==revision)return;
       for(const k of ['mix','vocal','backing']){
         const u=URL.createObjectURL(new Blob([result[k]],{type:'audio/wav'}));urls.push(u);
