@@ -291,22 +291,70 @@ function dynamicsVoiceTracks(channels,rate,compression=0,deess=0){
   }
   return {channels:out,compressionDb:maxComp,deessDb:maxDeess};
 }
+// Stereo BS.1770-style K-weighted, gated integrated loudness estimate.
+ // Complete 400 ms windows at 100 ms intervals; no true-peak oversampling.
+function loudnessBlocks(read,n,rate){
+  if(![44100,48000].includes(rate))throw Error('LUFS 분석은 44.1/48kHz에서 지원합니다.');
+  const k=Math.tan(Math.PI*1681.974450955532/rate),q=.7071752369554193,v=10**(3.99984385397/20),m=v**.499666774155,d=1+k/q+k*k;
+  const shelf=[(v+m*k/q+k*k)/d,2*(k*k-v)/d,(v-m*k/q+k*k)/d,2*(k*k-1)/d,(1-k/q+k*k)/d];
+  const h=Math.tan(Math.PI*38.13547087613982/rate),hq=.5003270373253953,hd=1+h/hq+h*h;
+  const highpass=[1,-2,1,2*(h*h-1)/hd,(1-h/hq+h*h)/hd];
+  const z=Array.from({length:2},()=>[0,0,0,0]);
+  const hop=rate/10,parts=[],blocks=[];let sum=0;
+  for(let i=0;i<n;i++){
+    for(let c=0;c<2;c++){
+      const state=z[c],raw=read(c,i),x=Number.isFinite(raw)?raw:0;
+      const y=shelf[0]*x+state[0];
+      state[0]=shelf[1]*x-shelf[3]*y+state[1];state[1]=shelf[2]*x-shelf[4]*y;
+      const w=highpass[0]*y+state[2];
+      state[2]=highpass[1]*y-highpass[3]*w+state[3];state[3]=highpass[2]*y-highpass[4]*w;
+      sum+=w*w;
+    }
+    if((i+1)%hop===0){
+      parts.push(sum/hop);sum=0;if(parts.length>4)parts.shift();
+      if(parts.length===4)blocks.push(parts.reduce((a,b)=>a+b,0)/4);
+    }
+  }
+  return blocks;
+}
+function gatedLoudness(blocks,gain=1){
+  const g2=gain*gain,abs=10**((-70+.691)/10);
+  const valid=blocks.map(x=>x*g2).filter(x=>Number.isFinite(x)&&x>abs);
+  if(!valid.length)return null;
+  const avg=valid.reduce((a,b)=>a+b,0)/valid.length;
+  const selected=valid.filter(x=>x>avg/10);
+  return selected.length?-.691+10*Math.log10(selected.reduce((a,b)=>a+b,0)/selected.length):null;
+}
 // Offline mixdown: one gain factor for both stems and the mix preserves balance.
-function mixVoiceTracks(vocal, backing, sampleRate, vocalDb=0, backingDb=0, offsetMs=0) {
+function mixVoiceTracks(vocal, backing, sampleRate, vocalDb=0, backingDb=0, offsetMs=0, mastering={}) {
   if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 48000) throw Error('지원하지 않는 샘플레이트');
   if (![vocalDb,backingDb,offsetMs].every(Number.isFinite) || Math.abs(vocalDb)>12 || Math.abs(backingDb)>12 || Math.abs(offsetMs)>500) throw Error('설정 범위 오류');
   const valid=a=>a.length>=1 && a.length<=2 && a[0].length>0 && a.every(x=>x.length===a[0].length);
   if (!valid(vocal)||!valid(backing)) throw Error('모노 또는 스테레오 파일이 필요합니다.');
   const shift=Math.round(offsetMs*sampleRate/1000), n=Math.max(vocal[0].length+shift,backing[0].length);
   if(n>sampleRate*360)throw Error('최대 6분까지 믹싱할 수 있습니다.');
-  const vg=10**(vocalDb/20), bg=10**(backingDb/20);
   const val=(track,c,i)=>{const x=track[c%track.length][i];return Number.isFinite(x)?x:0;};
+  const autoBalance=mastering.autoBalance===true,target=mastering.target??null;
+  if(target!==null&&![-18,-16,-14].includes(target))throw Error('마스터링 목표 범위 오류');
+  let balanceDb=0;
+  if(autoBalance){
+    const vl=gatedLoudness(loudnessBlocks((c,i)=>val(vocal,c,i-shift),n,sampleRate));
+    const bl=gatedLoudness(loudnessBlocks((c,i)=>val(backing,c,i),n,sampleRate));
+    if(vl!==null&&bl!==null)balanceDb=Math.max(-6,Math.min(6,bl-vl+1));
+  }
+  const vg=10**((vocalDb+balanceDb)/20),bg=10**(backingDb/20);
   let peak=0;
   for(let i=0;i<n;i++)for(let c=0;c<2;c++){
     const a=val(vocal,c,i-shift)*vg,b=val(backing,c,i)*bg;
     peak=Math.max(peak,Math.abs(a+b),Math.abs(a),Math.abs(b));
   }
-  const gain=peak>0?Math.min(1,10**(-1/20)/peak):1;
+  const measure=target!==null||autoBalance;
+  const blocks=measure?loudnessBlocks((c,i)=>val(vocal,c,i-shift)*vg+val(backing,c,i)*bg,n,sampleRate):[];
+  const before=gatedLoudness(blocks);
+  const desired=target!==null&&before!==null?10**(Math.max(-24,Math.min(12,target-before))/20):1;
+  // Common gain keeps individual stem WAVs aligned and reconstructible.
+  const gain=peak>0?Math.min(desired,10**(-1/20)/peak):1;
+  const after=gatedLoudness(blocks,gain);
   const buffers=Array.from({length:3},()=>{
     const buf=new ArrayBuffer(44+n*4),v=new DataView(buf);
     const str=(p,s)=>{for(let i=0;i<s.length;i++)v.setUint8(p+i,s.charCodeAt(i));};
@@ -320,9 +368,9 @@ function mixVoiceTracks(vocal, backing, sampleRate, vocalDb=0, backingDb=0, offs
     buffers[1].setInt16(pos,Math.round(a*32767),true);
     buffers[2].setInt16(pos,Math.round(b*32767),true);
   }
-  return {mix:buffers[0].buffer,vocal:buffers[1].buffer,backing:buffers[2].buffer,duration:n/sampleRate,attenuationDb:20*Math.log10(gain)};
+  return {mix:buffers[0].buffer,vocal:buffers[1].buffer,backing:buffers[2].buffer,duration:n/sampleRate,attenuationDb:20*Math.log10(gain),balanceDb,loudnessBefore:before,loudnessAfter:after,targetLufs:target,samplePeakDb:peak>0?20*Math.log10(peak*gain):null};
 }
-if(typeof module!=='undefined')Object.assign(module.exports,{mixVoiceTracks,toneVoiceTracks,dynamicsVoiceTracks});
+if(typeof module!=='undefined')Object.assign(module.exports,{mixVoiceTracks,toneVoiceTracks,dynamicsVoiceTracks,loudnessBlocks,gatedLoudness});
 if(typeof document!=='undefined')(()=>{
   const $=id=>document.getElementById(id);
   const root=$('voiceMix');if(!root)return;
@@ -344,13 +392,14 @@ if(typeof document!=='undefined')(()=>{
   }
   for(const k of ['vocal','backing'])$('vm-file-'+k).addEventListener('change',e=>{setFile(k,e.target.files[0]);});
   root.addEventListener('voiceSelected',e=>{if(!busy){setFile('vocal',e.detail);root.scrollIntoView({block:'start'});}});
-  for(const k of ['vg','bg','offset','tone','tone-strength','compress','deess'])$('vm-'+k).addEventListener('input',()=>{++revision;clear();status.textContent='설정이 변경되었습니다. 다시 합성하세요.';});
+  for(const k of ['vg','bg','offset','tone','tone-strength','compress','deess','balance','master'])$('vm-'+k).addEventListener('input',()=>{++revision;clear();status.textContent='설정이 변경되었습니다. 다시 합성하세요.';});
   run.addEventListener('click',async()=>{
     if(busy||!vocal||!backing)return;
     busy=true;clear();refresh();const version=revision;
     const params=['vg','bg','offset'].map(k=>Number($('vm-'+k).value));
     const tone=$('vm-tone').value,strength=Number($('vm-tone-strength').value);
     const compression=Number($('vm-compress').value),deess=Number($('vm-deess').value);
+    const mastering={autoBalance:$('vm-balance').checked,target:$('vm-master').value===''?null:Number($('vm-master').value)};
     status.textContent='로컬에서 WAV 합성 중…';
     let ctx;
     try{
@@ -364,7 +413,7 @@ if(typeof document!=='undefined')(()=>{
       const channels=x=>Array.from({length:x.numberOfChannels},(_,i)=>x.getChannelData(i));
       const processed=toneVoiceTracks(channels(a),ctx.sampleRate,tone,strength);
       const dynamics=dynamicsVoiceTracks(processed,ctx.sampleRate,compression,deess);
-      const result=mixVoiceTracks(dynamics.channels,channels(b),ctx.sampleRate,...params);
+      const result=mixVoiceTracks(dynamics.channels,channels(b),ctx.sampleRate,...params,mastering);
       if(version!==revision)return;
       for(const k of ['mix','vocal','backing']){
         const u=URL.createObjectURL(new Blob([result[k]],{type:'audio/wav'}));urls.push(u);
@@ -372,7 +421,7 @@ if(typeof document!=='undefined')(()=>{
         if(k==='mix')audio.src=u;
         if(k==='vocal')vocalPreview.src=u;
       }
-      status.textContent='합성 완료 · '+({original:'원음',warm:'따뜻한 중저음 EQ',rock:'묵직한 락발라드 EQ'}[tone])+' · '+result.duration.toFixed(1)+'초 · 피크 보호 감쇠 '+result.attenuationDb.toFixed(1)+' dB'+(Math.abs(a.duration-b.duration)>.25?' · 원본 파일 길이가 다릅니다. 싱크를 확인하세요.':'');
+      status.textContent='합성 완료 · '+({original:'원음',warm:'따뜻한 중저음 EQ',rock:'묵직한 락발라드 EQ'}[tone])+' · '+result.duration.toFixed(1)+'초 · 컴프레서 최대 감쇠 '+dynamics.compressionDb.toFixed(1)+' dB · 치찰음 대역 최대 감쇠 '+dynamics.deessDb.toFixed(1)+' dB · 공통 출력 게인 '+result.attenuationDb.toFixed(1)+' dB'+(mastering.autoBalance?' · 보컬 자동 보정 '+result.balanceDb.toFixed(1)+' dB':'')+(mastering.target!==null||mastering.autoBalance?' · 예상 통합 음량 '+(result.loudnessAfter===null?'측정 불가':result.loudnessAfter.toFixed(1)+' LUFS')+' · 샘플 피크 '+(result.samplePeakDb===null?'무음':result.samplePeakDb.toFixed(1)+' dBFS'):'')+(mastering.target!==null&&result.loudnessAfter!==null&&Math.abs(result.loudnessAfter-mastering.target)>.5?' · 피크/게인 한도로 목표 음량 미달 또는 초과':'')+(Math.abs(a.duration-b.duration)>.25?' · 원본 파일 길이가 다릅니다. 싱크를 확인하세요.':'');
     }catch(e){if(version===revision)status.textContent='합성 실패: '+e.message;}
     finally{if(ctx)try{await ctx.close();}catch{}busy=false;refresh();}
   });
