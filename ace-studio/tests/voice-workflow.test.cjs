@@ -61,7 +61,7 @@ function setup(local=true){
  $('va-key').value='changed';await $('va-key').fire('input');assert($('va-run').disabled&&$('vs-run').disabled);
  const y=setup(false);assert(y.get('va-connect').disabled&&y.get('vs-load').disabled&&y.get('va-key').disabled);
  console.log('PASS: public lock, consent, local model list, checkpoint filter, two-stem filter, failed download preserves UI, successful stem routing, voice conversion routing, key-change invalidation');
- const {mixVoiceTracks,encodeMonoWav,toneVoiceTracks,dynamicsVoiceTracks}=require(path.join(__dirname,'../voice.js'));
+ const {mixVoiceTracks,encodeMonoWav,toneVoiceTracks,dynamicsVoiceTracks,loudnessBlocks,gatedLoudness}=require(path.join(__dirname,'../voice.js'));
  assert.equal(typeof encodeMonoWav,'function');
  const a=[new Float32Array(8000).fill(.8)],b=[new Float32Array(8000).fill(.7)];
  const out=mixVoiceTracks(a,b,8000,0,0,100);
@@ -112,6 +112,28 @@ function setup(local=true){
  assert.equal(mix2.duration,1);
  assert(Math.abs(sample(mix2.mix,10000)-sample(mix2.vocal,10000)-sample(mix2.backing,10000))<=1);
  console.log('PASS: compressor attenuates loud vowels, de-esser attenuates high band and bypasses bass, stereo link, silence, pitch/length check, mix reconstruction');
+ // Reference check: 997Hz full-scale stereo sine measures near 0 LUFS.
+ const full=Float32Array.from({length:rate*2},(_,i)=>Math.sin(2*Math.PI*997*i/rate));
+ const ref=gatedLoudness(loudnessBlocks((c,i)=>full[i],full.length,rate));
+ assert(Math.abs(ref)<.1, ref);
+ assert.equal(gatedLoudness(loudnessBlocks(()=>0,rate,rate)),null);
+ const gated=gatedLoudness(loudnessBlocks((c,i)=>i<full.length?full[i]:0,rate*10,rate));
+ assert(Math.abs(gated-ref)<1);
+ const quiet=Float32Array.from(full,x=>x*.05);
+ const mastered=mixVoiceTracks([quiet],[quiet],rate,0,0,0,{target:-18});
+ assert(Math.abs(mastered.loudnessAfter+18)<.05);
+ assert(mastered.samplePeakDb<=-1+1e-8);
+ assert.equal(mastered.duration,2);
+ const hot=mixVoiceTracks([full],[full],rate,0,0,0,{target:-14});
+ assert(hot.samplePeakDb<=-1+1e-8);
+ const auto=mixVoiceTracks([quiet],[full],rate,0,0,0,{autoBalance:true});
+ assert.equal(auto.balanceDb,6);
+ const silent=mixVoiceTracks([new Float32Array(rate)],[new Float32Array(rate)],rate,0,0,0,{autoBalance:true,target:-14});
+ assert.equal(silent.balanceDb,0);assert.equal(silent.loudnessAfter,null);assert.equal(silent.samplePeakDb,null);
+ assert.throws(()=>mixVoiceTracks([quiet],[quiet],rate,0,0,0,{target:0}));
+ assert(Math.abs(sample(mastered.mix,10000)-sample(mastered.vocal,10000)-sample(mastered.backing,10000))<=1);
+ console.log('PASS: stereo reference loudness, gating and silence, target gain, peak limit, bounded balance, aligned export');
+
 
 
 })().catch(e=>{console.error(e);process.exitCode=1;});
