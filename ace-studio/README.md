@@ -11,7 +11,7 @@ ACE-Step 1.5 공식 REST API 연동. 기존 멜로디공방 기능과 별도 페
 5. Standard Turbo로 10~30초 생성부터 시험하고, 잘 되면 220초로 늘립니다. 고음질 모델은 선택 후 ‘선택 모델 불러오기’를 누릅니다. 실패하면 기본 모델로 돌아가세요.
 6. 모델 설치가 막히면 공식 설치 문서와 GPU 호환성 안내를 참고하세요: https://github.com/ACE-Music/ACE-Step-1.5
 
-대체 방법: 이미 ACE-Step API를 실행하고 있다면 Python 3.11 이상으로 local_bridge.py를 실행하면 됩니다. 이 브리지는 127.0.0.1:8765에서만 동작하며 127.0.0.1:8001로만 전달합니다. 외부에 포트를 공개하지 마세요.
+대체 방법: 이미 ACE-Step API를 실행하고 있다면 Python 3.11 이상으로 local_bridge.py를 실행하면 됩니다. 이 브리지는 127.0.0.1:8765에서만 동작합니다. 작곡 API는 127.0.0.1:8001, 선택한 Applio Workflow API는 별도의 로컬 포트에만 전달합니다. 외부에 포트를 공개하지 마세요.
 
 ### 간편 설치 (GTX 1650 SUPER, Windows)
 
@@ -47,3 +47,12 @@ ACE-Step 1.5 공식 REST API 연동. 기존 멜로디공방 기능과 별도 페
 
 참조: https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/API.md
 공개 모델: https://huggingface.co/ACE-Music/acestep-v15-xl-turbo
+
+
+## 개인 AI 보컬 (공개 베타 / PC 로컬 자동 연결 시험판)
+
+- 공개 웹에서는 원본/변환 A/B 비교, 직접 보컬·MR 파일 선택 및 WAV 합성 기능만 사용합니다. 자동 API 연결 및 키 입력은 `http://127.0.0.1:8765/voice.html`에서만 활성화됩니다.
+- Applio Desktop의 `API 및 워크플로`에서 표시되는 로컬 포트(일반적으로 3000) 및 키를 로컬 스튜디오 입력칸에 넣으세요. 키는 저장하지 않습니다. 스크린샷, GitHub, 공개 URL에 키를 올리지 마세요. Bridge Mode 및 외부 포트 공개는 불필요합니다.
+- 모델 목록 조회 → 설치된 보컬/반주 2트랙 모델 선택 → 곡 분리(CPU 우선) → 학습 보컬 모델 및 동일 임베더·인덱스 선택 → 변환 → A/B 비교 → MR 합성 및 개별 WAV 출력. 모델이 없으면 Applio에서 설치하고 다시 조회하세요. 원본과 같은 출발점의 음원을 사용하고 타이밍을 확인하세요.
+- 모델/음원은 본인 또는 사용 허락을 받은 것만 사용하세요. 상용 이용 전 개별 모델, 구성요소와 음원의 이용 조건을 확인하세요. 학습과 자동 변환 엔진은 PC에 별도로 설치해야 합니다.
+- 검증: `node ace-studio/tests/voice-workflow.test.cjs`, `python ace-studio/tests/test_voice_bridge.py` (모의 API 및 테스트 신호). 실제 Windows Desktop 버전의 호환성, 음질, 실행 시간은 사용 환경에서 별도 확인해야 합니다. 시험판을 실제 엔진의 성공 보장으로 해석하지 마세요.
