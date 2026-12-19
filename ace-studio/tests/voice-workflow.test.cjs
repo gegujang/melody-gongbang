@@ -61,7 +61,7 @@ function setup(local=true){
  $('va-key').value='changed';await $('va-key').fire('input');assert($('va-run').disabled&&$('vs-run').disabled);
  const y=setup(false);assert(y.get('va-connect').disabled&&y.get('vs-load').disabled&&y.get('va-key').disabled);
  console.log('PASS: public lock, consent, local model list, checkpoint filter, two-stem filter, failed download preserves UI, successful stem routing, voice conversion routing, key-change invalidation');
- const {mixVoiceTracks,encodeMonoWav,toneVoiceTracks}=require(path.join(__dirname,'../voice.js'));
+ const {mixVoiceTracks,encodeMonoWav,toneVoiceTracks,dynamicsVoiceTracks}=require(path.join(__dirname,'../voice.js'));
  assert.equal(typeof encodeMonoWav,'function');
  const a=[new Float32Array(8000).fill(.8)],b=[new Float32Array(8000).fill(.7)];
  const out=mixVoiceTracks(a,b,8000,0,0,100);
@@ -89,5 +89,29 @@ function setup(local=true){
  assert.equal(mixed.duration,1);
  assert(Math.abs(sample(mixed.mix,10000)-sample(mixed.vocal,10000)-sample(mixed.backing,10000))<=1);
  console.log('PASS: tone bypass, low boost, presence cut, no frequency/length shift on test tone, silence, bounded settings, aligned mix');
+ assert.equal(dynamicsVoiceTracks(original,rate).channels,original);
+ const loud=Float32Array.from(low,x=>x*3);
+ const comp=dynamicsVoiceTracks([loud],rate,100,0);
+ assert(comp.compressionDb>3 && comp.compressionDb<=8);
+ assert(rms(comp.channels[0])<rms(loud)*.8);
+ assert.equal(comp.channels[0].length,rate);
+ assert(Math.abs(crossings(comp.channels[0])-crossings(loud))<=1);
+ const bright=signal(8000),deessed=dynamicsVoiceTracks([bright],rate,0,100);
+ assert(deessed.deessDb>1 && deessed.deessDb<=5);
+ assert(rms(deessed.channels[0])<rms(bright)*.95);
+ const bass=dynamicsVoiceTracks([low],rate,0,100);
+ assert(bass.deessDb<.01);
+ assert(Math.abs(rms(bass.channels[0])-rms(low))<1e-6);
+ const stereo=dynamicsVoiceTracks([loud,loud],rate,50,50);
+ assert.deepEqual(stereo.channels[0],stereo.channels[1]);
+ assert(deessed.channels[0].every(Number.isFinite));
+ assert.throws(()=>dynamicsVoiceTracks([low],rate,-1,0));
+ const both=dynamicsVoiceTracks([new Float32Array(300)],rate,100,100);
+ assert(both.channels[0].every(x=>x===0));
+ const mix2=mixVoiceTracks(stereo.channels,[high],rate);
+ assert.equal(mix2.duration,1);
+ assert(Math.abs(sample(mix2.mix,10000)-sample(mix2.vocal,10000)-sample(mix2.backing,10000))<=1);
+ console.log('PASS: compressor attenuates loud vowels, de-esser attenuates high band and bypasses bass, stereo link, silence, pitch/length check, mix reconstruction');
+
 
 })().catch(e=>{console.error(e);process.exitCode=1;});
