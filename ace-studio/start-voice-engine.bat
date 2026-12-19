@@ -3,10 +3,14 @@ setlocal
 set "ROOT=%LOCALAPPDATA%\MelodyGongbang"
 set "VOICE=%ROOT%\VoiceEngine\Applio"
 set "DATASET=%ROOT%\VoiceDataset\MyVoice"
-if not exist "%VOICE%" mkdir "%VOICE%"
-if errorlevel 1 goto fail
-if not exist "%DATASET%" mkdir "%DATASET%"
-if errorlevel 1 goto fail
+if not exist "%VOICE%" (
+  mkdir "%VOICE%" || goto fail
+)
+if not exist "%DATASET%" (
+  mkdir "%DATASET%" || goto fail
+)
+if not exist "%VOICE%\." goto fail
+if not exist "%DATASET%\." goto fail
 echo.
 echo MelodyGongbang - Personal Voice Engine
 echo Dataset: "%DATASET%"
