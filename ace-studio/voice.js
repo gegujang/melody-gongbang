@@ -218,6 +218,7 @@ if(typeof document!=='undefined')(()=>{
     a.click();
     show(name(active)+' 파일을 원본 형식 그대로 다운로드합니다. 믹스·마스터링에서 MR과 합쳐 주세요.');
   });
+  document.addEventListener('voiceSourceReset',()=>{ for(const s of slots){clear(s);s.input.value='';s.info.textContent='파일 미선택';if(s.label)s.label.value='';}refresh();show('새 곡의 보컬을 등록합니다.'); });
   window.addEventListener('pagehide', e => { if (!e.persisted) for(const s of slots) clear(s); });
   refresh();
 })();
@@ -302,6 +303,7 @@ if(typeof document!=='undefined')(()=>{
     }catch(e){if(version===revision)status.textContent='합성 실패: '+e.message;}
     finally{if(ctx)try{await ctx.close();}catch{}busy=false;refresh();}
   });
+  document.addEventListener('voiceSourceReset',()=>{++revision;clear();vocal=null;backing=null;for(const k of ['vocal','backing']){$('vm-file-'+k).value='';$('vm-info-'+k).textContent='미선택';}refresh();status.textContent='새 곡의 반주를 등록합니다.';});
   window.addEventListener('pagehide',e=>{if(!e.persisted)clear();});
   refresh();
 })();
@@ -312,7 +314,7 @@ if(typeof document!=='undefined')(()=>{
   if(!$('voiceAuto'))return;
   const local=location.origin==='http://127.0.0.1:8765';
   const status=$('va-status'), model=$('va-model'), index=$('va-index'), connect=$('va-connect'), run=$('va-run');
-  let connected=false,busy=false,profiles=[],indices=[];
+  let connected=false,busy=false,profiles=[],indices=[],separators=[];
   const describe=s=>status.textContent=s;
   const baseName=p=>p.split(/[\\/]/).pop();
   const folder=p=>p.replace(/\\/g,'/').split('/').slice(0,-1).join('/');
@@ -320,6 +322,9 @@ if(typeof document!=='undefined')(()=>{
     connect.disabled=!local||busy;
     run.disabled=!local||busy||!connected||!model.value||!$('va-consent').checked||!$('vc-file-original').files.length;
     for(const key of ['port','key','model','index','embedder','slot','consent'])$('va-'+key).disabled=busy||!local;
+    $('vs-load').disabled=!local||busy||!connected;
+    $('vs-run').disabled=!local||busy||!connected||!$('vs-model').value||!$('vs-song').files.length||!$('va-consent').checked;
+    for(const k of ['song','model','device'])$('vs-'+k).disabled=busy||!local;
   }
   function opts(select,values,empty){
     select.replaceChildren();
@@ -341,7 +346,7 @@ if(typeof document!=='undefined')(()=>{
     opts(index,match,'인덱스 없음');
     if(match.length===1)index.value=match[0];
   }
-  for(const k of ['port','key'])$('va-'+k).addEventListener('input',()=>{connected=false;opts(model,[],'연결 필요');opts(index,[],'인덱스 없음');refresh();});
+  for(const k of ['port','key'])$('va-'+k).addEventListener('input',()=>{connected=false;separators=[];opts($('vs-model'),[],'연결 필요');opts(model,[],'연결 필요');opts(index,[],'인덱스 없음');refresh();});
   model.addEventListener('change',()=>{pickIndex();refresh();});
   $('vc-file-original').addEventListener('change',refresh);
   $('va-consent').addEventListener('change',refresh);
@@ -393,6 +398,70 @@ if(typeof document!=='undefined')(()=>{
       $('vc-file-'+slot).files=dt.files;$('vc-file-'+slot).dispatchEvent(new Event('change'));
       describe('변환 완료 · 비교 슬롯 '+slot.toUpperCase()+'에 등록했습니다. 재생 후 저장하세요.');
     }catch(e){describe('변환 실패: '+e.message+(jobId?' · 작업 ID '+jobId:''));}
+    finally{busy=false;refresh();}
+  });
+  const sepStatus=$('vs-status'), sepModel=$('vs-model');
+  const norm=x=>String(x??'').toLowerCase().replace(/[^a-z]/g,'');
+  const stemType=x=>({vocals:'vocal',vocal:'vocal',instrumental:'backing',novocals:'backing',accompaniment:'backing'})[norm(x)]||'';
+  function registerFile(id,file){
+    const dt=new DataTransfer();dt.items.add(file);
+    $(id).files=dt.files;$(id).dispatchEvent(new Event('change'));
+  }
+  $('vs-song').addEventListener('change',refresh);sepModel.addEventListener('change',refresh);
+  $('vs-load').addEventListener('click',async()=>{
+    if($('vs-load').disabled)return;
+    busy=true;refresh();sepStatus.textContent='설치된 분리 모델 조회 중…';separators=[];
+    sepModel.replaceChildren(new Option('모델 선택',''));
+    try{
+      const data=await (await call('separation-models',auth())).json();
+      if(!Array.isArray(data.models))throw Error('분리 모델 목록 형식이 다릅니다.');
+      separators=data.models.filter(m=>m?.downloaded===true&&typeof m.id==='string'&&Array.isArray(m.stems)&&m.stems.length===2&&m.stems.some(x=>stemType(x)==='vocal')&&m.stems.some(x=>stemType(x)==='backing'));
+      for(const m of separators)sepModel.add(new Option(String(m.name||m.id),m.id));
+      if(separators.length===1)sepModel.value=separators[0].id;
+      sepStatus.textContent=separators.length?separators.length+'개 설치 모델을 찾았습니다.':'설치된 보컬/반주 2트랙 모델이 없습니다. Applio에서 먼저 설치하세요.';
+    }catch(e){sepStatus.textContent='조회 실패: '+e.message;}
+    finally{busy=false;refresh();}
+  });
+  $('vs-run').addEventListener('click',async()=>{
+    if($('vs-run').disabled)return;
+    const input=$('vs-song').files[0], id=sepModel.value, device=$('vs-device').value;
+    if(!input||input.size<=0||input.size>100*1024*1024){sepStatus.textContent='입력 파일은 최대 100MB입니다.';return;}
+    if(!separators.some(m=>m.id===id)||!['cpu','auto'].includes(device))return;
+    busy=true;refresh();let jobId='';
+    try{
+      const headers=auth(), fd=new FormData();
+      fd.append('audio',input);fd.append('model',id);fd.append('outputFormat','WAV');fd.append('singleStem','all');fd.append('device',device);
+      sepStatus.textContent='Applio 분리 요청 중…';
+      const data=await (await call('separate',headers,fd)).json();
+      if(typeof data.jobId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(data.jobId))throw Error('작업 ID를 받지 못했습니다.');
+      jobId=data.jobId;let result=null;
+      for(let n=0;n<600;n++){
+        await new Promise(r=>setTimeout(r,3000));
+        const {job}=await (await call('jobs/'+jobId,headers)).json();
+        if(!job||typeof job.status!=='string')throw Error('작업 응답 형식이 다릅니다.');
+        if(job.status==='done'){result=job.result;break;}
+        if(['error','cancelled','canceled','failed'].includes(job.status))throw Error('Applio 분리 실패/취소. 작업 로그를 확인하세요.');
+        sepStatus.textContent='분리 진행 중 · '+job.status+' · 작업 '+jobId;
+      }
+      if(!result||!Array.isArray(result.stems))throw Error('분리 결과를 확인하지 못했습니다. Applio 작업 기록을 확인하세요.');
+      const {artifacts}=await (await call('jobs/'+jobId+'/artifacts',headers)).json();
+      if(!Array.isArray(artifacts))throw Error('다운로드 목록 형식이 다릅니다.');
+      const files={};
+      for(const type of ['vocal','backing']){
+        const stem=result.stems.filter(x=>stemType(x.label)===type&&typeof x.file==='string');
+        if(stem.length!==1)throw Error('보컬/반주 구분을 확정할 수 없습니다. 수동 파일 선택을 이용하세요.');
+        const matches=artifacts.filter(x=>x.name===baseName(stem[0].file));
+        if(matches.length!==1||typeof matches[0].url!=='string')throw Error('분리된 '+type+' 파일을 특정할 수 없습니다.');
+        const prefix='/v1/jobs/'+jobId+'/artifacts/';
+        if(!matches[0].url.startsWith(prefix)||!/^[0-9]{1,3}$/.test(matches[0].url.slice(prefix.length)))throw Error('다운로드 경로 형식 오류');
+        const blob=await (await call('jobs/'+jobId+'/artifacts/'+matches[0].url.slice(prefix.length),headers)).blob();
+        if(blob.size<12||blob.size>100*1024*1024)throw Error('분리된 파일이 비어 있거나 100MB를 초과합니다.');
+        files[type]=new File([blob],type==='vocal'?'Lead_Vocals.wav':'Instrumental_MR.wav',{type:'audio/wav'});
+      }
+      document.dispatchEvent(new Event('voiceSourceReset'));
+      registerFile('vc-file-original',files.vocal);registerFile('vm-file-backing',files.backing);
+      sepStatus.textContent='분리 완료 · 원본 보컬 및 반주 슬롯에 등록했습니다. 위에서 변환 모델을 선택하고 목소리를 변환하세요.';
+    }catch(e){sepStatus.textContent='분리 실패: '+e.message+(jobId?' · 작업 ID '+jobId:'');}
     finally{busy=false;refresh();}
   });
   if(!local)describe('자동 연결은 PC 로컬 스튜디오에서만 가능합니다. 공개 웹에서는 아래 수동 비교 기능을 이용하세요.');
