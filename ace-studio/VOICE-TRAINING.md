@@ -1,0 +1,11 @@
+# 멜로디공방 개인 AI 보컬 학습 — 로컬 Applio 연결 준비
+- 기존 ACE-Step Python 환경을 수정하지 않습니다. 별도의 포터블 Applio Windows Gradio 패키지를 사용합니다.
+- `start-voice-engine.bat`을 일반 사용자로 실행하면 설치 폴더와 데이터셋 폴더를 생성합니다. 모델 다운로드/설치가 되어 있지 않으면 공식 패키지 페이지를 표시합니다.
+- Windows Compiled ZIP 하나를 다운로드하고 전체 내용을 `%LOCALAPPDATA%\MelodyGongbang\VoiceEngine\Applio`에 풉니다. 해당 폴더 바로 아래에 `run-applio.bat`과 `env\python.exe`가 있어야 합니다.
+- 본인 혹은 명시적 허락을 받은 가창자의 원본 WAV 복사본은 `%LOCALAPPDATA%\MelodyGongbang\VoiceDataset\MyVoice`에 둡니다. 반주, 리버브, 다른 목소리는 제외합니다.
+- 다시 같은 실행 파일을 실행하고 콘솔에 안내된 로컬 주소로 들어갑니다. 공개 공유 옵션은 사용하지 않습니다.
+- 첫 시험: Training에서 고유 모델 이름 MyVoice_Test, 호환되는 기본 RVC/40k 구성과 기본 대응 사전학습 가중치, NVIDIA GPU 0, 배치 1, 짧은 시험 학습(예: 10 epoch), 중간 저장을 설정합니다. 화면/버전별 옵션 차이가 있으므로 정확한 모델 구조·샘플링레이트·가중치 조합을 확인하고, 학습 성공은 로그와 추출된 가중치/변환으로 검증합니다.
+- GTX 1650 SUPER 4GB는 학습 가능성이 있으나 보장되지 않습니다. GPU 메모리 부족 또는 CUDA 오류 시 로그를 확인하여 추론/학습 대안을 검토합니다. 임의로 ACE-Step의 Float32/CPU 설정을 변경하지 않습니다.
+- 공식 설치: https://docs.applio.org/getting-started/installation/
+- 공식 학습: https://docs.applio.org/getting-started/training/
+- 현재 멜로디공방 웹에서 자동으로 학습을 실행하거나 모델을 직접 변환하지 않습니다. 사용자가 독립 엔진에 설치/등록 후 첫 학습을 검증해야 후속 통합이 가능합니다.

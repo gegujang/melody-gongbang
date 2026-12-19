@@ -39,9 +39,14 @@ class Handler(BaseHTTPRequestHandler):
         if origin and origin != "http://" + HOST:
             return self.fail(403, "Invalid origin")
         path = urlsplit(self.path)
-        if self.command == "GET" and path.path in ("/", "/index.html", "/studio.js"):
-            name = "studio.js" if path.path.endswith(".js") else "index.html"
-            return self.send_bytes(200, "text/javascript; charset=utf-8" if name.endswith(".js") else "text/html; charset=utf-8", (ROOT / name).read_bytes())
+        static_files = {"/": "index.html", "/index.html": "index.html", "/studio.js": "studio.js", "/voice.html": "voice.html", "/voice.js": "voice.js"}
+        if self.command == "GET" and path.path in static_files:
+            name = static_files[path.path]
+            try:
+                data = (ROOT / name).read_bytes()
+            except FileNotFoundError:
+                return self.fail(404, "Studio file not installed")
+            return self.send_bytes(200, "text/javascript; charset=utf-8" if name.endswith(".js") else "text/html; charset=utf-8", data)
         routes = {"GET": {"/api/health", "/api/v1/models", "/api/v1/audio"},
                   "POST": {"/api/v1/init", "/api/release_task", "/api/query_result"}}
         if path.path not in routes.get(self.command, set()):
