@@ -87,3 +87,133 @@ if(typeof document!=='undefined')(()=>{
   window.addEventListener('pagehide',()=>{stopStream();takes.forEach(t=>URL.revokeObjectURL(t.url));});
   updateSummary();buttons();
 })();
+
+
+// Local, file-based voice comparison.
+'use strict';
+(() => {
+  if (typeof document === 'undefined') return;
+  const root = document.getElementById('voiceCompare');
+  if (!root) return;
+  const $ = id => document.getElementById(id);
+  const slots = ['original','a','b'].map(key => ({
+    key, audio: $('vc-audio-'+key), input: $('vc-file-'+key),
+    label: $('vc-name-'+key), info: $('vc-info-'+key), button: $('vc-select-'+key),
+    url: null, file: null, ready: false
+  }));
+  const play = $('vc-play'), seek = $('vc-seek'), clock = $('vc-clock');
+  const save = $('vc-save'), status = $('vc-status');
+  let active = null, generation = 0;
+  const stamp = n => {
+    n = Number.isFinite(n) ? Math.floor(Math.max(0,n)) : 0;
+    return Math.floor(n/60) + ':' + String(n%60).padStart(2,'0');
+  };
+  const name = s => s.key === 'original' ? '원본' : s.label.value.trim() || s.key.toUpperCase();
+  const position = () => active ? active.audio.currentTime : 0;
+  const show = message => { status.textContent = message; };
+  function refresh() {
+    for (const s of slots) {
+      s.button.disabled = !s.ready;
+      s.button.setAttribute('aria-pressed', String(s === active));
+      s.button.classList.toggle('primary', s === active);
+      s.button.textContent = name(s)+' 듣기';
+    }
+    play.disabled = seek.disabled = !active;
+    save.disabled = !active || active.key === 'original';
+    play.textContent = active && !active.audio.paused ? '일시정지' : '재생';
+    seek.max = active ? active.audio.duration : 0;
+    seek.value = position();
+    clock.textContent = stamp(position()) + ' / ' + stamp(active ? active.audio.duration : 0);
+  }
+  async function start(s, token) {
+    try {
+      await s.audio.play();
+      if (token !== generation || active !== s) {
+        if (active !== s) s.audio.pause();
+        return;
+      }
+      refresh();
+    } catch (e) {
+      if (token === generation && active === s) {
+        show('재생할 수 없습니다. 파일 형식을 확인하거나 재생을 다시 누르세요.');
+        refresh();
+      }
+    }
+  }
+  function select(s) {
+    if (!s.ready || active === s) return;
+    const t = position(), playing = active && !active.audio.paused;
+    const token = ++generation;
+    for (const item of slots) item.audio.pause();
+    active = s;
+    s.audio.currentTime = Math.min(t, Math.max(0,s.audio.duration-.001));
+    show(name(s)+' 선택됨. 같은 시간 위치에서 비교합니다.');
+    refresh();
+    if (playing) start(s, token);
+  }
+  function clear(s) {
+    if (active === s) { ++generation; active = null; }
+    s.audio.pause();
+    s.ready = false; s.file = null;
+    s.audio.removeAttribute('src'); s.audio.load();
+    if (s.url) URL.revokeObjectURL(s.url);
+    s.url = null;
+  }
+  for (const s of slots) {
+    s.input.addEventListener('change', () => {
+      const file = s.input.files[0];
+      if (!file) return;
+      clear(s);
+      if (file.size > 150*1024*1024 || !file.size) {
+        s.info.textContent = '파일은 0바이트 초과, 최대 150MB까지 가능합니다.';
+        s.input.value = ''; refresh(); return;
+      }
+      s.file = file; s.url = URL.createObjectURL(file);
+      s.info.textContent = file.name+' · 읽는 중…';
+      s.audio.src = s.url;
+      refresh();
+    });
+    s.audio.addEventListener('loadedmetadata', () => {
+      if (!s.file || !Number.isFinite(s.audio.duration) || s.audio.duration <= 0) return;
+      s.ready = true;
+      s.info.textContent = s.file.name+' · '+stamp(s.audio.duration);
+      if (!active) select(s);
+      const ready = slots.filter(item=>item.ready);
+      if (ready.length > 1 && Math.max(...ready.map(x=>x.audio.duration))-Math.min(...ready.map(x=>x.audio.duration)) > 0.25) {
+        show('파일 길이가 다릅니다. 같은 원본에서 변환했는지 확인하세요. 시간 위치만 맞춰 비교합니다.');
+      }
+      refresh();
+    });
+    s.audio.addEventListener('error', () => {
+      if (!s.file) return;
+      clear(s); s.info.textContent = '지원되지 않거나 손상된 오디오입니다.';
+      s.input.value = ''; refresh();
+    });
+    for (const event of ['timeupdate','pause','playing','ended']) {
+      s.audio.addEventListener(event, () => { if (active === s) refresh(); });
+    }
+    s.button.addEventListener('click', () => select(s));
+    if (s.label) s.label.addEventListener('input', refresh);
+  }
+  play.addEventListener('click', () => {
+    if (!active) return;
+    if (!active.audio.paused) { ++generation; active.audio.pause(); }
+    else {
+      if (active.audio.ended) active.audio.currentTime = 0;
+      start(active, ++generation);
+    }
+    refresh();
+  });
+  seek.addEventListener('input', () => {
+    if (active) { active.audio.currentTime = Math.min(active.audio.duration, Number(seek.value)); refresh(); }
+  });
+  save.addEventListener('click', () => {
+    if (!active || !active.ready || active.key === 'original') return;
+    const a = document.createElement('a');
+    a.href = active.url; a.download = active.file.name;
+    a.click();
+    show(name(active)+' 파일을 원본 형식 그대로 다운로드합니다. 믹스·마스터링에서 MR과 합쳐 주세요.');
+  });
+  window.addEventListener('pagehide', e => { if (!e.persisted) for(const s of slots) clear(s); });
+  refresh();
+})();
