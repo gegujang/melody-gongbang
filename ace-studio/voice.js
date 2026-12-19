@@ -305,3 +305,96 @@ if(typeof document!=='undefined')(()=>{
   window.addEventListener('pagehide',e=>{if(!e.persisted)clear();});
   refresh();
 })();
+
+// Applio Desktop Workflow API, accessible only from the loopback Studio.
+if(typeof document!=='undefined')(()=>{
+  const $=id=>document.getElementById(id);
+  if(!$('voiceAuto'))return;
+  const local=location.origin==='http://127.0.0.1:8765';
+  const status=$('va-status'), model=$('va-model'), index=$('va-index'), connect=$('va-connect'), run=$('va-run');
+  let connected=false,busy=false,profiles=[],indices=[];
+  const describe=s=>status.textContent=s;
+  const baseName=p=>p.split(/[\\/]/).pop();
+  const folder=p=>p.replace(/\\/g,'/').split('/').slice(0,-1).join('/');
+  function refresh(){
+    connect.disabled=!local||busy;
+    run.disabled=!local||busy||!connected||!model.value||!$('va-consent').checked||!$('vc-file-original').files.length;
+    for(const key of ['port','key','model','index','embedder','slot','consent'])$('va-'+key).disabled=busy||!local;
+  }
+  function opts(select,values,empty){
+    select.replaceChildren();
+    if(empty!==null)select.add(new Option(empty,''));
+    for(const p of values)select.add(new Option(baseName(p)+' — '+folder(p),p));
+  }
+  const auth=()=>({
+    'X-Melody-Voice':'1',
+    'X-Applio-Port':$('va-port').value,
+    Authorization:'Bearer '+$('va-key').value.trim()
+  });
+  async function call(path,headers,body){
+    const r=await fetch('/voice-api/'+path,{method:body?'POST':'GET',headers,body,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(130000)});
+    if(!r.ok)throw Error('HTTP '+r.status+' · Applio 실행, API 키, 포트 및 버전을 확인하세요.');
+    return r;
+  }
+  function pickIndex(){
+    const match=indices.filter(p=>folder(p)===folder(model.value));
+    opts(index,match,'인덱스 없음');
+    if(match.length===1)index.value=match[0];
+  }
+  for(const k of ['port','key'])$('va-'+k).addEventListener('input',()=>{connected=false;opts(model,[],'연결 필요');opts(index,[],'인덱스 없음');refresh();});
+  model.addEventListener('change',()=>{pickIndex();refresh();});
+  $('vc-file-original').addEventListener('change',refresh);
+  $('va-consent').addEventListener('change',refresh);
+  connect.addEventListener('click',async()=>{
+    if(busy||!local)return;
+    if(!$('va-key').value.trim()){describe('Applio의 API 키를 입력하세요.');return;}
+    busy=true;connected=false;refresh();describe('로컬 Applio 모델 조회 중…');
+    try{
+      const data=await (await call('models',auth())).json();
+      if(!Array.isArray(data.models)||!Array.isArray(data.indexes))throw Error('이 Applio 버전의 모델 목록 형식이 다릅니다.');
+      profiles=data.models.filter(p=>typeof p==='string'&&/\.pth$/i.test(p)&&!/^([GD])_/i.test(baseName(p)));
+      indices=data.indexes.filter(p=>typeof p==='string'&&/\.index$/i.test(p));
+      opts(model,profiles,'모델 선택');pickIndex();connected=true;
+      describe(profiles.length+'개 모델을 조회했습니다. 모델을 선택하세요.');
+    }catch(e){describe('연결 실패: '+e.message);}
+    finally{busy=false;refresh();}
+  });
+  run.addEventListener('click',async()=>{
+    if(run.disabled)return;
+    const source=$('vc-file-original').files[0], pth=model.value, idx=index.value, slot=$('va-slot').value;
+    if(!profiles.includes(pth)||idx&&!indices.includes(idx)||!['a','b'].includes(slot))return;
+    if(!source||source.size===0||source.size>100*1024*1024){describe('원본 파일 최대 100MB까지 지원합니다.');return;}
+    busy=true;refresh();let jobId='';
+    try{
+      const headers=auth(), fd=new FormData();
+      fd.append('audio',source);fd.append('pthPath',pth);if(idx)fd.append('indexPath',idx);
+      fd.append('indexRate',idx?'0.75':'0');fd.append('pitch','0');fd.append('f0Method','rmvpe');
+      fd.append('embedderModel',$('va-embedder').value);fd.append('exportFormat','WAV');
+      describe('Applio에 변환 요청 중…');
+      const data=await (await call('convert',headers,fd)).json();
+      if(typeof data.jobId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(data.jobId))throw Error('작업 ID를 받지 못했습니다.');
+      jobId=data.jobId;
+      let done=false;
+      for(let n=0;n<600;n++){
+        await new Promise(r=>setTimeout(r,3000));
+        const {job}=await (await call('jobs/'+jobId,headers)).json();
+        if(!job||typeof job.status!=='string')throw Error('작업 응답 형식이 다릅니다.');
+        if(job.status==='done'){done=true;break;}
+        if(['error','cancelled','canceled','failed'].includes(job.status))throw Error('Applio 작업 실패/취소. Applio에서 작업 로그를 확인하세요.');
+        describe('변환 진행 중 · '+job.status+' · 작업 '+jobId);
+      }
+      if(!done)throw Error('대기 시간이 초과되었습니다. Applio에서 작업 상태를 확인하세요.');
+      const res=await call('jobs/'+jobId+'/content',headers);
+      const blob=await res.blob();
+      if(blob.size<12||blob.size>150*1024*1024)throw Error('변환 파일이 비어 있거나 너무 큽니다.');
+      const result=new File([blob],baseName(pth).replace(/\.pth$/i,'')+'_converted.wav',{type:'audio/wav'});
+      const dt=new DataTransfer();dt.items.add(result);
+      $('vc-name-'+slot).value=baseName(pth).replace(/\.pth$/i,'');
+      $('vc-file-'+slot).files=dt.files;$('vc-file-'+slot).dispatchEvent(new Event('change'));
+      describe('변환 완료 · 비교 슬롯 '+slot.toUpperCase()+'에 등록했습니다. 재생 후 저장하세요.');
+    }catch(e){describe('변환 실패: '+e.message+(jobId?' · 작업 ID '+jobId:''));}
+    finally{busy=false;refresh();}
+  });
+  if(!local)describe('자동 연결은 PC 로컬 스튜디오에서만 가능합니다. 공개 웹에서는 아래 수동 비교 기능을 이용하세요.');
+  refresh();
+})();
