@@ -44,9 +44,11 @@ class Handler(BaseHTTPRequestHandler):
         endpoints = {
             ("GET", "/voice-api/models"): "/v1/applio/models",
             ("POST", "/voice-api/convert"): "/v1/audio/conversions",
+            ("GET", "/voice-api/separation-models"): "/v1/applio/uvr/models",
+            ("POST", "/voice-api/separate"): "/v1/applio/uvr/separate",
         }
         target = endpoints.get((self.command, path.path))
-        job = re.fullmatch(r"/voice-api/jobs/([A-Za-z0-9_-]{1,128})(/content)?", path.path)
+        job = re.fullmatch(r"/voice-api/jobs/([A-Za-z0-9_-]{1,128})(/content|/artifacts(?:/[0-9]{1,3})?)?", path.path)
         if self.command == "GET" and job:
             target = "/v1/jobs/" + job.group(1) + (job.group(2) or "")
         if not target or path.query:
@@ -79,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = response.read(MAX_VOICE_BYTES + 1)
                 if len(data) > MAX_VOICE_BYTES:
                     return self.fail(413, "Voice result exceeds size limit")
-                if job and job.group(2):
+                if job and job.group(2) and job.group(2) != "/artifacts":
                     if len(data) < 12 or data[:4] not in (b"RIFF", b"RF64") or data[8:12] != b"WAVE":
                         return self.fail(502, "Expected WAV from Applio")
                     return self.send_bytes(response.status, "audio/wav", data)
