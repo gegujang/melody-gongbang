@@ -53,7 +53,7 @@ if(typeof document!=='undefined')(()=>{
     card.className='take';h.textContent=t.name;meta.textContent=durationLabel(t.duration)+' · '+t.rate+' Hz · mono PCM16 WAV';
     audio.controls=true;audio.preload='metadata';audio.src=t.url;
     controls.className='controls';download.className='download';download.href=t.url;download.download=t.name+'.wav';download.textContent='WAV 저장';
-    remove.type='button';remove.textContent='목록에서 제거';remove.addEventListener('click',()=>{audio.pause();audio.removeAttribute('src');audio.load();URL.revokeObjectURL(t.url);card.remove();takes=takes.filter(x=>x!==t);updateSummary();});
+    remove.type='button';remove.textContent='목록에서 제거';remove.addEventListener('click',()=>{for(const player of [audio,vocalPreview]){player.pause();player.removeAttribute('src');player.load();}URL.revokeObjectURL(t.url);card.remove();takes=takes.filter(x=>x!==t);updateSummary();});
     controls.append(download,remove);card.append(h,meta,audio,controls);
     if(t.warning){const w=document.createElement('p');w.className='warn';w.textContent=t.warning;card.append(w);}
     takes.push(t);$('takes').append(card);updateSummary();
@@ -223,6 +223,30 @@ if(typeof document!=='undefined')(()=>{
   refresh();
 })();
 
+// Optional, pitch-preserving vocal tone EQ. This is not a formant shifter.
+const VOICE_TONES=Object.freeze({
+  original:[],
+  warm:[[180,1.0,2],[4000,0.85,-1.5]],
+  rock:[[160,0.9,3],[3500,1.0,-2],[6500,0.8,-1]]
+});
+function toneVoiceTracks(channels,rate,preset='original',strength=100){
+  if(!Number.isInteger(rate)||rate<8000||rate>48000||!Object.hasOwn(VOICE_TONES,preset)||!Number.isFinite(strength)||strength<0||strength>100)throw Error('음색 설정 범위 오류');
+  if(!VOICE_TONES[preset].length||strength===0)return channels;
+  return channels.map(input=>{
+    const out=Float32Array.from(input,x=>Number.isFinite(x)?x:0);
+    for(const [frequency,q,db] of VOICE_TONES[preset]){
+      if(frequency>=rate/2)continue;
+      const A=10**(db*strength/100/40),w=2*Math.PI*frequency/rate,alpha=Math.sin(w)/(2*q),cos=Math.cos(w);
+      const a0=1+alpha/A,b0=(1+alpha*A)/a0,b1=-2*cos/a0,b2=(1-alpha*A)/a0,a1=-2*cos/a0,a2=(1-alpha/A)/a0;
+      let z1=0,z2=0;
+      for(let i=0;i<out.length;i++){
+        const x=out[i],y=b0*x+z1;
+        z1=b1*x-a1*y+z2;z2=b2*x-a2*y;out[i]=y;
+      }
+    }
+    return out;
+  });
+}
 // Offline mixdown: one gain factor for both stems and the mix preserves balance.
 function mixVoiceTracks(vocal, backing, sampleRate, vocalDb=0, backingDb=0, offsetMs=0) {
   if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 48000) throw Error('지원하지 않는 샘플레이트');
@@ -254,14 +278,14 @@ function mixVoiceTracks(vocal, backing, sampleRate, vocalDb=0, backingDb=0, offs
   }
   return {mix:buffers[0].buffer,vocal:buffers[1].buffer,backing:buffers[2].buffer,duration:n/sampleRate,attenuationDb:20*Math.log10(gain)};
 }
-if(typeof module!=='undefined')module.exports.mixVoiceTracks=mixVoiceTracks;
+if(typeof module!=='undefined')Object.assign(module.exports,{mixVoiceTracks,toneVoiceTracks});
 if(typeof document!=='undefined')(()=>{
   const $=id=>document.getElementById(id);
   const root=$('voiceMix');if(!root)return;
   let vocal=null,backing=null,busy=false,urls=[],revision=0;
-  const status=$('vm-status'), run=$('vm-run'), audio=$('vm-audio');
+  const status=$('vm-status'), run=$('vm-run'), audio=$('vm-audio'), vocalPreview=$('vm-vocal-audio');
   function clear(){
-    audio.pause();audio.removeAttribute('src');audio.load();
+    for(const player of [audio,vocalPreview]){player.pause();player.removeAttribute('src');player.load();}
     for(const u of urls)URL.revokeObjectURL(u);urls=[];
     for(const k of ['mix','vocal','backing']){$('vm-download-'+k).removeAttribute('href');$('vm-download-'+k).hidden=true;}
   }
@@ -276,11 +300,12 @@ if(typeof document!=='undefined')(()=>{
   }
   for(const k of ['vocal','backing'])$('vm-file-'+k).addEventListener('change',e=>{setFile(k,e.target.files[0]);});
   root.addEventListener('voiceSelected',e=>{if(!busy){setFile('vocal',e.detail);root.scrollIntoView({block:'start'});}});
-  for(const k of ['vg','bg','offset'])$('vm-'+k).addEventListener('input',()=>{++revision;clear();status.textContent='설정이 변경되었습니다. 다시 합성하세요.';});
+  for(const k of ['vg','bg','offset','tone','tone-strength'])$('vm-'+k).addEventListener('input',()=>{++revision;clear();status.textContent='설정이 변경되었습니다. 다시 합성하세요.';});
   run.addEventListener('click',async()=>{
     if(busy||!vocal||!backing)return;
     busy=true;clear();refresh();const version=revision;
     const params=['vg','bg','offset'].map(k=>Number($('vm-'+k).value));
+    const tone=$('vm-tone').value,strength=Number($('vm-tone-strength').value);
     status.textContent='로컬에서 WAV 합성 중…';
     let ctx;
     try{
@@ -292,14 +317,16 @@ if(typeof document!=='undefined')(()=>{
       if(a.duration>360||b.duration>360)throw Error('최대 6분 음원만 지원합니다.');
       if(a.numberOfChannels>2||b.numberOfChannels>2)throw Error('모노 또는 스테레오 파일이 필요합니다.');
       const channels=x=>Array.from({length:x.numberOfChannels},(_,i)=>x.getChannelData(i));
-      const result=mixVoiceTracks(channels(a),channels(b),ctx.sampleRate,...params);
+      const processed=toneVoiceTracks(channels(a),ctx.sampleRate,tone,strength);
+      const result=mixVoiceTracks(processed,channels(b),ctx.sampleRate,...params);
       if(version!==revision)return;
       for(const k of ['mix','vocal','backing']){
         const u=URL.createObjectURL(new Blob([result[k]],{type:'audio/wav'}));urls.push(u);
         const link=$('vm-download-'+k);link.href=u;link.download='MelodyGongbang_'+k+'.wav';link.hidden=false;
         if(k==='mix')audio.src=u;
+        if(k==='vocal')vocalPreview.src=u;
       }
-      status.textContent='합성 완료 · '+result.duration.toFixed(1)+'초 · 피크 보호 감쇠 '+result.attenuationDb.toFixed(1)+' dB'+(Math.abs(a.duration-b.duration)>.25?' · 원본 파일 길이가 다릅니다. 싱크를 확인하세요.':'');
+      status.textContent='합성 완료 · '+({original:'원음',warm:'따뜻한 중저음 EQ',rock:'묵직한 락발라드 EQ'}[tone])+' · '+result.duration.toFixed(1)+'초 · 피크 보호 감쇠 '+result.attenuationDb.toFixed(1)+' dB'+(Math.abs(a.duration-b.duration)>.25?' · 원본 파일 길이가 다릅니다. 싱크를 확인하세요.':'');
     }catch(e){if(version===revision)status.textContent='합성 실패: '+e.message;}
     finally{if(ctx)try{await ctx.close();}catch{}busy=false;refresh();}
   });
