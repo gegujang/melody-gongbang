@@ -18,14 +18,14 @@ class FormData{constructor(){this.fields=[];}append(k,v){this.fields.push([k,v])
 class File{constructor(parts,name,opts){this.parts=parts;this.name=name;this.type=opts.type;this.size=parts.reduce((a,b)=>a+b.size,0);}}
 function setup(local=true){
  const els=new Map(),get=i=>{if(!els.has(i))els.set(i,new Element());return els.get(i);};
- const history=[],state={resets:0,failArtifact:false};
+ const history=[],state={resets:0,failArtifact:false,preferred:[],changeSource:false};
  const document={getElementById:get,dispatchEvent:e=>{if(e.type==='voiceSourceReset')state.resets++;}};
  const reply=(data,code=200)=>({ok:code>=200&&code<300,status:code,json:async()=>data,blob:async()=>({size:70})});
  const fetch=async(url,opts)=>{
   history.push({url,opts});
   assert.equal(opts.headers.Authorization,'Bearer local-test');
   assert.equal(opts.headers['X-Melody-Voice'],'1');assert.equal(opts.headers['X-Applio-Port'],'3000');
-  if(url.endsWith('/models')&&!url.endsWith('/separation-models'))return reply({models:['logs/A/A.pth','logs/A/G_123.pth','logs/B/B.pth'],indexes:['logs/A/A.index','logs/B/B.index']});
+  if(url.endsWith('/models')&&!url.endsWith('/separation-models'))return reply({models:['logs/A/A.pth','logs/A/G_123.pth','logs/B/B.pth',...state.preferred],indexes:['logs/A/A.index','logs/B/B.index']});
   if(url.endsWith('/separation-models'))return reply({models:[{id:'not-installed',downloaded:false,stems:['Vocals','Instrumental']},{id:'four',downloaded:true,stems:['Vocals','Drums','Bass','Other']},{id:'good',name:'Good Model',downloaded:true,stems:['Vocals','Instrumental']}]});
   if(url.endsWith('/separate')){const fields=Object.fromEntries(opts.body.fields);assert.equal(fields.model,'good');assert.equal(fields.device,'cpu');assert.equal(fields.outputFormat,'WAV');return reply({jobId:'sep-42'},202);}
   if(url.endsWith('/jobs/sep-42'))return reply({job:{status:'done',result:{stems:[{label:'Instrumental',file:'outputs\\mr.wav'},{label:'Vocals',file:'outputs\\lead.wav'}]}}});
@@ -34,7 +34,7 @@ function setup(local=true){
   if(url.endsWith('/jobs/sep-42/artifacts/1'))return reply({});
   if(url.endsWith('/convert')){const fields=Object.fromEntries(opts.body.fields);assert.equal(fields.pthPath,'logs/A/A.pth');assert.equal(fields.indexPath,'logs/A/A.index');assert.equal(fields.indexRate,'0.75');assert.equal(fields.pitch,'0');assert.equal(fields.audio.name,'Lead_Vocals.wav');return reply({jobId:'voice-1'},202);}
   if(url.endsWith('/jobs/voice-1'))return reply({job:{status:'done'}});
-  if(url.endsWith('/jobs/voice-1/content'))return reply({});
+  if(url.endsWith('/jobs/voice-1/content')){if(state.changeSource)get('vc-file-original').files=[{name:'another.wav'}];return reply({});}
   throw Error('unexpected '+url);
  };
  for(const [key,v] of Object.entries({'va-port':'3000','va-key':'local-test','va-embedder':'contentvec','va-slot':'a','vs-device':'cpu'}))get(key).value=v;
@@ -54,6 +54,10 @@ function setup(local=true){
  x.state.failArtifact=false;await $('vs-run').fire('click');assert.equal(x.state.resets,1);
  assert.equal($('vc-file-original').files[0].name,'Lead_Vocals.wav');assert.equal($('vm-file-backing').files[0].name,'Instrumental_MR.wav');
  assert(!$('va-run').disabled);await $('va-run').fire('click');assert.equal($('vc-file-a').files[0].name,'A_converted.wav');
+ assert.match($('va-status').textContent,/변환 완료 · [0-9]+초/);
+ const previous=$('vc-file-a').files[0];x.state.changeSource=true;await $('va-run').fire('click');assert.equal($('vc-file-a').files[0],previous);assert.match($('va-status').textContent,/원본 보컬이 변경/);
+ const p=setup();p.state.preferred=['logs/ChamMuse/ChamMuse.pth'];await p.get('va-connect').fire('click');assert.equal(p.get('va-model').value,'logs/ChamMuse/ChamMuse.pth');assert.equal(p.get('va-index').value,'');assert.match(p.get('va-status').textContent,/인덱스 없음/);assert(p.get('va-run').disabled);
+ p.state.preferred.push('other/ChamMuse.pth');await p.get('va-connect').fire('click');assert.equal(p.get('va-model').value,'');assert.match(p.get('va-status').textContent,/여러 개/);
  $('va-key').value='changed';await $('va-key').fire('input');assert($('va-run').disabled&&$('vs-run').disabled);
  const y=setup(false);assert(y.get('va-connect').disabled&&y.get('vs-load').disabled&&y.get('va-key').disabled);
  console.log('PASS: public lock, consent, local model list, checkpoint filter, two-stem filter, failed download preserves UI, successful stem routing, voice conversion routing, key-change invalidation');
