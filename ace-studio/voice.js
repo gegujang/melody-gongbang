@@ -359,8 +359,14 @@ if(typeof document!=='undefined')(()=>{
       if(!Array.isArray(data.models)||!Array.isArray(data.indexes))throw Error('이 Applio 버전의 모델 목록 형식이 다릅니다.');
       profiles=data.models.filter(p=>typeof p==='string'&&/\.pth$/i.test(p)&&!/^([GD])_/i.test(baseName(p)));
       indices=data.indexes.filter(p=>typeof p==='string'&&/\.index$/i.test(p));
-      opts(model,profiles,'모델 선택');pickIndex();connected=true;
-      describe(profiles.length+'개 모델을 조회했습니다. 모델을 선택하세요.');
+      opts(model,profiles,'모델 선택');
+      // Prefer the user's approved model only when its exact filename is unique.
+      const preferred=[...new Set(profiles)].filter(p=>baseName(p).toLowerCase()==='chammuse.pth');
+      if(preferred.length===1)model.value=preferred[0];
+      pickIndex();connected=true;
+      describe(profiles.length+'개 모델을 조회했습니다. '+(preferred.length===1
+        ?'ChamMuse 기본 후보를 선택했습니다. 모델 및 학습 임베더를 확인하세요.'+(index.value?'':' 인덱스 없음: 검색 보정 없이 변환합니다.')
+        :preferred.length>1?'ChamMuse 파일이 여러 개입니다. 직접 선택하세요.':'ChamMuse를 찾지 못했습니다. 직접 모델을 선택하세요.'));
     }catch(e){describe('연결 실패: '+e.message);}
     finally{busy=false;refresh();}
   });
@@ -369,7 +375,8 @@ if(typeof document!=='undefined')(()=>{
     const source=$('vc-file-original').files[0], pth=model.value, idx=index.value, slot=$('va-slot').value;
     if(!profiles.includes(pth)||idx&&!indices.includes(idx)||!['a','b'].includes(slot))return;
     if(!source||source.size===0||source.size>100*1024*1024){describe('원본 파일 최대 100MB까지 지원합니다.');return;}
-    busy=true;refresh();let jobId='';
+    busy=true;refresh();let jobId='';const started=Date.now();
+    const elapsed=()=>Math.max(0,Math.round((Date.now()-started)/1000))+'초';
     try{
       const headers=auth(), fd=new FormData();
       fd.append('audio',source);fd.append('pthPath',pth);if(idx)fd.append('indexPath',idx);
@@ -386,17 +393,18 @@ if(typeof document!=='undefined')(()=>{
         if(!job||typeof job.status!=='string')throw Error('작업 응답 형식이 다릅니다.');
         if(job.status==='done'){done=true;break;}
         if(['error','cancelled','canceled','failed'].includes(job.status))throw Error('Applio 작업 실패/취소. Applio에서 작업 로그를 확인하세요.');
-        describe('변환 진행 중 · '+job.status+' · 작업 '+jobId);
+        describe('변환 진행 중 · '+job.status+' · 경과 '+elapsed()+' · 작업 '+jobId);
       }
       if(!done)throw Error('대기 시간이 초과되었습니다. Applio에서 작업 상태를 확인하세요.');
       const res=await call('jobs/'+jobId+'/content',headers);
       const blob=await res.blob();
       if(blob.size<12||blob.size>150*1024*1024)throw Error('변환 파일이 비어 있거나 너무 큽니다.');
+      if($('vc-file-original').files[0]!==source)throw Error('변환 중 원본 보컬이 변경되었습니다. Applio 작업 기록에서 결과를 확인하세요.');
       const result=new File([blob],baseName(pth).replace(/\.pth$/i,'')+'_converted.wav',{type:'audio/wav'});
       const dt=new DataTransfer();dt.items.add(result);
       $('vc-name-'+slot).value=baseName(pth).replace(/\.pth$/i,'');
       $('vc-file-'+slot).files=dt.files;$('vc-file-'+slot).dispatchEvent(new Event('change'));
-      describe('변환 완료 · 비교 슬롯 '+slot.toUpperCase()+'에 등록했습니다. 재생 후 저장하세요.');
+      describe('변환 완료 · '+elapsed()+' · 비교 슬롯 '+slot.toUpperCase()+'에 등록했습니다. 원본과 타이밍을 비교한 뒤 합성하세요.');
     }catch(e){describe('변환 실패: '+e.message+(jobId?' · 작업 ID '+jobId:''));}
     finally{busy=false;refresh();}
   });
