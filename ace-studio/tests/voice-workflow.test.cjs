@@ -137,3 +137,26 @@ function setup(local=true){
 
 
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Exercise the actual mix UI handlers against the IDs shipped in voice.html.
+{
+ const html=fs.readFileSync(path.join(__dirname,'../voice.html'),'utf8');
+ const elements=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],new Element()]));
+ const get=id=>{assert(elements.has(id),id);return elements.get(id);};
+ for(const k of ['audio','vocal-audio','download-mix','download-vocal','download-backing']){
+   const e=get('vm-'+k);e.pause=()=>{e.paused=true;};e.load=()=>{};e.removeAttribute=()=>{};
+ }
+ const start=source.indexOf("if(typeof document!=='undefined')",source.indexOf('function mixVoiceTracks'));
+ vm.runInNewContext(source.slice(start,source.indexOf('// Applio Desktop Workflow API')),{
+   document:{getElementById:get,addEventListener(){}},window:{addEventListener(){}},Event
+ });
+ get('vm-offset').value='60';get('vm-vg').value='-2';
+ get('vm-warm').fire('click');
+ assert.deepEqual(['tone','tone-strength','compress','deess','master'].map(k=>get('vm-'+k).value),['warm','70','40','30','-16']);
+ assert(get('vm-balance').checked);
+ get('vm-bypass').fire('click');
+ assert.deepEqual(['tone','compress','deess','master'].map(k=>get('vm-'+k).value),['original','0','0','']);
+ assert(!get('vm-balance').checked);assert.equal(get('vm-offset').value,'60');assert.equal(get('vm-vg').value,'-2');
+ get('vm-audio').fire('play');assert(get('vm-vocal-audio').paused);
+ console.log('PASS: ballad preset, bypass, manual levels and offset, exclusive previews');
+}
