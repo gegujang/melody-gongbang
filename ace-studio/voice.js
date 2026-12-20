@@ -384,14 +384,29 @@ if(typeof document!=='undefined')(()=>{
   function refresh(){run.disabled=busy||!vocal||!backing;}
   function setFile(k,f){
     if(!f)return;
-    if(f.size===0||f.size>100*1024*1024){status.textContent='파일은 최대 100MB까지 지원합니다.';return;}
+    if(f.size===0||f.size>100*1024*1024){
+      ++revision;clear();if(k==='vocal')vocal=null;else backing=null;
+      $('vm-file-'+k).value='';$('vm-info-'+k).textContent='미선택';refresh();
+      status.textContent='빈 파일이거나 100MB를 초과했습니다. 파일을 다시 선택하세요.';return;
+    }
     ++revision;clear();
     if(k==='vocal')vocal=f;else backing=f;
     $('vm-info-'+k).textContent=f.name;
     status.textContent='보컬과 반주를 선택하고 합성하세요.';refresh();
   }
   for(const k of ['vocal','backing'])$('vm-file-'+k).addEventListener('change',e=>{setFile(k,e.target.files[0]);});
-  root.addEventListener('voiceSelected',e=>{if(!busy){setFile('vocal',e.detail);root.scrollIntoView({block:'start'});}});
+  root.addEventListener('voiceSelected',e=>{if(!busy){$('vm-file-vocal').value='';setFile('vocal',e.detail);root.scrollIntoView({block:'start'});}});
+  function applyTonePreset(warm){
+    const values=warm?{tone:'warm','tone-strength':'70',compress:'40',deess:'30',master:'-16'}
+                      :{tone:'original','tone-strength':'100',compress:'0',deess:'0',master:''};
+    for(const [k,v] of Object.entries(values))$('vm-'+k).value=v;
+    $('vm-balance').checked=warm;
+    $('vm-tone').dispatchEvent(new Event('input'));
+    status.textContent=(warm?'중저음 발라드 설정 적용':'음색·다이내믹·자동 균형·목표 음량 해제')+' · 합성 실행을 눌러 확인하세요.';
+  }
+  $('vm-warm').addEventListener('click',()=>applyTonePreset(true));
+  $('vm-bypass').addEventListener('click',()=>applyTonePreset(false));
+  for(const [a,b] of [[audio,vocalPreview],[vocalPreview,audio]])a.addEventListener('play',()=>b.pause());
   for(const k of ['vg','bg','offset','tone','tone-strength','compress','deess','balance','master'])$('vm-'+k).addEventListener('input',()=>{++revision;clear();status.textContent='설정이 변경되었습니다. 다시 합성하세요.';});
   run.addEventListener('click',async()=>{
     if(busy||!vocal||!backing)return;
