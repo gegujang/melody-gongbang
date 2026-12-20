@@ -37,7 +37,7 @@ summary{cursor:pointer}
 #song input,#song textarea,#song select{min-width:0}
 #song .grid>*,#song .settings>*{min-width:0}
 @media(max-width:700px){main,header{padding:8px}.panel{padding:12px}.dock button{padding:8px;font-size:13px}.dock{gap:4px}}
-</style></head><body><header><div><small>MELODY GONGBANG</small><h1>AI 작곡 스튜디오</h1></div><a href="../">기존 작업실</a></header><main>
+#daw-out a{display:inline-block;margin:4px;overflow-wrap:anywhere}#daw select{max-width:100%}#daw summary{color:var(--accent)}#daw details{margin-bottom:12px}</style></head><body><header><div><small>MELODY GONGBANG</small><h1>AI 작곡 스튜디오</h1></div><a href="../">기존 작업실</a></header><main>
 
 <details id="engine-options" class="panel" open><summary>연결 설정 · 다른 작곡 엔진 · 개인 보컬 작업실</summary><section><h2>음악 생성 엔진 연결</h2><div class="row"><strong>기본: 로컬 ACE-Step</strong><a class="linkbtn" href="cloud.html">Replicate 클라우드 작곡 (선택·유료)</a></div><p>ACE-Step 1.5 엔진이 실제로 실행 중이어야 작곡할 수 있습니다. 가사와 설정은 연결한 서버에 전송됩니다.</p><div class="grid"><label>API 주소<input id="endpoint" type="url" value="http://127.0.0.1:8001" autocomplete="off"></label><label>API 키 (설정한 경우만)<input id="token" type="password" autocomplete="off"></label></div><div class="row"><button id="connect">엔진 연결 확인</button><a class="linkbtn" href="http://127.0.0.1:8765/" target="_blank" rel="noopener">내 PC 스튜디오 열기</a><a href="https://github.com/gegujang/melody-gongbang/tree/main/ace-studio">Windows 설치 안내</a></div><details><summary>모델 선택 안내</summary><p>Standard Turbo: 일반 PC용. XL Turbo / XL SFT: 고음질, 12GB 이상 VRAM 및 최적화 설정 필요(20GB 이상 권장). 모델 전환 시 처음에는 수 GB를 내려받을 수 있습니다. PC 사양에 맞는 모델을 선택하세요.</p></details></section>
 <section><div class="row" style="margin-top:0;justify-content:space-between"><div><h2 style="margin:0">개인 AI 보컬</h2><p>본인 보컬 녹음·학습·목소리 대체 안내 (Applio 별도 실행)</p></div><a class="linkbtn" href="voice.html">개인 보컬 · 목소리 대체</a></div></section></details>
@@ -85,6 +85,23 @@ summary{cursor:pointer}
 <div class="row"><label class="check"><input type="checkbox" id="stars-only">즐겨찾기만</label><button type="button" id="clear-search">검색 초기화</button></div></div>
 <small id="organize-info" role="status"></small>
 <p id="resultsHelp">원곡 제목을 누른 뒤 보정본을 만드세요. 반주도 함께 조절되며 원곡과 보정본은 각각 재생하고 저장할 수 있습니다.</p>
+<details id="daw" class="panel" hidden>
+<summary>선택한 곡 · 악기 분리와 Cubase 내보내기</summary>
+<p>대상 곡 · <strong id="daw-song">아래 보관함에서 곡을 선택하세요.</strong></p>
+<fieldset id="daw-fields" style="border:0;padding:0;min-width:0">
+<details><summary>악기 WAV도 필요할 때 · Applio 연결</summary>
+<div class="grid"><label>Applio 포트<input id="daw-port" type="number" value="3000"></label><label>Applio API 키<input id="daw-key" type="password" autocomplete="off"></label></div>
+<button type="button" id="daw-connect">설치된 분리 모델 조회</button>
+<p>API 키는 현재 창에서만 사용합니다. MDX-NET Main은 보컬과 반주만 분리합니다. 드럼과 베이스에는 4·6트랙 모델이 필요합니다.</p>
+</details>
+<label>출력 방식<select id="daw-model"><option value="">악기 분리 없이 코드와 MIDI만</option></select></label>
+<label class="check"><input id="daw-consent" type="checkbox">분리할 음원과 모델을 사용할 권한이 있습니다 (WAV 분리 시)</label>
+<button class="primary" id="daw-run" type="button">Cubase 파일 만들기</button>
+</fieldset>
+<button id="daw-stop" disabled type="button">대기 중단</button>
+<p>멜로디와 장·단화음은 추정치입니다. MIDI는 편집용이며 전체 악기 연주를 채보하지 않습니다.</p>
+<p role="status" id="daw-status"></p><div id="daw-out"></div>
+</details>
 <p id="emptyResults">아직 생성된 음악이 없습니다.</p>
 <div id="results"></div>
 <p id="libraryStatus" class="library-status" role="status">이 브라우저의 곡 보관함을 불러오는 중…</p><small>음원과 곡 정보는 현재 브라우저에 저장됩니다. 브라우저 데이터 삭제 시 함께 지워질 수 있으니 중요한 곡은 다운로드해 보관하세요.</small>
@@ -99,4 +116,4 @@ summary{cursor:pointer}
 <p id="detail-feedback" role="status"></p>
 </div>
 </aside>
-</div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="studio.js"></script></body></html>
+</div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="cubase.js"></script><script src="studio.js"></script></body></html>
