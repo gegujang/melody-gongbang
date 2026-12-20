@@ -83,7 +83,19 @@ summary{cursor:pointer}
 #pr-msg,#pr-selection{color:var(--accent)}
 #pc-tools select,#pc-tools input{max-width:100%;width:auto}
 #pc-tools .row{margin:12px 0}
-#pc-nav button[aria-pressed=true]{background:#6ee7c3;color:#132532}
+#pc-nav{padding:16px;position:sticky;top:0;z-index:8;box-shadow:0 6px 24px #0003}
+.hub-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+#hub-title{flex:1;min-width:100px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--accent)}
+.hub-tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+#pc-nav button{padding:10px 8px}
+#pc-nav button[aria-current=page]{background:#6ee7c3;color:#132532}
+#hub-msg,#classic-message,#voice-msg{margin:10px 0 0;color:#ffe1a6}
+#classic-frame,#voice-work{width:100%;height:72vh;min-height:460px;border:0;border-radius:12px;margin-top:12px}
+main[data-room]>.panel:not(#pc-nav):not([data-active]){display:none!important}
+main[data-room]>.panel{scroll-margin-top:150px}
+main[data-room] #song-library{scroll-margin-top:155px}
+@media(max-width:790px){.hub-tabs{grid-template-columns:repeat(3,1fr)}#pc-nav{position:static;padding:10px}.hub-head small{display:none}#pc-nav button{font-size:13px}}
+
 #song-library{scroll-margin-top:16px}.shelf-search{display:flex;gap:8px;align-items:center;margin:14px 0}.shelf-search input{flex:1;min-width:0}.shelf-actions{display:flex;gap:8px;flex-wrap:wrap}.shelf-actions button{flex:1;white-space:nowrap}#results{max-height:65vh;overflow-y:auto;scrollbar-gutter:stable}#song-library details>summary{color:var(--accent);padding:8px 0}#shelf-choice{overflow-wrap:anywhere}#song-library article audio{width:100%}#import-info:empty{display:none}#pc-nav a{padding:8px}
 #pc-print{display:none}
 @media print{body:has(#pc-print)>*:not(#pc-print){display:none!important}body:has(#pc-print){background:white;color:black}#pc-print{display:block;font-family:serif}#pc-print h1{font-size:19px}#pc-print svg{display:block}}
@@ -142,7 +154,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <small>저장한 .mgp 파일에서 오디오와 믹서 설정을 함께 불러옵니다.</small></div>
 <div class="row">
 <button hidden id="pro-vocal-band" class="primary" disabled>분리 보컬 + 새 반주 열기</button><button hidden id="pro-band" disabled>새 반주 열기</button><button hidden id="pro-stems" disabled>분리 WAV 열기</button>
-<button hidden id="pro-song">보관함 선택곡 열기</button><button id="pro-add">＋ 믹서 트랙 추가</button>
+<button hidden id="pro-song">선택곡 다시 열기</button><button id="pro-add">＋ 믹서 트랙 추가</button>
 <input hidden type="file" id="pro-files" multiple accept="audio/*,.wav,.mp3,.flac">
 </div>
 <small hidden id="pro-ready">새 반주와 분리 WAV는 Cubase 파일 만들기 후 사용할 수 있습니다.</small>
@@ -223,7 +235,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <small>음소거와 솔로가 최종 믹스에 적용됩니다. 리버브는 마지막 트랙 길이에서 끝납니다. 편집 트랙 ZIP에는 파형 편집과 이동이 반영되며 믹서 효과는 제외됩니다.</small>
 </div></fieldset>
 <p id="pro-info" role="status">최대 8트랙 · 트랙당 6분 · 모든 트랙은 0초에서 시작합니다.</p>
-<div id="pro-output" hidden><audio controls id="pro-preview"></audio><a class="linkbtn" id="pro-link" download>WAV 저장</a></div>
+<div id="pro-output" hidden><audio controls id="pro-preview"></audio><a class="linkbtn" id="pro-link" download>WAV 저장</a><button type="button" id="master-shelf" hidden>마스터를 내 곡에 추가</button></div>
 <a id="pro-zip" class="linkbtn" hidden download>편집 트랙 ZIP 저장</a>
 </details>
 <section class="panel" id="locker">
@@ -244,8 +256,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <p>Windows 10·11 x64용 미서명 시험판입니다. 게시자 확인 경고가 표시될 수 있습니다. 설치 전 출처와 파일 해시를 확인하세요.</p>
 <details><summary>설치 요건과 파일 확인</summary>
 <p>편집에는 uv 또는 Python 3 실행기가 필요합니다. AI 작곡에는 uv와 ACE-Step 1.5, 음성 변환에는 Applio가 별도로 필요합니다. 엔진과 모델은 설치 파일에 포함되지 않습니다. Windows 실기 검증은 진행 전입니다.</p>
-<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122005입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
-<code>SHA-256<br>242d11c071d758437a13a005d992fc4cfd2b164c0a9b6061d4e1edff7117829f</code>
+<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122006입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
+<code>SHA-256<br>6293adc590e32ba0ca1b2b09c6364febced34588fe59287401248dc3ccfdf33c</code>
 </details>
 </section>
 <footer>공개 시험판 · 회원가입 및 결제 없음 · 본인 소유 또는 사용을 허락받은 음원만 편집하세요. 외부 악기 샘플은 별도 선택 시에만 요청합니다. 음원과 프로젝트는 서버에 업로드하지 않습니다.</footer></main>

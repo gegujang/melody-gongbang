@@ -276,6 +276,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     $('daw-song').textContent=selectedTrack?.name||'위 목록에서 곡을 선택하세요.';
     if(album||$('stars-only').checked)$('shelf-options').open=true;
     $('shelf-choice').hidden=!selectedTrack;
+    $('hub-title').textContent=selectedTrack?.name||'곡을 선택하세요';
     $('shelf-name').textContent=selectedTrack?'선택 · '+selectedTrack.name:'';
     $('tempo-edit').hidden=!selectedTrack?.request.localFile;
     $('detailEmpty').hidden=!!selectedTrack;
@@ -288,6 +289,148 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
   $('filter-album').addEventListener('change',filterTracks);
   $('stars-only').addEventListener('change',filterTracks);
   $('clear-search').onclick=resetFilters;
+  function mountHub(){
+    const main=$('workspace'),home=$('song-library').parentElement,daw=$('daw');
+    const classic=$('classic-frame'),voice=$('voice-work'),msg=$('hub-msg');
+    const pages={home:[home],compose:[$('song'),$('engine-options')],mix:[$('pro')],voice:[$('voice-room')],classic:[$('classic-room')],export:[daw]};
+    const tabs=['find-songs','pc-easy','open-score','open-band','open-voice','pc-full','pc-finish'];
+    let classicId=null,port=null,timer,waiting=null,voiceRun=null,snapshot='',rendering=false;
+    main.append(daw);
+    $('master-shelf').hidden=false;
+    function note(text=''){msg.textContent=text;msg.hidden=!text;}
+    function page(room,tab){
+      note();
+      if(main.dataset.room==='mix'&&room!=='mix')window.proMixer?.pause();
+      if(room!=='classic')port?.postMessage({action:'pause'});
+      for(const f of [voice,$('flow-frame')]){
+        if(f.contentDocument&&!pages[room].some(el=>el.contains(f)))
+          for(const audio of f.contentDocument.querySelectorAll('audio'))audio.pause();
+      }
+      if(room!=='home')for(const t of tracks)if(!t.audio.paused)t.audio.pause();
+      main.dataset.room=room;
+      for(const p of Object.values(pages).flat()){
+        p.toggleAttribute('data-active',pages[room].includes(p));
+        if(pages[room].includes(p))p.hidden=false;
+      }
+      for(const id of tabs){
+        $(id).removeAttribute('aria-pressed');
+        if(tab===id)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');
+      }
+      window.scrollTo(0,0);
+    }
+    function need(){
+      if(selectedTrack)return true;
+      $('find-songs').click();note('먼저 곡 제목을 누르거나 PC에서 곡을 불러오세요.');return false;
+    }
+    function file(t){
+      return new File([t.blob],safeName(t.name)+'.'+t.request.audio_format,
+        {type:({wav:'audio/wav',flac:'audio/flac',mp3:'audio/mpeg'})[t.request.audio_format]});
+    }
+    function compose(){page('compose','pc-easy');}
+    const find=$('find-songs').onclick;
+    $('find-songs').onclick=()=>{page('home','find-songs');find();};
+    $('pc-easy').onclick=compose;
+    $('quick-import').onclick=()=>{page('home','find-songs');$('import-file').click();};
+    $('pc-lyrics').onclick=()=>{$('writer').open=true;};
+    window.showMixer=()=>{page('mix','pc-full');$('pro').open=true;};
+    $('pc-full').onclick=()=>{
+      window.showMixer();
+      if(!selectedTrack)return;
+      if(!window.proMixer.hasTracks())$('pro-song').click();
+      else note('작업 중인 믹스를 유지했습니다. 선택곡으로 교체하려면 ‘선택곡 다시 열기’를 누르세요.');
+    };
+    function arrange(zip){
+      if(!need())return;
+      if(!selectedTrack.bpm){page('home','find-songs');note('편곡 BPM을 입력하고 적용하세요.');$('song-bpm').focus();return;}
+      page('export',zip?'pc-finish':'open-band');daw.open=true;
+      $('daw-run').classList.toggle('primary',!zip);
+      $('daw-finish').classList.toggle('primary',zip);
+      note(zip?'완성 ZIP 만들기를 누르면 믹싱과 마스터링까지 진행합니다.':'편곡 스타일을 고르고 Cubase 파일 만들기를 누르세요.');
+    }
+    $('pc-finish').onclick=()=>arrange(true);
+    $('open-band').onclick=()=>arrange(false);
+    function clearClassic(){
+      clearTimeout(timer);port?.close();port=null;classicId=null;waiting=null;
+      classic.removeAttribute('srcdoc');
+    }
+    window.addEventListener('message',e=>{
+      if(!waiting||e.source!==classic.contentWindow||e.origin!=='null'||e.data!=='mg-classic-ready'||!e.ports[0]||port)return;
+      const {t,tab}=waiting;
+      if(t.id!==selectedTrack?.id){clearClassic();return;}
+      port=e.ports[0];
+      port.onmessage=({data})=>{
+        if(data!=='loaded'){clearClassic();status('classic-message','연결 실패 · 악보 제작을 다시 눌러 주세요.',true);return;}
+        clearTimeout(timer);classicId=t.id;waiting=null;
+        status('classic-message','곡과 가사를 연결했습니다. 악보 만들기 또는 반주기 실행을 누르세요.');
+      };
+      port.postMessage({file:t.blob,title:t.name,filename:file(t).name,lyrics:t.request.lyrics||'',tab});
+    });
+    async function openClassic(tab){
+      if(!need()||waiting)return;
+      const t=selectedTrack;
+      if(classicId&&classicId!==t.id&&!confirm('다른 곡으로 바꾸면 현재 악보 편집이 초기화됩니다. 저장 후 계속하세요.'))return;
+      page('classic','open-score');$('classic-title').textContent=t.name;
+      if(classicId===t.id){port.postMessage({action:'tab',tab});return;}
+      clearClassic();const job=waiting={t,tab};
+      status('classic-message','기존 작업실을 여는 중…');
+      try{
+        if(!snapshot){
+          const r=await fetch('/classic',{headers:{'X-Melody-Classic':'1'},redirect:'error',signal:AbortSignal.timeout(12000)});
+          if(!r.ok)throw Error('로컬 서버를 재시작하세요.');
+          snapshot=await r.text();
+        }
+        if(waiting!==job||selectedTrack?.id!==t.id){clearClassic();return;}
+        timer=setTimeout(()=>{clearClassic();status('classic-message','연결 시간 초과 · 악보 제작을 다시 누르세요.',true);},15000);
+        classic.srcdoc=snapshot;
+      }catch(e){clearClassic();status('classic-message','열기 실패 · '+e.message,true);}
+    }
+    $('open-score').onclick=$('classic-score').onclick=()=>openClassic('t1');
+    $('classic-play').onclick=()=>openClassic('t3');
+    async function saveMix(blob,title,source){
+      if(!blob?.size||blob.size>150*1024*1024)throw Error('완성 WAV를 직접 저장하세요. 보관함은 150MB까지 지원합니다.');
+      const id=newTrackId();
+      const request={localFile:true,source_id:source?.id||'',prompt:source?.request.prompt||'',lyrics:source?.request.lyrics||'',
+        audio_format:'wav',audio_duration:Math.round((blob.size-44)/176400)};
+      await addTrack({id,name:title,model:'완성본',blob,request,bpm:source?.bpm||null,key:source?.key||'조성 미확인',
+        createdAt:new Date().toISOString(),elapsedMs:null});
+      page('home','find-songs');$('results').scrollTop=0;
+      note(tracks.find(t=>t.id===id)?.saved?'완성본을 별도 곡으로 저장했습니다.':'현재 창에서만 사용할 수 있습니다. WAV를 저장하세요.');
+    }
+    $('master-shelf').onclick=async()=>{
+      const m=window.proMixer.master();if(!m||rendering)return;
+      rendering=true;
+      try{await saveMix(m.blob,m.title+' · 마스터',m.source);}
+      catch(e){note(e.message);}finally{rendering=false;}
+    };
+    function voiceReady(){
+      $('voice-start').disabled=!!voiceRun||!voice.contentWindow?.reserveLocalMix;
+    }
+    voice.addEventListener('load',voiceReady);
+    $('open-voice').onclick=()=>{
+      if(!need())return;
+      if(selectedTrack.blob.size>100*1024*1024){note('Applio 목소리 대체는 100MB 이하만 지원합니다.');return;}
+      page('voice','open-voice');
+      if(!voice.getAttribute('src'))voice.src='voice.html?pipeline';
+      voiceReady();
+      if(!voiceRun)status('voice-msg','대상 · '+selectedTrack.name+' · 모델을 확인한 뒤 시작하세요.');
+    };
+    $('voice-cancel').onclick=()=>voiceRun?.abort();
+    $('voice-start').onclick=async()=>{
+      if(voiceRun||!need())return;
+      const t=selectedTrack,signal=(voiceRun=new AbortController()).signal;
+      $('voice-cancel').disabled=false;voiceReady();
+      let job;
+      try{
+        job=voice.contentWindow.reserveLocalMix(signal,text=>status('voice-msg',t.name+' · '+text));
+        const blob=await job.process(file(t));
+        signal.throwIfAborted();
+        if(blob?.size)await saveMix(blob,t.name+' · 보컬 믹스',t);
+      }catch(e){status('voice-msg',e.message,true);}
+      finally{job?.release();voiceRun=null;$('voice-cancel').disabled=true;voiceReady();}
+    };
+    page('home','find-songs');
+  }
+  if(onPC)window.addEventListener('DOMContentLoaded',mountHub);
   function openShelf(){
     $('song-library').scrollIntoView?.({block:'start'});
     if(!importing)$('search-song').focus?.({preventScroll:true});
@@ -385,11 +528,12 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     if(selectedTrack!==track){
       $('song-bpm').value=track.bpm??'';
       $('tempo-note').textContent=track.request.tempoSource==='estimate'?'자동 추정 · 필요하면 수정하세요.':track.bpm?'':'빠르기 입력 필요';
-      $('song-text').hidden=!!track.request.localFile;
+      $('song-text').hidden=!track.request.prompt&&!track.request.lyrics;
       $('import-info').textContent='';
       for(const other of tracks)if(other!==track&&!other.audio.paused)other.audio.pause();
     }
     selectedTrack=track;
+    try{localStorage.setItem('mg-song-id',track.id);}catch{}
     $('rekey').disabled=busy||libraryLoading;
     $('rekey').textContent=track.request.transpose?'원곡 선택 후 보정 가능':'재작곡 없이 보정본 만들기';
 
@@ -498,7 +642,8 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       libraryDb=await openSongLibrary(typeof indexedDB==='undefined'?null:indexedDB);
       const records=await songLibraryOperation(libraryDb,'readonly',store=>store.getAll());
       records.filter(validSavedSong).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).forEach(r=>addTrack(r,true));
-      if(tracks.length)selectTrack(tracks[0]);
+      let last;try{last=localStorage.getItem('mg-song-id');}catch{}
+      if(tracks.length)selectTrack(tracks.find(t=>t.id===last)||tracks[0]);
     }catch(e){if(libraryDb)libraryDb.close();libraryDb=null;}
     finally{libraryLoading=false;importLock();refreshResults();refreshLibraryStatus();buttons();}
   }
@@ -605,6 +750,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
         signal.throwIfAborted();
         if(task&&i===0)await task.process(new File([audio],safeName(name)+'.wav',{type:'audio/wav'}));
       }
+      if(onPC&&!task&&$('workspace').dataset.room==='compose')$('find-songs').click();
       if(!task)status('progress',(steps?'원곡과 보정본 생성 완료 · ':'생성 완료 · ')+files.length+'곡 · 소요 '+elapsedLabel(Date.now()-startedAt));
     }catch(err){if(!signal.aborted)status('progress',(originalReady?'원곡은 생성 결과에 있습니다. ':'생성 실패 · ')+err.message,true);refreshResults();}finally{task?.release();chain.disabled=false;controller=null;busy=false;buttons();}};
   buttons();

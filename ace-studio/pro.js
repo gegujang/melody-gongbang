@@ -293,7 +293,7 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
   const say=text=>{$('info').textContent=text;};
   const safe=s=>s.replace(/[^가-힣a-z0-9_-]/gi,'_').slice(0,70)||'Studio';
   const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
-  let rows=[],name='',offer=null,busy=false,ctx,meter,transport=null,pos=0,raf=0;
+  let sourceSong=null,masterFile=null,masterTitle='',rows=[],name='',offer=null,busy=false,ctx,meter,transport=null,pos=0,raf=0;
   const length=()=>Math.max(0,...rows.map(r=>r.audio.length));
   const duration=()=>length()/sr;
   const playingAt=()=>transport?Math.min(duration(),pos+Math.max(0,ctx.currentTime-transport.start)):pos;
@@ -303,13 +303,14 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
     if(a.hasAttribute('href'))URL.revokeObjectURL(a.href);
     a.removeAttribute('href');a.hidden=true;
     if(id==='link'){
+      masterFile=null;
       $('preview').pause();$('preview').removeAttribute('src');$('preview').load();$('output').hidden=true;
     }
   }
   function save(id,blob,file){
     clearFile(id);const a=$(id);
     a.href=URL.createObjectURL(blob);a.download=file;a.hidden=false;
-    if(id==='link'){$('preview').src=a.href;$('output').hidden=false;}
+    if(id==='link'){masterFile=blob;masterTitle=name;$('preview').src=a.href;$('output').hidden=false;}
   }
   let timeline;
   if(typeof StudioTimeline!=='undefined'){
@@ -405,10 +406,10 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
       holder.append(el);
     });
   }
-  function install(label,items){
+  function install(label,items,source=null){
     if(!items.length||items.length>8)throw Error('1~8개 트랙을 선택하세요.');
     if(items.some(t=>t.audio.duration>360.2||!t.audio.length||t.audio.sampleRate!==sr||t.audio.numberOfChannels>2))throw Error('6분 이내 모노 또는 스테레오 파일만 지원합니다.');
-    rows=items;name=label;pos=0;clearFile('link');clearFile('zip');draw();timeline?.reset();showTime();
+    sourceSong=source;rows=items;name=label;pos=0;clearFile('link');clearFile('zip');draw();timeline?.reset();showTime();
     say('준비 완료 · 재생하면서 조절하세요. 트랙 길이가 다르면 짧은 트랙 뒤는 무음입니다.');
   }
   async function task(fn,replace=false){
@@ -460,13 +461,14 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
     }
   });
   if(typeof Production!=='undefined')production=Production.connect({rows:()=>rows,name:()=>name,install,task,draw,change:changed,piano});
-  window.proMixer={async finish(job,signal,progress){
+  window.proMixer={master:()=>masterFile&&{blob:masterFile,title:masterTitle,source:sourceSong},hasTracks:()=>!!rows.length,
+    pause:()=>{pause();$('preview').pause();},async finish(job,signal,progress){
     if(busy)throw Error('믹서 작업이 끝난 뒤 다시 시도하세요.');
     if(rows.length&&!confirm('완성되면 현재 믹서가 교체됩니다. 필요한 작업을 저장하셨나요?'))throw Error('믹서 교체 취소');
     busy=true;pause();$('controls').disabled=true;
     try{
       const result=await ProAudio.complete(job,encode,msg=>{say(msg);progress(msg);},signal);
-      install(job.title,result.tracks);
+      install(job.title,result.tracks,job.source);
       for(const r of result.tracks)if(r.name!=='Vocals')midiRows.add(r);
       $('target').value=String(job.target);
       save('link',result.master.blob,safe(job.title)+'_Master.wav');
@@ -483,7 +485,7 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
     $('ready').textContent=title+' · 분리 WAV '+files.length+'개 · 새 반주 '+parts.length+'개';
     if(files.length||parts.length){
       const jump=document.createElement('button');jump.textContent='전문 믹싱 작업실로 이동';
-      jump.onclick=()=>{panel.open=true;panel.scrollIntoView({block:'start'});};
+      jump.onclick=()=>{window.showMixer?.();panel.open=true;panel.scrollIntoView({block:'start'});};
       document.getElementById('daw-out').append(jump);
     }
   }};
@@ -508,7 +510,7 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
   $('vocal-band').onclick=()=>loadBand(true);
   $('song').onclick=()=>task(async()=>{
     const t=window.getDawSong?.();if(!t)throw Error('생성 결과에서 곡을 선택하세요.');
-    install(t.name,await decode([{name:t.name,data:t.blob}]));
+    install(t.name,await decode([{name:t.name,data:t.blob}]),t);
   },true);
   $('add').onclick=()=>$('files').click();
   $('files').onchange=()=>task(async()=>{

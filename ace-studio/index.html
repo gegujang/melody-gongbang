@@ -81,13 +81,42 @@ summary{cursor:pointer}
 #pr-msg,#pr-selection{color:var(--accent)}
 #pc-tools select,#pc-tools input{max-width:100%;width:auto}
 #pc-tools .row{margin:12px 0}
-#pc-nav button[aria-pressed=true]{background:#6ee7c3;color:#132532}
+#pc-nav{padding:16px;position:sticky;top:0;z-index:8;box-shadow:0 6px 24px #0003}
+.hub-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+#hub-title{flex:1;min-width:100px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;color:var(--accent)}
+.hub-tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+#pc-nav button{padding:10px 8px}
+#pc-nav button[aria-current=page]{background:#6ee7c3;color:#132532}
+#hub-msg,#classic-message,#voice-msg{margin:10px 0 0;color:#ffe1a6}
+#classic-frame,#voice-work{width:100%;height:72vh;min-height:460px;border:0;border-radius:12px;margin-top:12px}
+main[data-room]>.panel:not(#pc-nav):not([data-active]){display:none!important}
+main[data-room]>.panel{scroll-margin-top:150px}
+main[data-room] #song-library{scroll-margin-top:155px}
+@media(max-width:790px){.hub-tabs{grid-template-columns:repeat(3,1fr)}#pc-nav{position:static;padding:10px}.hub-head small{display:none}#pc-nav button{font-size:13px}}
+
 #song-library{scroll-margin-top:16px}.shelf-search{display:flex;gap:8px;align-items:center;margin:14px 0}.shelf-search input{flex:1;min-width:0}.shelf-actions{display:flex;gap:8px;flex-wrap:wrap}.shelf-actions button{flex:1;white-space:nowrap}#results{max-height:65vh;overflow-y:auto;scrollbar-gutter:stable}#song-library details>summary{color:var(--accent);padding:8px 0}#shelf-choice{overflow-wrap:anywhere}#song-library article audio{width:100%}#import-info:empty{display:none}#pc-nav a{padding:8px}
 #pc-print{display:none}
 @media print{body:has(#pc-print)>*:not(#pc-print){display:none!important}body:has(#pc-print){background:white;color:black}#pc-print{display:block;font-family:serif}#pc-print h1{font-size:19px}#pc-print svg{display:block}}
-</style></head><body><header><div><small>MELODY GONGBANG</small><h1>AI 작곡 스튜디오</h1></div><a href="../">기존 작업실</a></header><main>
-<nav class="row panel" id="pc-nav" hidden><button id="pc-easy">간편 작곡</button><button id="find-songs">기존 곡 찾기</button><button id="quick-import" class="primary" disabled>＋ 다른 곡 불러오기</button><button id="pc-full">전문 작업</button><button id="pc-finish">완성 ZIP</button><details><summary>더보기</summary><a href="voice.html">녹음·학습·변환</a><a href="#writer" id="pc-lyrics">자동 작사</a></details><small hidden id="pc-hint"></small></nav>
-
+</style></head><body><header><div><small>MELODY GONGBANG</small><h1>멜로디공방 통합 작업실</h1></div><a href="../" target="_blank" rel="noopener">기존 웹 작업실 ↗</a></header><main id="workspace">
+<nav class="panel" id="pc-nav" hidden>
+<div class="hub-head"><button id="find-songs">내 곡</button><button id="quick-import" disabled>＋ 곡 불러오기</button>
+<strong id="hub-title">곡을 선택하세요</strong><small>PC 2026122006</small></div>
+<div class="hub-tabs">
+<button id="pc-easy">AI 작곡</button><button id="open-score">악보 제작</button><button id="open-band">자동 편곡</button>
+<button id="open-voice">목소리 대체</button><button id="pc-full">믹싱·마스터링</button><button id="pc-finish">완성 ZIP</button>
+</div>
+<small hidden id="pc-hint"></small><p hidden role="status" id="hub-msg"></p></nav>
+<section hidden id="classic-room" class="panel">
+<div class="row"><strong id="classic-title">기존 작업실</strong><button id="classic-score">악보 제작</button><button id="classic-play">반주기</button></div>
+<p id="classic-message" role="status"></p>
+<iframe sandbox="allow-scripts allow-downloads allow-modals" id="classic-frame" title="기존 작업실 · 선택곡 악보 및 반주기"></iframe>
+</section>
+<section hidden id="voice-room" class="panel">
+<div class="row"><h2>선택곡 목소리 대체</h2><a href="voice.html" target="_blank" rel="noopener">녹음 · 모델 학습</a></div>
+<p>Applio에서 사용할 모델과 음원 권한을 확인하세요. 원곡은 보관함에 유지합니다.</p>
+<div class="row"><button id="voice-start" class="primary" disabled>선택곡으로 시작</button><button id="voice-cancel" disabled>중단</button></div>
+<p id="voice-msg" role="status"></p>
+<iframe id="voice-work" title="선택곡 Applio 모델 및 보컬 설정"></iframe></section>
 <details id="engine-options" class="panel" open><summary>연결 설정 · 다른 작곡 엔진 · 개인 보컬 작업실</summary><section><h2>음악 생성 엔진 연결</h2><div class="row"><strong>기본: 로컬 ACE-Step</strong><a class="linkbtn" href="cloud.html">Replicate 클라우드 작곡 (선택·유료)</a></div><p>ACE-Step 1.5 엔진이 실제로 실행 중이어야 작곡할 수 있습니다. 가사와 설정은 연결한 서버에 전송됩니다.</p><div class="grid"><label>API 주소<input id="endpoint" type="url" value="http://127.0.0.1:8001" autocomplete="off"></label><label>API 키 (설정한 경우만)<input id="token" type="password" autocomplete="off"></label></div><div class="row"><button id="connect">엔진 연결 확인</button><a class="linkbtn" href="http://127.0.0.1:8765/" target="_blank" rel="noopener">내 PC 스튜디오 열기</a><a href="https://github.com/gegujang/melody-gongbang/tree/main/ace-studio">Windows 설치 안내</a></div><details><summary>모델 선택 안내</summary><p>Standard Turbo: 일반 PC용. XL Turbo / XL SFT: 고음질, 12GB 이상 VRAM 및 최적화 설정 필요(20GB 이상 권장). 모델 전환 시 처음에는 수 GB를 내려받을 수 있습니다. PC 사양에 맞는 모델을 선택하세요.</p></details></section>
 <section><div class="row" style="margin-top:0;justify-content:space-between"><div><h2 style="margin:0">개인 AI 보컬</h2><p>본인 보컬 녹음·학습·목소리 대체 안내 (Applio 별도 실행)</p></div><a class="linkbtn" href="voice.html">개인 보컬 · 목소리 대체</a></div></section></details>
 <form id="song" class="panel">
@@ -96,7 +125,7 @@ summary{cursor:pointer}
 <p id="connection" role="status"></p>
 <div class="row"><button class="primary" id="generate" disabled>AI 작곡 시작</button><button type="button" id="stop" disabled>대기 중단</button></div><p class="status" id="progress" role="status"></p>
 </div>
-<div class="row"><h2 style="margin:0">새 음악 만들기</h2><button type="button" id="example">시험 가사 넣기</button></div>
+<div class="row"><h2 style="margin:0">새 음악 만들기</h2><a href="#writer" id="pc-lyrics">자동 작사</a><button type="button" id="example">시험 가사 넣기</button></div>
 <div class="grid" style="margin-top:10px">
 <div><details id="writer"><summary>가사 초안 만들기 · 한국어</summary>
 <label>주제 또는 장면<input id="theme" maxlength="300" placeholder="예) 겨울 막차에서 문득 생각난 옛 친구"></label>
@@ -125,14 +154,14 @@ summary{cursor:pointer}
 <div id="flow-box" hidden><label class="check"><input type="checkbox" id="flow-enabled">자동 믹싱·마스터링 (Applio) · 끄면 원곡 보컬 유지</label><div id="flow-config" hidden><p>로컬 WAV 한 곡을 생성하고 분리부터 마스터링까지 진행합니다. 중저음 발라드 기본 설정을 적용합니다. 이전 임시 결과는 먼저 저장하세요.</p><iframe id="flow-frame" title="개인 보컬 및 마스터링 설정" style="width:100%;height:600px;display:block;border:1px solid var(--border);border-radius:12px"></iframe></div></div>
 </form><details id="pro" class="panel" hidden>
 <summary>전문 믹싱 작업실 <small>멀티트랙 · 마스터 WAV</small></summary>
-<p>곡 검색에서 파일을 선택하면 새 반주를 만들 수 있습니다. 믹서 트랙 추가는 현재 믹스에만 적용됩니다.</p>
+<p>선택곡을 열거나 자동 편곡에서 만든 반주를 불러오세요. 기존 믹스 교체 전에는 프로젝트를 저장하세요.</p>
 <fieldset id="pro-controls">
 <div class="row"><button id="pro-project-open">프로젝트 열기</button>
 <input hidden type="file" id="pro-project-file" accept=".mgp">
 <small>저장한 .mgp 파일에서 오디오와 믹서 설정을 함께 불러옵니다.</small></div>
 <div class="row">
 <button id="pro-vocal-band" class="primary" disabled>분리 보컬 + 새 반주 열기</button><button id="pro-band" disabled>새 반주 열기</button><button id="pro-stems" disabled>분리 WAV 열기</button>
-<button id="pro-song">보관함 선택곡 열기</button><button id="pro-add">＋ 믹서 트랙 추가</button>
+<button id="pro-song">선택곡 다시 열기</button><button id="pro-add">＋ 믹서 트랙 추가</button>
 <input hidden type="file" id="pro-files" multiple accept="audio/*,.wav,.mp3,.flac">
 </div>
 <small id="pro-ready">새 반주와 분리 WAV는 Cubase 파일 만들기 후 사용할 수 있습니다.</small>
@@ -213,13 +242,13 @@ summary{cursor:pointer}
 <small>음소거와 솔로가 최종 믹스에 적용됩니다. 리버브는 마지막 트랙 길이에서 끝납니다. 편집 트랙 ZIP에는 파형 편집과 이동이 반영되며 믹서 효과는 제외됩니다.</small>
 </div></fieldset>
 <p id="pro-info" role="status">최대 8트랙 · 트랙당 6분 · 모든 트랙은 0초에서 시작합니다.</p>
-<div id="pro-output" hidden><audio controls id="pro-preview"></audio><a class="linkbtn" id="pro-link" download>WAV 저장</a></div>
+<div id="pro-output" hidden><audio controls id="pro-preview"></audio><a class="linkbtn" id="pro-link" download>WAV 저장</a><button type="button" id="master-shelf" hidden>마스터를 내 곡에 추가</button></div>
 <a id="pro-zip" class="linkbtn" hidden download>편집 트랙 ZIP 저장</a>
 </details>
 <section class="panel" aria-label="생성 결과"><div id="song-library">
 <div class="results-layout">
 <div class="result-list">
-<div class="results-heading"><h2>곡 검색</h2><small id="resultCount">0곡</small></div>
+<div class="results-heading"><h2>내 곡 보관함</h2><small id="resultCount">0곡</small></div>
 <div class="shelf-actions"><button id="show-saved" type="button">기존 곡 전체</button><button id="import-song" type="button" class="primary" disabled>＋ 다른 곡 불러오기</button></div>
 <input type="file" id="import-file" accept=".mp3,.wav,.flac" hidden>
 <div class="shelf-search"><input aria-label="곡 검색" id="search-song" type="search" placeholder="제목, 가사, 프롬프트, 앨범 검색"><button type="button" id="clear-search">초기화</button></div>
@@ -236,7 +265,7 @@ summary{cursor:pointer}
 <p id="pitch-status" role="status"></p></details>
 <details id="daw" class="panel" hidden>
 <summary>선택한 곡 · 완성 ZIP과 Cubase 내보내기</summary>
-<p><small>PC 2026122005</small> · 대상 곡 · <strong id="daw-song">위 목록에서 곡을 선택하세요.</strong></p>
+<p><small>PC 2026122006</small> · 대상 곡 · <strong id="daw-song">내 곡에서 선택하세요.</strong></p>
 <fieldset id="daw-fields" style="border:0;padding:0;min-width:0">
 <details><summary>원곡 보컬을 포함하려면 · Applio 연결</summary>
 <div class="grid"><label>Applio 포트<input id="daw-port" type="number" value="3000"></label><label>Applio API 키<input id="daw-key" type="password" autocomplete="off"></label></div>
