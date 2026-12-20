@@ -239,7 +239,9 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
     if(!$('output').hidden){clearFile('link');say('설정이 바뀌었습니다. 마스터를 다시 만들어 주세요.');}
   }
   $('target').onchange=changed;
+  let production;
   function draw(){
+    production?.refresh();
     $('session').hidden=!rows.length;
     $('title').textContent=name+' · '+rows.length+'트랙';
     const holder=$('strips');holder.replaceChildren();
@@ -297,6 +299,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
     }
     return next;
   }
+  const performancePart=p=>typeof Production!=='undefined'&&$('expression').checked?Production.expression(p):p;
   const midiRows=new WeakSet();
   const piano=typeof StudioPiano==='undefined'?null:StudioPiano.mount({
     busy:()=>busy,
@@ -315,7 +318,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
           const seconds=Math.min(360.05,Math.max(.5,s.seconds));
           for(const p of s.parts){
             report(p.name+' 연주 만드는 중…');
-            const audio=await Synth.renderAccompFast(toScore(p,seconds),{dry:true,synthMode:$('mode').value});
+            const audio=await Synth.renderAccompFast(toScore(performancePart(p),seconds),{dry:true,synthMode:$('mode').value});
             const r={...defaults(),name:p.name,audio,level:Math.max(-48,Math.round(20*Math.log10(Math.max(1,p.volume)/127))-3),
               mute:p.volume===0,pan:Math.round((p.pan-64)*100/64),send:Math.min(60,Math.round(p.reverb/2))};
             midiRows.add(r);next.push(r);
@@ -327,6 +330,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
       });
     }
   });
+  if(typeof Production!=='undefined')production=Production.connect({rows:()=>rows,name:()=>name,install,task,draw,change:changed,piano});
   window.proMixer={offer(title,files,parts,seconds,bpm=70){
     piano?.offer(title,parts,seconds,bpm,files.some(f=>f.name==='Vocals'));
     offer={title,files,parts,seconds};
@@ -348,7 +352,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
     const next=withVocal?await decode([s.files.find(f=>f.name==='Vocals')]):[];
     for(const part of s.parts){
       say(part.name+' 연주 만드는 중…');
-      const audio=await Synth.renderAccompFast(toScore(part,s.seconds),{dry:true,synthMode:mode});
+      const audio=await Synth.renderAccompFast(toScore(performancePart(part),s.seconds),{dry:true,synthMode:mode});
       next.push({...defaults(),name:part.name,audio,level:Math.round(20*Math.log10(part.volume/127))-3,
         pan:Math.round((part.pan-64)*100/64),send:Math.round(part.reverb/2)});
     }
