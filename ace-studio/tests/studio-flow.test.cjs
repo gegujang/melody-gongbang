@@ -61,7 +61,16 @@ function resetElements(){
 function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
 (async()=>{
  boot();await tick();
- await elements.connect.onclick();
+ assert.equal(elements['engine-options'].open,false);
+ assert.equal(elements.prepare.hidden,false);
+ elements.example.onclick();assert.equal(elements.lyrics.value,vals.lyrics);
+ elements.lyrics.value='';elements.song.dispatch('input');assert(elements.lyrics.required);
+ elements.example.onclick();assert.match(elements.lyrics.value,/Verse/);
+ elements.lyrics.value=vals.lyrics;
+ elements.short.onclick();assert.equal(elements.duration.value,'30');
+ elements.full.onclick();assert.equal(elements.duration.value,'220');
+ await elements.prepare.onclick();assert.equal(elements.prepare.hidden,true);
+ console.log('PASS: PC quick prepare, sample lyrics guard and duration shortcuts');
  assert.equal(elements.generate.disabled,false);
  await elements.song.onsubmit({preventDefault(){}});
  assert.equal(elements.resultCount.textContent,'1곡');assert.equal(database.size,1);
