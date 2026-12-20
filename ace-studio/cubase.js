@@ -19,15 +19,19 @@ const CubaseExport=(()=>{
       for(const v of out)bytes.push(v);
     }
     chunk([[0,255,81,3,tempo>>>16,tempo>>>8&255,tempo&255]]);
-    parts.forEach(({name,notes},ch)=>{
+    parts.forEach(({name,notes,channel,program,pan,volume,reverb},index)=>{
+      const ch=channel??index;
       const text=encode(name),events=[[0,255,3,...vlq(text.length),...text]];
-      for(const {on,off,pitch} of notes){
+      for(const {on,off,pitch,velocity=76} of notes){
         if(!Number.isFinite(on+off+pitch)||pitch<0||pitch>127||off<=on||on>=duration)continue;
         const a=ticks(Math.max(0,on)),b=ticks(Math.min(duration,off));
-        if(b>a)events.push([a,144+ch,Math.round(pitch),76],[b,128+ch,Math.round(pitch),0]);
+        if(b>a)events.push([a,144+ch,Math.round(pitch),velocity],[b,128+ch,Math.round(pitch),0]);
       }
       // Track name precedes time-zero notes.
-      const first=events.shift();events.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);events.unshift(first);
+      const first=events.shift();events.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const setup=[];
+      if(program!==undefined)setup.push([0,192+ch,program]);
+      for(const [cc,value] of [[7,volume],[10,pan],[91,reverb]])if(value!==undefined)setup.push([0,176+ch,cc,value]);
+      events.unshift(first,...setup);
       chunk(events);
     });
     return new Uint8Array(bytes);
@@ -115,7 +119,95 @@ const CubaseExport=(()=>{
       if(melody.length)parts.push({name:'Melody Estimate',notes:melody});
     }
     const csv='start_seconds,end_seconds,chord\r\n'+changes.map(c=>[c.on.toFixed(3),c.off.toFixed(3),c.name].join(',')).join('\r\n');
-    return {bpm,changes,parts,key:h.keyName,csv,mid:midi(bpm,parts,seconds)};
+    return {bpm,seconds,changes,parts,key:h.keyName,csv,mid:midi(bpm,parts,seconds)};
+  }
+  const styles={rock:'락발라드',folk:'어쿠스틱 포크',piano:'피아노 발라드'};
+  // 4/4, eight slots per bar. Infer a likely downbeat from sustained chord changes.
+  function arrange(a,style){
+    if(!Object.hasOwn(styles,style))throw Error('편곡 스타일을 선택하세요.');
+    const step=30/a.bpm, votes=Array(8).fill(0);
+    const harmonic=a.changes.filter(c=>Number.isInteger(c.root));
+    if(!harmonic.length)return [];
+    for(const c of harmonic)votes[Math.round(c.on/step)%8]+=Math.min(4,(c.off-c.on)/step);
+    const phase=harmonic.length<4?0:votes.indexOf(Math.max(...votes));
+    const parts=[
+      {name:'Piano',channel:0,program:0,pan:53,volume:94,reverb:30,notes:[]},
+      {name:'Guitar',channel:1,program:25,pan:83,volume:87,reverb:22,notes:[]},
+      {name:'Bass',channel:2,program:33,pan:64,volume:98,reverb:4,notes:[]},
+      {name:'Drums',channel:9,pan:64,volume:90,reverb:13,notes:[]}
+    ];
+    const rock=style==='rock',folk=style==='folk';
+    const first=harmonic[0].on,last=harmonic.at(-1).off;
+    let previous=[55,60,64];
+    for(const c of harmonic){
+      const root=c.root,third=c.q==='m'?3:4;
+      const chord=[root,root+third,root+7].map(n=>n%12);
+      const pitches=Array.from({length:24},(_,i)=>i+49).filter(n=>chord.includes(n%12));
+      const choices=pitches.slice(0,-2).map((_,i)=>pitches.slice(i,i+3));
+      const cost=v=>v.reduce((s,n,i)=>s+Math.abs(n-previous[i]),0)+Math.abs(v[1]-61)*.6;
+      const keys=previous=choices.sort((x,y)=>cost(x)-cost(y))[0];
+      const strings=Array.from({length:26},(_,i)=>i+45).filter(n=>chord.includes(n%12));
+      const low=28+(root+8)%12;
+      const start=Math.round(c.on/step),finish=Math.round(c.off/step);
+      for(let k=start;k<finish;k++){
+        const at=k===start?c.on:k*step;
+        const beat=(k-phase+8)%8,bar=Math.floor((k-phase)/8);
+        const pos=(at-first)/(last-first),intro=pos<.085,end=pos>.94;
+        const strong=(pos>.23&&pos<.36)||(pos>.54&&pos<.67)||(pos>.76&&!end);
+        const accent=beat===0?9:beat===4?5:0;
+        const dyn=accent+(strong?9:0)-(intro||end?12:0);
+        function add(track,pitch,vel,length,delay=0){
+          const on=at+delay,off=Math.min(c.off,on+length*step,a.seconds);
+          if(off-on>.018)parts[track].notes.push({pitch,on,off,velocity:Math.max(12,Math.min(115,vel+dyn))});
+        }
+        const change=k===start,anchor=change||beat%4===0;
+        if(style==='piano'||intro||end){
+          const figure=[0,1,2,1,0,2,1,2];
+          add(0,keys[figure[beat]],63,.94);
+          if(anchor)add(0,low+12,54,3.6);
+          if(strong&&anchor)add(0,keys[2]+12,50,2.4);
+        }else if(anchor){
+          keys.forEach((n,i)=>add(0,n,folk?44:58,Math.min(3.7,4-beat%4),.008*i));
+        }
+        if(folk||(!strong&&rock)){
+          add(1,strings[[0,2,4,3,1,3,5,2][beat]],folk?66:53,.92);
+        }else if((rock&&(anchor||[3,6,7].includes(beat)))||(!rock&&strong&&anchor)){
+          const up=beat%2===1;
+          const voicing=up?strings.slice(-3).reverse():strings.slice(0,5);
+          voicing.forEach((n,i)=>add(1,n,up?44:55,up ? .61 : .87,i*.008));
+        }
+        if(!intro&&(anchor||(rock&&strong&&beat===6))){
+          const fifth=low+(low>35?-5:7);
+          add(2,!change&&beat===4&&bar%2===1?fifth:low,72,beat===6?1.7:Math.min(3.7,4-beat%4));
+        }
+        if(!intro&&!end){
+          if(rock||beat%2===0)add(3,42,beat%2===0?48:34,.22);
+          if(beat===0||beat===4||(rock&&strong&&beat===3))add(3,36,rock?82:59,.32);
+          if(beat===2||beat===6)add(3,rock?38:37,rock?74:50,.28);
+          if(strong&&rock&&beat===0&&bar%4===0)add(3,49,65,.75);
+        }
+      }
+    }
+    // Close repeated pitches before the next attack, including at chord boundaries.
+    for(const part of parts){
+      const prior=new Map();
+      part.notes.sort((a,b)=>a.on-b.on);
+      for(const n of part.notes){
+        const p=prior.get(n.pitch);
+        if(p&&p.off>n.on)p.off=n.on;
+        prior.set(n.pitch,n);
+      }
+      part.notes=part.notes.filter(n=>n.off-n.on>.015);
+    }
+    return parts.filter(p=>p.notes.length);
+  }
+  function arrangementFiles(a,style){
+    if(!style||style==='none')return [];
+    const parts=arrange(a,style);
+    if(!parts.length)return [];
+    return [{name:'Arrangement.mid',data:midi(a.bpm,parts,a.seconds)},
+      ...parts.map(p=>({name:'midi/'+p.name+'.mid',data:midi(a.bpm,[p],a.seconds)})),
+      {name:'Arrangement.txt',data:'\uFEFF'+styles[style]+' · 4/4 · '+a.bpm+' BPM\r\n추정 코드로 만든 새 반주입니다. Arrangement.mid 또는 midi 폴더의 개별 파일 중 한 쪽만 불러오세요.\r\n곡의 시작점에 맞추고 guide.mid의 코드 가이드와 원곡 반주는 음소거하세요. 첫 박은 추정값이므로 필요하면 정렬하세요.\r\n'+parts.map(p=>p.name+' · CH '+(p.channel+1)+' · '+p.notes.length+' notes').join('\r\n')}];
   }
   function guides(a,title,source){
     const guide=[title,'Cubase 12 가져오기 안내','',
@@ -152,7 +244,7 @@ const CubaseExport=(()=>{
       used.add(url);return {name,path:'jobs/'+jobId+'/artifacts/'+url.slice(prefix.length)};
     });
   }
-  return {midi,analyze,guides,eligible,manifest};
+  return {midi,analyze,guides,arrange,arrangementFiles,eligible,manifest};
 })();
 if(typeof module!=='undefined')module.exports=CubaseExport;
 
@@ -169,7 +261,7 @@ if(typeof document!=='undefined')(()=>{
     return {'X-Melody-Voice':'1','X-Applio-Port':port,Authorization:'Bearer '+token};
   }
   function reset(){
-    model.replaceChildren(new Option('악기 분리 없이 코드와 MIDI만',''));models=[];
+    model.replaceChildren(new Option('코드와 MIDI만 · Applio 불필요',''));models=[];
   }
   for(const key of ['key','port'])$('daw-'+key).addEventListener('input',reset);
   async function call(path,auth,signal,body){
@@ -256,7 +348,9 @@ if(typeof document!=='undefined')(()=>{
       const analysis=await CubaseExport.analyze(mix,lead,buf.duration,t.bpm,msg=>{signal.throwIfAborted();say(t.name+' · '+msg);});
       signal.throwIfAborted();
       entries.push(...CubaseExport.guides(analysis,t.name,vocal?'분리 보컬':'중앙 강조 신호 (반주 포함)'));
-      const summary=analysis.bpm+' BPM · 코드 구간 '+analysis.changes.length+'개 · WAV '+files.length+'개';
+      const band=CubaseExport.arrangementFiles(analysis,$('daw-band').value);
+      entries.push(...band);
+      const summary=(band.length?'새 반주 '+(band.length-2)+'트랙 · ':'')+analysis.bpm+' BPM · 코드 구간 '+analysis.changes.length+'개 · WAV '+files.length+'개';
       say('ZIP 묶는 중…');
       if(files.reduce((s,f)=>s+f.data.size,0)<510*1024*1024){
         const data=await StudioTracks.zipStore(entries);signal.throwIfAborted();entries.unshift({name:'Cubase.zip',data});

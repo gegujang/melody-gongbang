@@ -20,12 +20,14 @@ vm.runInContext('DSP.decodeFile=async()=>({duration:5,length:55125});DSP.resampl
 (async()=>{
  await get('daw-run').onclick();
  assert.equal(calls.length,0);assert.equal(urls.length,4,get('daw-status').textContent);
+ get('daw-band').value='rock';
  get('daw-key').value='demo';
  await get('daw-connect').onclick();
  await get('daw-run').onclick();assert.equal(calls.length,1);
  get('daw-consent').checked=true;await get('daw-run').onclick();
  assert.equal(calls.length,8,get('daw-status').textContent);
- assert.equal(urls.length,12,get('daw-status').textContent);
+ assert.equal(urls.length,18,get('daw-status').textContent);
+ assert(Buffer.from(await urls[4].arrayBuffer()).includes('Arrangement.mid'));
  assert(!Buffer.from(await urls[4].arrayBuffer()).includes('Bearer demo'));
  console.log('PASS: offline export, permission check, 4 stems, MIDI and ZIP via mock API');
 })().catch(e=>{console.error(e);process.exitCode=1});

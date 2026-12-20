@@ -94,7 +94,9 @@ summary{cursor:pointer}
 <button type="button" id="daw-connect">설치된 분리 모델 조회</button>
 <p>API 키는 현재 창에서만 사용합니다. MDX-NET Main은 보컬과 반주만 분리합니다. 드럼과 베이스에는 4·6트랙 모델이 필요합니다.</p>
 </details>
-<label>출력 방식<select id="daw-model"><option value="">악기 분리 없이 코드와 MIDI만</option></select></label>
+<label>새 반주 MIDI · 4/4<select id="daw-band"><option value="rock">락발라드</option><option value="folk">어쿠스틱 포크</option><option value="piano">피아노 발라드</option><option value="none">편곡 생략</option></select></label>
+<small>추정 코드로 반주를 새로 만듭니다. 통합 MIDI와 악기별 MIDI 중 한 쪽만 불러오세요.</small>
+<label>출력 방식<select id="daw-model"><option value="">코드와 MIDI만 · Applio 불필요</option></select></label>
 <label class="check"><input id="daw-consent" type="checkbox">분리할 음원과 모델을 사용할 권한이 있습니다 (WAV 분리 시)</label>
 <button class="primary" id="daw-run" type="button">Cubase 파일 만들기</button>
 </fieldset>
