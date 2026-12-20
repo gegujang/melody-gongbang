@@ -135,7 +135,134 @@ const ProAudio=(()=>{
     }
     return {title:meta.title,target:meta.target,tracks};
   }
-  return {pack,unpack,sr,defaults,audible,graph,toScore};
+  // Compare three independent, high-energy vocal windows with the source mix.
+  // Positive lag means the stem arrived late. Ambiguity or drift keeps sample zero.
+  function lag(mix,lead){
+    const n=Math.min(mix.length,lead.length),margin=1654,width=2048;
+    const votes=[];
+    for(let band=0;band<3;band++){
+      let at=-1,energy=0;
+      for(let i=Math.max(margin,Math.floor(n*band/3));i+width<Math.min(n-margin,n*(band+1)/3);i+=width){
+        let e=0;for(let k=0;k<width;k++)e+=lead[i+k]**2;
+        if(e>energy){energy=e;at=i;}
+      }
+      if(energy<.002)continue;
+      let best=0,offset=0;
+      const scores=new Float32Array(2*margin+1);
+      for(let d=-margin;d<=margin;d++){
+        let xy=0,xx=0;
+        for(let k=0;k<width;k++){
+          const x=mix[at+k-d];xy+=lead[at+k]*x;xx+=x*x;
+        }
+        const score=xy/Math.sqrt(energy*xx+1e-20);
+        scores[d+margin]=score;
+        if(score>best){best=score;offset=d;}
+      }
+      if(best>.38&&!scores.some((v,i)=>Math.abs(i-margin-offset)>12&&v>best-.055))votes.push(offset);
+    }
+    if(votes.length<2||Math.max(...votes)-Math.min(...votes)>6)return null;
+    return Math.round(votes.reduce((a,b)=>a+b,0)/votes.length);
+  }
+  function fit(audio,n,skip){
+    if(audio.length===n&&!skip)return audio;
+    const out=new AudioBuffer({length:n,sampleRate:sr,numberOfChannels:audio.numberOfChannels});
+    const from=Math.max(skip,0),to=Math.max(-skip,0);
+    for(let c=0;c<audio.numberOfChannels;c++)
+      out.getChannelData(c).set(audio.getChannelData(c).subarray(from,from+n-to),to);
+    return out;
+  }
+  function polish(audio,inst){
+    // Short decorrelated early reflections, with the original attack at sample zero.
+    const settings={strings:[.17,617,971],guitar:[.09,389,571],eguitar:[.13,751,1031],piano:[.065,313,499]};
+    if(!settings[inst]||audio.numberOfChannels!==2)return;
+    const [amount,a,b]=settings[inst],l=audio.getChannelData(0),r=audio.getChannelData(1);
+    for(let i=l.length-1;i>=b;i--){
+      l[i]=(l[i]+amount*r[i-a])/(1+amount);
+      r[i]=(r[i]+amount*l[i-b])/(1+amount);
+    }
+  }
+  function autoMix(rows,rock,baseline){
+    const hasVoice=rows.some(r=>r.name==='Vocals');
+    rows.forEach((r,i)=>{
+      Object.assign(r,baseline[i]);
+      if(r.name==='Strings')Object.assign(r,{level:Math.max(-48,r.level-3),send:15,low:-3});
+      if(r.name==='Bass')Object.assign(r,{pan:0,compress:38});
+      if(hasVoice&&/Piano|Guitar|Strings/.test(r.name))r.mid=-2;
+      if(r.name==='Electric Guitar')r.send=rock?11:15;
+    });
+  }
+  async function complete(job,encode,report,signal){
+    const {parts,seconds,voice,offset,style,mode,target}=job;
+    const n=Math.ceil(seconds*sr),tracks=[],sources={},entries=job.midi.slice();
+    const step=msg=>{signal.throwIfAborted();report(msg);};
+    const budget=(parts.length+Number(!!voice)+1)*(44+4*n);
+    if(budget>510*1024*1024)throw Error('ZIP 용량 초과 · 4악기 편곡이나 더 짧은 곡을 선택하세요.');
+    let vocalScale=1;
+    if(voice){
+      step('보컬 시작점 맞추기');
+      const audio=await DSP.decodeFile(voice.data,sr);
+      if(Math.abs(audio.length-n)>.21*sr)throw Error('원곡과 보컬 길이가 다릅니다.');
+      const aligned=fit(audio,n,4*(offset||0));
+      let peak=0;
+      for(let c=0;c<aligned.numberOfChannels;c++){
+        const data=aligned.getChannelData(c);
+        for(let i=0;i<n;i++)peak=Math.max(peak,Math.abs(data[i]));
+      }
+      if(!Number.isFinite(peak)||peak<.00001)throw Error('분리된 보컬이 비어 있거나 손상됐습니다. 분리 모델을 확인하세요.');
+      if(peak>1){
+        vocalScale=.99/peak;
+        for(let c=0;c<aligned.numberOfChannels;c++){
+          const data=aligned.getChannelData(c);
+          for(let i=0;i<n;i++)data[i]*=vocalScale;
+        }
+      }
+      tracks.push({...defaults(),name:'Vocals',audio:aligned});
+    }
+    for(const p of parts){
+      step(p.name+' 연주 · '+(tracks.length+1)+' / '+(parts.length+Number(!!voice)));
+      const score=toScore(p,seconds),inst=score.ev[0]?.inst||'drums';
+      let source='builtin',audio;
+      if(mode==='auto'&&inst!=='drums'&&!(await Synth.loadInstrument(inst,null,'auto')).builtin)source='auto';
+      const render=(s,gain)=>Synth.renderAccompFast(score,{dry:true,synthMode:s,vol:{[inst]:gain}});
+      try{audio=await render(source,1);}
+      catch(err){
+        signal.throwIfAborted();
+        if(source==='builtin'&&!/Dry/.test(err.message))throw err;
+        source='builtin';audio=await render(source,.45);
+      }
+      sources[p.name]=source==='auto'?'FluidR3 GM':'내장 악기';
+      polish(audio,inst);
+      tracks.push({...defaults(),name:p.name,audio:fit(audio,n,0),pan:Math.round((p.pan-64)*100/64)});
+    }
+    step('악기별 음량과 보컬 공간 조절');
+    const rock=['band','rock'].includes(style);
+    autoMix(tracks,rock,Production.balance(tracks,rock?'rock':'soft'));
+    const ctx=new OfflineAudioContext(2,n,sr);
+    graph(ctx,tracks,ctx.destination,0,false);
+    step('마스터링 · '+target+' LUFS 목표');
+    const master=await encode(await ctx.startRendering(),target,signal);
+    entries.push({name:'Master.wav',data:master.blob});
+    for(const [i,r] of tracks.entries()){
+      step('개별 WAV · '+r.name);
+      const wav=await encode(r.audio,null,signal);
+      entries.push({name:'stems/'+(i+1)+'_'+r.name.replace(/[^a-zA-Z0-9_-]/g,'_')+'.wav',data:wav.blob});
+    }
+    const ms=voice&&offset!=null?Math.round(-offset/11.025):null;
+    const sync=!voice?'반주 전용':ms===null?'보컬 원위치 유지 · 지연 추정 불확실':'보컬 보정 '+ms+' ms';
+    const stats={title:job.title,bpm:job.bpm,style,samples:n,sampleRate:sr,sync,vocalScale,sources,target,
+      lufs:master.lufs,estimatedPeak:master.peak,tracks:tracks.map(({audio,...r})=>r)};
+    entries.push({name:'mix.json',data:JSON.stringify(stats,null,2)},{name:'START.txt',data:'\uFEFF'+
+      sync+'\r\nMaster.wav는 감상용입니다. Cubase에는 stems 폴더의 무효과 WAV를 모두 0초에 놓으세요.\r\n'+
+      '편집용 Arrangement.mid와 WAV를 동시에 재생하면 반주가 겹칩니다. 음색과 측정값은 mix.json에 기록됩니다.'});
+    step('완성 ZIP 묶는 중');
+    const archive=await StudioTracks.zipStore(entries);
+    signal.throwIfAborted();
+    return {archive,tracks,master,stats};
+  }
+  function stereo(buffer){
+    return [0,1].map(c=>buffer.getChannelData(Math.min(buffer.numberOfChannels-1,c)).slice());
+  }
+  return {stereo,lag,fit,autoMix,complete,pack,unpack,sr,defaults,audible,graph,toScore};
 })();
 
 if(typeof module!=='undefined')module.exports=ProAudio;
@@ -333,7 +460,22 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
     }
   });
   if(typeof Production!=='undefined')production=Production.connect({rows:()=>rows,name:()=>name,install,task,draw,change:changed,piano});
-  window.proMixer={offer(title,files,parts,seconds,bpm=70){
+  window.proMixer={async finish(job,signal,progress){
+    if(busy)throw Error('믹서 작업이 끝난 뒤 다시 시도하세요.');
+    if(rows.length&&!confirm('완성되면 현재 믹서가 교체됩니다. 필요한 작업을 저장하셨나요?'))throw Error('믹서 교체 취소');
+    busy=true;pause();$('controls').disabled=true;
+    try{
+      const result=await ProAudio.complete(job,encode,msg=>{say(msg);progress(msg);},signal);
+      install(job.title,result.tracks);
+      for(const r of result.tracks)if(r.name!=='Vocals')midiRows.add(r);
+      $('target').value=String(job.target);
+      save('link',result.master.blob,safe(job.title)+'_Master.wav');
+      const info=result.stats.sync+' · '+result.master.lufs.toFixed(1)+' LUFS · '+result.master.peak.toFixed(1)+' dBTP 추정';
+      say(info);
+      return {archive:result.archive,info};
+    }catch(e){say('제작 중단 · '+e.message);throw e;}
+    finally{busy=false;$('controls').disabled=false;}
+  },offer(title,files,parts,seconds,bpm=70){
     piano?.offer(title,parts,seconds,bpm,files.some(f=>f.name==='Vocals'));
     offer={title,files,parts,seconds};
     $('vocal-band').disabled=!parts.length||!files.some(f=>f.name==='Vocals');
@@ -409,11 +551,15 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
     },true);
   };
   $('reset').onclick=()=>{for(const r of rows)Object.assign(r,defaults());draw();changed();};
-  async function encode(buffer,target){
-    const channels=[0,1].map(c=>buffer.getChannelData(Math.min(buffer.numberOfChannels-1,c)).slice());
+  async function encode(buffer,target,signal){
+    signal?.throwIfAborted();
+    const channels=ProAudio.stereo(buffer);
     const worker=new Worker(preview?'../ace-studio/pro.js':'pro.js');
+    let stop;
     try{
       return await new Promise((resolve,reject)=>{
+        stop=()=>reject(Error('중단했습니다.'));
+        signal?.addEventListener('abort',stop,{once:true});
         worker.onerror=()=>reject(Error('WAV 모듈을 확인하세요.'));
         worker.onmessage=({data})=>{
           if(data.error)reject(Error(data.error));
@@ -422,7 +568,7 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
         };
         worker.postMessage({channels,target},channels.map(a=>a.buffer));
       });
-    }finally{worker.terminate();}
+    }finally{signal?.removeEventListener('abort',stop);worker.terminate();}
   }
   $('export').onclick=()=>task(async()=>{
     if(!rows.some(t=>audible(rows,t)))throw Error('들을 수 있는 트랙을 하나 이상 선택하세요.');
