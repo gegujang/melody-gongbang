@@ -252,6 +252,47 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError,ValueError):
             return self.fail(502,'로컬 AI 응답을 받지 못했습니다. Ollama를 확인하거나 기본 초안을 사용하세요.')
 
+    def music_plan(self,origin):
+        if self.command!='POST' or origin!='http://'+HOST or self.headers.get_content_type()!='application/json':
+            return self.fail(403,'Local JSON required')
+        try:
+            size=int(self.headers.get('Content-Length',0))
+            if not 0<size<=32768:
+                raise ValueError()
+            spec=json.loads(self.rfile.read(size))
+            bars=spec['bars']
+            kind=spec['kind']
+            if kind not in ('chords','variation') or spec['style'] not in ('band','cinema','unplugged'):
+                raise ValueError()
+            if not isinstance(bars,list) or not 1<=len(bars)<=64:
+                raise ValueError()
+            for notes in bars:
+                if not isinstance(notes,list) or len(notes)>32 or not all(type(v) is int and 0<=v<=127 for v in notes):
+                    raise ValueError()
+        except (ValueError,TypeError,KeyError,OSError):
+            return self.fail(400,'마디 정보를 확인하세요.')
+        if kind=='chords':
+            rule='Select a consonant backing chord for each measure. Encode C major through B major as 0..11, C minor through B minor as 12..23.'
+            lo,hi=0,23
+        else:
+            rule='Compose a variation contour. For each bar give one melodic movement in diatonic steps, -3 to 3.'
+            lo,hi=-3,3
+        count=len(bars)
+        body={'model':'qwen2.5:7b','stream':False,'keep_alive':0,'options':{'num_gpu':0,'temperature':0.55,'num_predict':512},
+              'format':{'type':'array','minItems':count,'maxItems':count,'items':{'type':'integer','minimum':lo,'maximum':hi}},
+              'system':rule+' Return one integer for each bar in a JSON array. Input contains MIDI pitches grouped by bar.',
+              'prompt':json.dumps({'style':spec['style'],'bars':bars})}
+        req=Request('http://127.0.0.1:11434/api/generate',data=json.dumps(body).encode(),headers={'Content-Type':'application/json'})
+        try:
+            with VOICE_OPENER.open(req,timeout=300) as res:
+                reply=json.loads(res.read(65536))
+            values=json.loads(reply['response'])
+            if not reply['done'] or not isinstance(values,list) or len(values)!=count or not all(type(v) is int and lo<=v<=hi for v in values):
+                raise ValueError()
+            return self.send_bytes(200,'application/json',json.dumps(values).encode())
+        except (OSError,ValueError,TypeError,KeyError):
+            return self.fail(502,'로컬 AI 응답을 확인하세요. Ollama와 qwen2.5:7b가 필요합니다.')
+
     def handle_request(self):
         if self.headers.get("Host") != HOST:
             return self.fail(403, "Invalid host")
@@ -259,15 +300,20 @@ class Handler(BaseHTTPRequestHandler):
         if origin and origin != "http://" + HOST:
             return self.fail(403, "Invalid origin")
         path = urlsplit(self.path)
+        if path.path == "/training" and not path.query:
+            import training
+            return training.receive(self,origin,HOST)
         if path.path.startswith("/cloud-api/"):
             return self.cloud_request(path, origin)
         if path.path.startswith("/voice-api/"):
             return self.voice_request(path, origin)
+        if path.path == "/music-plan":
+            return self.music_plan(origin)
         if path.path == "/lyrics":
             return self.write_lyrics(origin)
         if path.path == "/pitch":
             return self.transpose(origin)
-        static_files = {"/piano.js": "piano.js", "/timeline.js": "timeline.js", "/pro.js": "pro.js", "/mix.js": "../mix.js", "/synth.js": "../synth.js", "/dsp.js": "../dsp.js", "/studio_tracks.js": "../studio_tracks.js", "/cubase.js": "cubase.js", "/pitch.js": "pitch.js", "/": "index.html", "/index.html": "index.html", "/studio.js": "studio.js", "/cloud.html": "cloud.html", "/cloud.js": "cloud.js", "/voice.html": "voice.html", "/voice.js": "voice.js"}
+        static_files = {"/score.js":"../score.js", "/production.js":"production.js", "/piano.js": "piano.js", "/timeline.js": "timeline.js", "/pro.js": "pro.js", "/mix.js": "../mix.js", "/synth.js": "../synth.js", "/dsp.js": "../dsp.js", "/studio_tracks.js": "../studio_tracks.js", "/cubase.js": "cubase.js", "/pitch.js": "pitch.js", "/": "index.html", "/index.html": "index.html", "/studio.js": "studio.js", "/cloud.html": "cloud.html", "/cloud.js": "cloud.js", "/voice.html": "voice.html", "/voice.js": "voice.js"}
         if self.command == "GET" and path.path in static_files:
             name = static_files[path.path]
             try:
