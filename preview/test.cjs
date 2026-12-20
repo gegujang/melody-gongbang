@@ -1,0 +1,36 @@
+'use strict';
+const fs=require('fs'),path=require('path'),vm=require('vm'),crypto=require('crypto'),assert=require('node:assert/strict');
+const root=__dirname,html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);
+const elements={},make=()=>({classList:{toggle(){}},style:{},files:[],children:[],hidden:true,value:'',add(){},replaceChildren(...x){this.children=x;},append(...x){this.children.push(...x);},setAttribute(){},hasAttribute(){return false;},removeAttribute(){},pause(){},load(){},click(){this.onclick?.();},remove(){},scrollIntoView(){},getContext:()=>({fillRect(){},fillText(){},save(){},beginPath(){},rect(){},clip(){},restore(){}}),addEventListener(){},get valueAsNumber(){return Number(this.value);}});
+const el=id=>{assert(ids.includes(id),'missing '+id);return elements[id]??=make();};
+const document={documentElement:{dataset:{edition:'preview'}},getElementById:el,createElement:make,createElementNS:make,body:make(),addEventListener(){}};
+const window={addEventListener(){}},memory={titles:new Map(),audio:new Map()};
+const indexedDB={open(){
+ const conn={close(){},transaction(){
+ const tx={objectStore(k){const m=memory[k];return {getAll:()=>({result:[...m.values()]}),add:(v,id)=>m.set(id,v),get:id=>({result:m.get(id)}),delete:id=>m.delete(id)};}};
+ queueMicrotask(()=>tx.oncomplete());return tx;}};
+ const req={result:conn};queueMicrotask(()=>req.onsuccess());return req;
+}};
+class AudioBuffer{constructor(o){Object.assign(this,o);this.duration=this.length/44100;this.data=new Float32Array(this.length);}getChannelData(){return this.data;}copyToChannel(a){this.data.set(a);}}
+const context=vm.createContext({window,document,location:{origin:'https://gegujang.github.io'},confirm:()=>true,
+  indexedDB,crypto:crypto.webcrypto,TextEncoder,TextDecoder,URL,Blob,setTimeout,structuredClone,Option:class{},AudioBuffer,console});
+for(const [,f] of html.matchAll(/<script src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),context);
+const delay=()=>new Promise(r=>setTimeout(r,20));
+(async()=>{
+ assert(window.previewMixer);assert.equal(el('pro').hidden,false);assert(!window.reserveLocalMix);
+ el('quick-midi').onclick();assert(el('pr-panel').open);
+ el('tl-zoom').value='1';el('pro-target').value='-16';
+ context.audio=new AudioBuffer({numberOfChannels:1,sampleRate:44100,length:4410});context.audio.data.fill(.1);
+ vm.runInContext('DSP.decodeFile=async()=>audio;',context);
+ el('pro-files').files=[{name:'Vocals',size:10}];await el('pro-files').onchange();
+ el('project-name').value='곡 1';await el('keep').onclick();await delay();
+ assert.equal(memory.audio.size,1);assert.equal(memory.titles.size,1);
+ const data=await require('../ace-studio/pro.js').unpack.call(null,[...memory.audio.values()][0]);
+ assert.equal(data.tracks.length,1);assert.equal(data.tracks[0].name,'Vocals');
+ const card=el('shelf').children.at(-1);
+ await card.children[1].onclick();assert.match(el('pro-info').textContent,/보관한 믹스/);
+ await card.children[3].onclick();assert.equal(memory.audio.size,0);assert.equal(memory.titles.size,0);
+ console.log('PASS web preview, local save, PC project decode, restore, deletion');
+})().catch(e=>{console.error(e);process.exitCode=1;});
+global.AudioBuffer=AudioBuffer;
