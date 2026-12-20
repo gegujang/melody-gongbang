@@ -59,7 +59,7 @@ const StudioTimeline=(()=>{
     }
     return {apply,restore,get undo(){return !!past.length;},get redo(){return !!future.length;},get copied(){return clip?.length||0;}};
   }
-  function mount({get,seek,stop,change,locked}){
+  function mount({get,seek,stop,change,locked,onLevel=change}){
     const el=id=>document.getElementById('tl-'+id),board=el('board'),cursor=el('cursor'),mark=el('selection');
     const sec=x=>(x/rate).toFixed(3);
     let ed=editor(),active=0,a=0,b=0,span=1,drag=null,lanes=[],time=0;
@@ -67,21 +67,31 @@ const StudioTimeline=(()=>{
     const note=s=>el('status').textContent=s;
     const row=()=>get()[active];
     const update=t=>{time=t;cursor.style.left=pct(t*rate);};
+    function syncLevel(){
+      if(!row())return;
+      el('level').value=row().level;el('db').textContent=row().level+' dB';
+    }
+    el('level').oninput=()=>{
+      if(!row()||locked()){syncLevel();return;}
+      row().level=Number(el('level').value);syncLevel();onLevel(row());
+    };
+    function position(x){el('position').textContent='시작 '+sec(x)+'초';}
     function selection(){
+      syncLevel();
       if(!row())return;
       lanes.forEach((l,i)=>l.classList.toggle('chosen',i===active));
       lanes[active].append(mark);
       mark.style.left=pct(a);mark.style.width=pct(b-a);
       el('from').value=sec(a);el('to').value=sec(b);el('at').value=sec(row().lead||0);
-      el('track').value=String(active);
+      position(row().lead||0);el('track').value=String(active);
       el('undo').disabled=!ed.undo;el('redo').disabled=!ed.redo;el('paste').disabled=!ed.copied;
     }
-    function paint(canvas,audio){
+    function paint(canvas,audio,lead){
       const g=canvas.getContext('2d'),w=canvas.width,h=canvas.height/2;
       g.fillStyle='#182f40';g.fillRect(0,0,w,2*h);
       g.fillStyle='#71dfc8';g.fillRect(0,h,w,1);
       for(let c=0;c<audio.numberOfChannels;c++){
-        const x=audio.getChannelData(c);
+        const x=audio.getChannelData(c).subarray(lead);
         for(let i=0;i<w;i++){
           let lo=0,hi=0;
           const end=Math.min(x.length,Math.ceil((i+1)*x.length/w));
@@ -106,37 +116,46 @@ const StudioTimeline=(()=>{
         lane.className='tl-lane';title.textContent=label;
         const width=Math.min(8192,Math.round(1600*Number(el('zoom').value)));
         if(wave.width!==width){
-          wave.width=width;wave.height=66;paint(wave,r.audio);waves.set(r.audio,wave);
+          wave.width=width;wave.height=66;paint(wave,r.audio,r.lead||0);waves.set(r.audio,wave);
         }
-        wave.style.width=pct(r.audio.length);wave.style.left='0';
+        const lead=r.lead||0;
+        wave.style.width=pct(r.audio.length-lead);wave.style.left=pct(lead);
         lane.append(wave,title);lanes.push(lane);board.append(lane);
         const frame=e=>Math.round((e.clientX-lane.getBoundingClientRect().left)/lane.getBoundingClientRect().width*span);
         lane.onpointerdown=e=>{
           if(locked()||e.button!==0||drag)return;
           e.preventDefault();stop();active=i;
           const start=clamp(frame(e),0,r.audio.length);
-          drag={start,id:e.pointerId,lane,move:el('move').checked,origin:frame(e)};
+          drag={start,id:e.pointerId,lane,move:el('move').checked,origin:frame(e),x:e.clientX};
           lane.setPointerCapture(e.pointerId);
-          a=b=start;seek(a/rate);selection();note(label);
+          a=b=drag.move?lead:start;
+          if(!drag.move)seek(a/rate);
+          selection();note(label);
         };
         lane.onpointermove=e=>{
           if(drag?.lane!==lane||drag.id!==e.pointerId)return;
           const f=frame(e);
           if(drag.move){
-            const lead=r.lead||0;
-            drag.target=clamp(lead+f-drag.origin,0,limit-r.audio.length+lead);
-            wave.style.left=pct(drag.target-lead);note('시작 위치 '+sec(drag.target)+'초');
+            const raw=lead+f-drag.origin;
+            drag.target=clamp(raw,0,limit-r.audio.length+lead);
+            wave.style.left=pct(drag.target);position(drag.target);
+            note(raw<0?'0초보다 앞으로 옮길 수 없습니다. 다른 트랙을 오른쪽으로 옮겨 보세요.':
+              raw>drag.target?'6분 길이 제한에 도달했습니다.':'시작 위치 '+sec(drag.target)+'초');
           }else{
             const end=clamp(f,0,r.audio.length);a=Math.min(end,drag.start);b=Math.max(end,drag.start);selection();
           }
         };
         lane.onpointerup=e=>{
           if(drag?.lane!==lane||drag.id!==e.pointerId)return;
-          const d=drag;drag=null;wave.style.left='0';
-          if(d.move&&d.target!==undefined)run('move',d.target);
-          else seek(a/rate);
+          const d=drag;
+          if(d.move&&Number.isFinite(e.clientX))lane.onpointermove(e);
+          drag=null;wave.style.left=pct(lead);
+          if(d.move){
+            if(d.target!==undefined&&d.target!==lead)run('move',d.target);
+            else selection();
+          }else seek(a/rate);
         };
-        lane.onlostpointercapture=lane.onpointercancel=()=>{if(drag?.lane===lane){wave.style.left='0';drag=null;}};
+        lane.onlostpointercapture=lane.onpointercancel=()=>{if(drag?.lane===lane){wave.style.left=pct(lead);drag=null;selection();}};
       });
       selection();update(time);
     }
@@ -160,7 +179,7 @@ const StudioTimeline=(()=>{
     }
     for(const op of ['copy','cut','paste','in','out','undo','redo'])el(op).onclick=()=>run(op);
     el('place').onclick=()=>run('move',Math.round(el('at').valueAsNumber*rate));
-    el('track').onchange=()=>{active=Number(el('track').value);a=b=row().lead||0;stop();seek(a/rate);selection();};
+    el('track').onchange=()=>{active=Number(el('track').value);a=b=row().lead||0;selection();};
     for(const key of ['from','to'])el(key).onchange=()=>{
       const x=Math.round(el(key).valueAsNumber*rate);
       if(Number.isFinite(x)){
@@ -170,9 +189,20 @@ const StudioTimeline=(()=>{
       }
       selection();
     };
-    el('move').onchange=()=>board.classList.toggle('moving',el('move').checked);
+    function mode(){
+      const moving=el('move').checked;
+      board.classList.toggle('moving',moving);el('steps').hidden=!moving;
+      note(moving?'좌우 이동 · 0초에서 시작하는 트랙은 오른쪽으로 먼저 옮기세요.':'파형을 드래그해 구간을 선택하세요.');
+    }
+    el('move').onchange=mode;
+    for(const [id,dir] of [['earlier',-1],['later',1]])el(id).onclick=()=>{
+      if(!row()||!el('move').checked)return;
+      const lead=row().lead||0,x=clamp(lead+dir*rate/10,0,limit-row().audio.length+lead);
+      if(x===lead){note(dir<0?'이미 0초에서 시작합니다.':'6분 길이 제한에 도달했습니다.');return;}
+      run('move',x);
+    };
     el('zoom').onchange=()=>{board.style.width=Number(el('zoom').value)*100+'%';render();};
-    return {update,reset(){ed=editor();active=a=b=0;drag=null;note('파형을 드래그해 구간을 선택하세요.');render();}};
+    return {update,syncLevel,reset(){ed=editor();active=a=b=0;drag=null;mode();render();}};
   }
   return {mount,editor};
 })();

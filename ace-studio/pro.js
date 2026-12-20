@@ -312,11 +312,18 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
     a.href=URL.createObjectURL(blob);a.download=file;a.hidden=false;
     if(id==='link'){masterFile=blob;masterTitle=name;$('preview').src=a.href;$('output').hidden=false;}
   }
-  let timeline;
+  let timeline,monitor;
+  const levels=new WeakMap();
+  $('monitor').oninput=()=>{
+    const percent=Number($('monitor').value);
+    $('percent').textContent=percent+'%';
+    monitor?.gain.setTargetAtTime(percent/100,ctx.currentTime,.012);
+  };
   if(typeof StudioTimeline!=='undefined'){
     timeline=StudioTimeline.mount({
       get:()=>rows,locked:()=>busy,stop:()=>{pause();$('preview').pause();},
-      seek:t=>{pos=t;showTime();},change:changed
+      seek:t=>{pos=t;showTime();},change:changed,
+      onLevel:r=>{levels.get(r)?.();changed();}
     });
     document.getElementById('tl-panel').hidden=false;
   }
@@ -352,7 +359,8 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
       if(!ctx){
         ctx=new AudioContext({sampleRate:sr});meter=ctx.createAnalyser();
         const safety=ctx.createDynamicsCompressor();safety.threshold.value=-3;safety.ratio.value=16;safety.knee.value=1;
-        meter.connect(safety);safety.connect(ctx.destination);
+        monitor=ctx.createGain();monitor.gain.value=Number($('monitor').value)/100;
+        meter.connect(safety);safety.connect(monitor);monitor.connect(ctx.destination);
       }
       await ctx.resume();
       if(transport||busy||!rows.length)return;
@@ -395,7 +403,8 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
         l.textContent=label;input.type='range';input.min=min;input.max=max;input.value=r[key];
         input.setAttribute('aria-label',r.name+' '+label);
         const paint=()=>{o.textContent=key==='pan'?(r.pan===0?'중앙':(r.pan<0?'L ':'R ')+Math.abs(r.pan)):r[key]+unit;};
-        input.oninput=()=>{r[key]=Number(input.value);paint();changed();};
+        if(key==='level')levels.set(r,()=>{input.value=r.level;paint();});
+        input.oninput=()=>{r[key]=Number(input.value);paint();if(key==='level')timeline?.syncLevel();changed();};
         paint();l.append(o,input);parent.append(l);
       }
       slider(el,'level','음량',-48,6,' dB');slider(el,'pan','팬',-100,100,'');

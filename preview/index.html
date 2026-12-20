@@ -66,6 +66,14 @@ summary{cursor:pointer}
 .tl-lane canvas{position:absolute;top:0;left:0;height:100%;pointer-events:none}
 .tl-lane span{position:sticky;left:4px;background:#09131ecf;color:#fff;padding:2px 5px;font-size:12px;pointer-events:none}
 #tl-board.moving .tl-lane{cursor:grab}
+#tl-board.moving .tl-lane:active{cursor:grabbing}
+#tl-board.moving .tl-lane canvas{box-shadow:inset 3px 0 #ffcb66}
+#tl-board.moving #tl-selection{display:none}
+#tl-panel .check:has(#tl-move:checked){color:#ffcb66;font-weight:bold}
+#pro .mg-volume{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+#pro .mg-volume input{width:clamp(110px,28vw,300px);accent-color:var(--accent);padding:0}
+#pro .mg-volume output{min-width:55px;font-variant-numeric:tabular-nums}
+#tl-steps[hidden]{display:none}
 #tl-cursor,#tl-selection{pointer-events:none;position:absolute;top:0;bottom:0;z-index:2}
 #tl-cursor{background:#ffcb66;width:2px;z-index:3}
 #tl-selection{background:#7baaff55;box-shadow:inset 1px 0 #abcaff,inset -1px 0 #abcaff}
@@ -198,13 +206,16 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <div class="pro-transport">
 <div class="row"><button id="pro-play" class="primary">▶ 재생</button><button id="pro-stop">처음으로</button>
 <output id="pro-time"></output><meter id="pro-meter" min="0" max="1" high=".88" optimum=".35" aria-label="출력 레벨"></meter></div>
-<input type="range" id="pro-seek" min="0" max="1" value="0" step=".01" aria-label="재생 위치"></div>
+<input type="range" id="pro-seek" min="0" max="1" value="0" step=".01" aria-label="재생 위치">
+<label class="mg-volume">재생 음량<input id="pro-monitor" type="range" min="0" max="100" value="100"><output id="pro-percent">100%</output><small>듣기에만 적용</small></label></div>
 <section id="tl-panel" hidden aria-label="멀티트랙 파형 편집">
 <h3>파형 편집</h3>
 <div class="row"><select id="tl-track" aria-label="편집할 트랙"></select>
 <label class="check"><input type="checkbox" id="tl-move">트랙 이동 모드</label>
 <label>확대<select id="tl-zoom"><option value="1">전체</option><option value="2">2배</option><option value="4">4배</option><option value="8">8배</option></select></label>
 <button id="tl-undo">↶ 실행 취소</button><button id="tl-redo">↷ 다시 실행</button></div>
+<label class="mg-volume">선택 트랙 음량<input id="tl-level" type="range" min="-48" max="6" value="-6"><output id="tl-db"></output><small>믹스에도 적용</small></label>
+<div class="row" id="tl-steps" hidden><button type="button" id="tl-earlier">← 0.1초</button><button type="button" id="tl-later">0.1초 →</button><output id="tl-position"></output><small>파형을 좌우로 끌어 시작 위치를 맞추세요.</small></div>
 <div id="tl-scroll"><div id="tl-board"><div id="tl-cursor"></div><div id="tl-selection"></div></div></div>
 <div class="row"><button id="tl-cut">잘라내기</button><button id="tl-copy">복사</button><button id="tl-paste">붙여넣기</button><button id="tl-in">페이드인</button><button id="tl-out">페이드아웃</button></div>
 <p id="tl-status" role="status"></p>
@@ -256,8 +267,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <p>Windows 10·11 x64용 미서명 시험판입니다. 게시자 확인 경고가 표시될 수 있습니다. 설치 전 출처와 파일 해시를 확인하세요.</p>
 <details><summary>설치 요건과 파일 확인</summary>
 <p>편집에는 uv 또는 Python 3 실행기가 필요합니다. AI 작곡에는 uv와 ACE-Step 1.5, 음성 변환에는 Applio가 별도로 필요합니다. 엔진과 모델은 설치 파일에 포함되지 않습니다. Windows 실기 검증은 진행 전입니다.</p>
-<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122006입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
-<code>SHA-256<br>6293adc590e32ba0ca1b2b09c6364febced34588fe59287401248dc3ccfdf33c</code>
+<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122007입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
+<code>SHA-256<br>07f5b767ea1b66097925c0581515cf424c84fdc7b650276e1403f31365c3d533</code>
 </details>
 </section>
 <footer>공개 시험판 · 회원가입 및 결제 없음 · 본인 소유 또는 사용을 허락받은 음원만 편집하세요. 외부 악기 샘플은 별도 선택 시에만 요청합니다. 음원과 프로젝트는 서버에 업로드하지 않습니다.</footer></main>
