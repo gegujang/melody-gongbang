@@ -1,0 +1,92 @@
+const assert=require('node:assert/strict');
+const fs=require('fs'),vm=require('vm');
+const js=fs.readFileSync(__dirname+'/../studio.js','utf8');
+const html=fs.readFileSync(__dirname+'/../index.html','utf8');
+const elements={}, blobs=new Map();
+let blobSeq=0,job=0,lastDownload,clipboard;
+class El{
+ constructor(tag='div'){this.tagName=tag;this.children=[];this.events={};this.dataset={};this.attrs={};this.value='';this.hidden=false;this.paused=true;this.className='';this.textContent='';this.classList={toggle:(k,b)=>{this[k]=b}};}
+ addEventListener(k,fn){(this.events[k]??=[]).push(fn);}
+ dispatch(k,e={}){for(const f of this.events[k]||[])f(e);}
+ add(x){this.append(x)}
+ append(...xs){for(const x of xs){this.children.push(x);x.parent=this;}}
+ prepend(x){this.children.unshift(x);x.parent=this;}
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this)}
+ setAttribute(k,v){this.attrs[k]=v;}
+ removeAttribute(k){delete this.attrs[k];delete this[k];}
+ pause(){this.paused=true;}
+ load(){}
+ click(){if(this.tagName==='a')lastDownload=blobs.get(this.href);this.dispatch('click',{target:this});}
+}
+for(const m of html.matchAll(/id="([^"]+)"/g))elements[m[1]]=new El();
+const vals={model:'acestep-v15-turbo',bpm:'70',duration:'220',prompt:'first prompt',lyrics:'첫 가사 <b>그대로</b>',voice:'male',key:'G Major',format:'wav',language:'ko',title:'첫 곡',endpoint:'http://127.0.0.1:8765/api',token:''};
+Object.entries(vals).forEach(([k,v])=>elements[k].value=v);elements.thinking.checked=false;
+const body=new El('body');
+const response=(obj)=>({ok:true,json:async()=>obj});
+class FakeURL extends URL{static createObjectURL(b){const u='blob:fake/'+(++blobSeq);blobs.set(u,b);return u;}static revokeObjectURL(u){blobs.delete(u)}}
+const context={document:{getElementById:k=>elements[k],querySelector:()=>new El('a'),createElement:t=>new El(t),body},window:{addEventListener(){},confirm:()=>true},location:{hostname:'127.0.0.1',port:'8765',origin:'http://127.0.0.1:8765'},Option:class{},URL:FakeURL,AbortController,Blob,File:require('node:buffer').File,navigator:{clipboard:{writeText:async t=>{clipboard=t}}},setTimeout:(fn,ms)=>{if(ms===2500)queueMicrotask(fn);return 1;},clearTimeout(){},fetch:async (url,opts)=>{
+ const p=new URL(url).pathname;
+ if(p.endsWith('/health'))return response({code:200,data:{models_initialized:true,loaded_model:'acestep-v15-turbo'}});
+ if(p.endsWith('/v1/models'))return response({object:'list',data:[]});
+ if(p.endsWith('/release_task'))return response({code:200,data:{task_id:'job'+(++job)}});
+ if(p.endsWith('/query_result'))return response({code:200,data:[{task_id:JSON.parse(opts.body).task_id_list[0],status:1,result:[{file:'/v1/audio?path=abc',dit_model:'acestep-v15-turbo',metas:{bpm:70,keyscale:'G Major'}}]}]});
+ if(p.endsWith('/v1/audio'))return {ok:true,blob:async()=>new Blob(['test'])};
+ throw Error('unexpected request '+url);
+}};
+// Minimal asynchronous IndexedDB test double: transaction completes after request.
+const database=new Map();
+let failWrites=false;
+const indexedDB={open(){
+ const req={};
+ queueMicrotask(()=>{req.result={
+  objectStoreNames:{contains:()=>true},close(){},
+  transaction(){
+   const tx={};
+   tx.objectStore=()=>({
+    getAll(){return op(()=>Array.from(database.values()));},
+    put(value){return op(()=>{if(failWrites)throw Error('quota');database.set(value.id,value);return value.id;});},
+    delete(id){return op(()=>database.delete(id));}
+   });
+   function op(fn){const request={};queueMicrotask(()=>{try{request.result=fn();tx.oncomplete?.();}catch(e){tx.error=e;request.error=e;tx.onabort?.();}});return request;}
+   return tx;
+  }
+ };req.onsuccess?.();});
+ return req;
+}};
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function resetElements(){
+ for(const m of html.matchAll(/id="([^"]+)"/g))elements[m[1]]=new El();
+ Object.entries(vals).forEach(([k,v])=>elements[k].value=v);elements.thinking.checked=false;
+}
+function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
+(async()=>{
+ boot();await tick();
+ await elements.connect.onclick();
+ assert.equal(elements.generate.disabled,false);
+ await elements.song.onsubmit({preventDefault(){}});
+ assert.equal(elements.resultCount.textContent,'1곡');assert.equal(database.size,1);
+ const first=[...database.values()][0];assert.equal(first.request.lyrics,vals.lyrics);assert.equal(await first.blob.text(),'test');
+ elements.title.value='두번째 곡';elements.prompt.value='second prompt';elements.lyrics.value='두번째 가사';
+ await elements.song.onsubmit({preventDefault(){}});
+ assert.equal(database.size,2);assert.equal(elements.resultCount.textContent,'2곡');
+ boot();await tick(); // fresh JS context, same mock backing store, no API connection
+ assert.equal(elements.resultCount.textContent,'2곡');assert.match(elements.libraryStatus.textContent,/2곡 저장됨/);
+ const old=elements.results.children.find(a=>a.children[0].textContent.startsWith('첫 곡'));
+ old.children[0].click();assert.equal(elements.detailLyrics.textContent,vals.lyrics);
+ const newer=elements.results.children.find(a=>a.children[0].textContent.startsWith('두번째 곡'));
+ newer.children[2].dispatch('play');assert.equal(elements.detailLyrics.textContent,'두번째 가사');
+ elements.saveDetail.click();const detail=JSON.parse(await lastDownload.text());assert.equal(detail.request.lyrics,'두번째 가사');
+ newer.children[3].children[1].click();await tick();assert.equal(database.size,1);assert.equal(elements.resultCount.textContent,'1곡');
+ boot();await tick();assert.equal(elements.resultCount.textContent,'1곡');assert.equal(elements.detailLyrics.textContent,vals.lyrics);
+ await elements.connect.onclick();failWrites=true;
+ await elements.song.onsubmit({preventDefault(){}});
+ assert.equal(database.size,1);assert.equal(elements.resultCount.textContent,'2곡');assert.match(elements.libraryStatus.textContent,/1곡 미저장/);
+ const before=job;elements['flow-enabled'].checked=true;
+ elements['flow-frame'].contentWindow={reserveLocalMix(){throw Error('missing models');}};
+ await elements.song.onsubmit({preventDefault(){}});assert.equal(job,before);
+ let handed=false,released=false;
+ elements['flow-frame'].contentWindow={reserveLocalMix(signal,progress){return {async process(file){assert.equal(file.type,'audio/wav');assert.equal(await file.text(),'test');handed=true;progress('완료');},release(){released=true;}};}};
+ await elements.song.onsubmit({preventDefault(){}});assert(handed&&released,elements.progress.textContent);assert.equal(job,before+1);
+ console.log('PASS: studio preflight before submit and WAV handoff after original storage');
+ console.log('PASS: saved audio/metadata, reload without engine, track selection, JSON, persistent delete, quota failure session fallback.');
+})().catch(e=>{console.error(e);process.exitCode=1});
