@@ -26,15 +26,21 @@ function loadedModels(response, health={}) {
   }
   return [...ready];
 }
+function shiftKey(key,steps){
+  const scale='C C# D D# E F F# G G# A A# B'.split(' ');
+  const [root,...mode]=String(key).trim().split(/\s+/);
+  const idx=scale.indexOf(({Db:'C#',Eb:'D#',Gb:'F#',Ab:'G#',Bb:'A#'})[root]||root);
+  return idx<0?'조성 미확인':[scale[(idx+12+steps)%12],...mode].join(' ');
+}
 function payload(v) {
   if (!MODELS.includes(v.model)) throw Error('지원하지 않는 모델입니다.');
   const bpm=Number(v.bpm), duration=Number(v.duration);
   if (!Number.isInteger(bpm)||bpm<30||bpm>300||!Number.isFinite(duration)||duration<10||duration>600) throw Error('BPM 또는 길이를 확인하세요.');
   const prompt=v.prompt.trim(), lyrics=v.lyrics.trim();
-  const voices={male:'warm male mid-low range vocals',female:'female vocals',duet:'male and female duet vocals',instrumental:'instrumental only, no vocals'};
+  const voices={husky:'mature male bass-baritone, thick smoky rasp, resonant chest register, narrow low melody, restrained chorus',softbar:'gentle low male baritone, intimate chest voice, relaxed low register',male:'warm male mid-low range vocals',female:'female vocals',duet:'male and female duet vocals',instrumental:'instrumental only, no vocals'};
   if (!prompt || !voices[v.voice] || !['wav','flac','mp3'].includes(v.format)) throw Error('스타일, 보컬 또는 파일 형식을 확인하세요.');
   if (v.voice!=='instrumental'&&!lyrics) throw Error('보컬곡은 가사를 넣어주세요.');
-  return {prompt:prompt+', '+voices[v.voice],lyrics:v.voice==='instrumental'?'[Instrumental]':lyrics,model:v.model,bpm,key_scale:v.key,time_signature:'4',audio_duration:duration,vocal_language:v.language,audio_format:v.format,thinking:!!v.thinking,task_type:'text2music',batch_size:1,inference_steps:v.model.endsWith('turbo')?8:50,use_random_seed:true};
+  return {prompt:['husky','softbar'].includes(v.voice)?voices[v.voice]+', '+prompt:prompt+', '+voices[v.voice],lyrics:v.voice==='instrumental'?'[Instrumental]':lyrics,model:v.model,bpm,key_scale:v.key,time_signature:'4',audio_duration:duration,vocal_language:v.language,audio_format:v.format,thinking:!!v.thinking,task_type:'text2music',batch_size:1,inference_steps:v.model.endsWith('turbo')?8:50,use_random_seed:true};
 }
 function elapsedLabel(ms) {
   const sec=Math.max(0,Math.floor(ms/1000));
@@ -75,7 +81,7 @@ function validSavedSong(s) {
     s.blob&&typeof s.blob.size==='number'&&s.blob.size>0&&s.request&&typeof s.request.prompt==='string'&&
     typeof s.request.lyrics==='string'&&['wav','flac','mp3'].includes(s.request.audio_format));
 }
-if(typeof module!=='undefined') module.exports={apiBase,unwrap,loadedModels,payload,resultFiles,elapsedLabel,openSongLibrary,songLibraryOperation,validSavedSong};
+if(typeof module!=='undefined') module.exports={shiftKey,apiBase,unwrap,loadedModels,payload,resultFiles,elapsedLabel,openSongLibrary,songLibraryOperation,validSavedSong};
 if(typeof document!=='undefined') (()=>{
   const $=id=>document.getElementById(id), val=id=>$(id).value;
   let active=null, available=[], busy=false, controller=null, epoch=0, tracks=[], selectedTrack=null, sequence=0, libraryDb=null, libraryLoading=true;
@@ -83,7 +89,56 @@ if(typeof document!=='undefined') (()=>{
   $('key').value='G Major';
   if(location.hostname==='127.0.0.1'&&location.port==='8765') { $('endpoint').value=location.origin+'/api'; document.querySelector('header a').href='https://melodygongbang.com/'; }
   function status(id,msg,error=false){$(id).textContent=msg;$(id).dataset.error=String(error);}
-  function buttons(){const ready=active&&available.includes(val('model'));$('connect').disabled=busy;$('load').disabled=busy||!active||ready;$('generate').disabled=busy||!ready||libraryLoading;$('stop').disabled=!controller;$('model').disabled=busy;$('endpoint').disabled=busy;$('token').disabled=busy;$('modelState').textContent=ready?'선택 모델 준비 완료':active?'선택 모델을 불러오세요.':'엔진을 먼저 연결하세요.';}
+  const onPC=location.origin==='http://127.0.0.1:8765';
+  $('engine-options').open=!onPC;
+  function guidance(){
+    const n=Number(val('new-pitch'));
+    $('key-hint').textContent=n?'요청 조성 기준 '+val('key')+' → '+shiftKey(val('key'),n)+' · 반주 포함, 원곡 별도 보관':'보컬 스타일은 생성 요청이며 실제 음역은 달라질 수 있습니다.';
+
+    const song=val('voice')!=='instrumental', empty=!val('lyrics').trim();
+    $('lyrics').required=song;
+    $('lyric-tip').textContent=song?(empty?'필수 · 여기에 가사를 입력하세요':'입력됨'):'연주곡은 가사를 사용하지 않습니다';
+    $('example').hidden=!song||!empty;
+    $('choice').textContent=[$('model').selectedOptions?.[0]?.textContent,val('bpm')+' BPM',val('key'),$('language').selectedOptions?.[0]?.textContent,val('format').toUpperCase(),$('thinking').checked?'LM 사용':''].filter(Boolean).join(' · ');
+    if(active&&active.base!==location.origin+'/api')$('engine-options').open=true;
+    if(!busy){
+      const ready=active&&available.includes(val('model'));
+      $('modelState').textContent=!ready?(onPC?'준비 시 모델을 내려받을 수 있습니다':active?'세부 설정에서 모델을 불러오세요':'연결 설정에서 엔진을 연결하세요'):libraryLoading?'보관함 여는 중…':song&&empty?'가사를 입력하거나 시험 가사를 넣으세요':'작곡 준비 완료';
+    }
+  }
+  $('song').addEventListener('input',guidance);
+  $('song').addEventListener('change',guidance);
+  $('song').addEventListener('invalid',e=>{
+    if($('options').contains(e.target))$('options').open=true;
+  },true);
+  $('example').onclick=()=>{
+    if(val('lyrics').trim())return;
+    $('lyrics').value='[Verse]\n바람이 불어오는 길목에\n그대의 흔적이 남아 있어\n\n[Chorus]\n여전히 그 자리에서\n그대를 기다립니다';
+    guidance();$('lyrics').focus?.();
+  };
+  $('short').onclick=()=>{$('duration').value='30';};
+  $('full').onclick=()=>{$('duration').value='220';};
+  $('prepare').onclick=async()=>{
+    if(busy||!onPC)return;
+    if(val('endpoint')!==location.origin+'/api'){
+      $('engine-options').open=true;
+      status('connection','사용자 지정 주소는 연결 설정에서 직접 연결하세요.',true);return;
+    }
+    if(!active)await $('connect').onclick();
+    if(active&&!busy&&!available.includes(val('model')))await $('load').onclick();
+    if(!active||!available.includes(val('model')))$('engine-options').open=true;
+  };
+  function buttons(){
+    $('new-pitch').disabled=busy;
+    $('rekey').disabled=busy||libraryLoading||!selectedTrack;
+const ready=active&&available.includes(val('model'));$('connect').disabled=busy;$('load').disabled=busy||!active||ready;$('generate').disabled=busy||!ready||libraryLoading;$('stop').disabled=!controller;$('model').disabled=busy;$('endpoint').disabled=busy;$('token').disabled=busy;$('prepare').hidden=!onPC||!!ready;
+    $('prepare').disabled=busy;
+    $('prepare').textContent=busy?'준비 중…':'작곡 준비';
+    $('generate').hidden=onPC&&!ready;
+    $('stop').hidden=!controller;
+    if(busy)$('modelState').textContent='';
+    guidance();
+  }
   function reset(){active=null;available=[];status('connection','연결 정보가 변경되었습니다. 다시 연결을 확인하세요.');buttons();}
   $('endpoint').addEventListener('input',reset);$('token').addEventListener('input',reset);$('model').addEventListener('change',buttons);
   async function request(config,path,body,signal,timeout=60000,blob=false,raw=false){
@@ -112,6 +167,9 @@ if(typeof document!=='undefined') (()=>{
   function selectTrack(track){
     if(!tracks.includes(track))return;
     selectedTrack=track;
+    $('rekey').disabled=busy||libraryLoading;
+    $('rekey').textContent=track.request.transpose?'원곡 선택 후 보정 가능':'재작곡 없이 보정본 만들기';
+
     for(const t of tracks){
       t.article.classList.toggle('selected',t===track);
       t.button.setAttribute('aria-pressed',String(t===track));
@@ -142,7 +200,7 @@ if(typeof document!=='undefined') (()=>{
     track.audio.pause();track.audio.removeAttribute('src');track.audio.load();
     URL.revokeObjectURL(track.url);track.article.remove();tracks.splice(idx,1);
     if(selectedTrack===track){
-      selectedTrack=null;
+      selectedTrack=null;$('rekey').disabled=true;
       if(tracks.length)selectTrack(tracks[Math.min(idx,tracks.length-1)]);
     }
     refreshResults();
@@ -233,8 +291,54 @@ if(typeof document!=='undefined') (()=>{
   });
   window.addEventListener('pagehide',e=>{if(!e.persisted)tracks.forEach(t=>URL.revokeObjectURL(t.url));});
   refreshResults();
+  async function transposeTrack(record,steps,signal){
+    if(!steps)return record.blob;
+    if(record.blob.size>160*1024*1024)throw Error('음높이 조절은 160MB 이하만 가능합니다.');
+    const context=new OfflineAudioContext(2,1,48000);
+    const buffer=await context.decodeAudioData(await record.blob.arrayBuffer());
+    signal.throwIfAborted();
+    if(buffer.duration>360||buffer.numberOfChannels>2)throw Error('6분 이내 모노·스테레오 음원을 선택하세요.');
+    const left=buffer.getChannelData(0),right=buffer.getChannelData(buffer.numberOfChannels-1);
+    const samples=new Float32Array(left.length*2);
+    for(let i=0;i<left.length;i++){samples[i*2]=left[i];samples[2*i+1]=right[i];}
+    const {wav,engine}=await new Promise((resolve,reject)=>{
+      const worker=new Worker('pitch.js');
+      function end(err,data){worker.terminate();signal.removeEventListener('abort',abort);err?reject(err):resolve(data);}
+      function abort(){end(Error('중단'));}
+      signal.addEventListener('abort',abort,{once:true});
+      worker.onerror=()=>end(Error('음높이 모듈을 불러올 수 없습니다. 새 버전 폴더에서 실행하세요.'));
+      worker.onmessage=({data})=>end(data.error?Error(data.error):null,data);
+      worker.postMessage({samples,steps,local:onPC},[samples.buffer]);
+    });
+    signal.throwIfAborted();
+    const blob=new Blob([wav],{type:'audio/wav'});
+    const key=shiftKey(record.key,steps);
+    const request={...record.request,audio_format:'wav',key_scale:key,source_id:record.id,transpose:steps,pitch_engine:engine,source_key:record.key};
+    await addTrack({...record,id:newTrackId(),blob,request,key,name:record.name+' ('+steps+'반음)',createdAt:new Date().toISOString()});
+    return blob;
+  }
+  $('rekey').onclick=async()=>{
+    const t=selectedTrack;
+    if(!t||busy||libraryLoading)return;
+    const steps=Number(val('existing-pitch'));
+    if(t.request.transpose){status('pitch-status','중복 변환을 피하려면 원곡을 선택하세요.',true);return;}
+    busy=true;controller=new AbortController();buttons();
+    status('pitch-status',t.name+' · 음높이 조절 중…');
+    try{
+      await transposeTrack(recordFromTrack(t),steps,controller.signal);
+      status('pitch-status','보관함에 별도로 추가했습니다. 두 곡의 재생 버튼으로 비교하세요.');
+    }catch(e){status('pitch-status',e.message,true);}
+    finally{controller=null;busy=false;buttons();}
+  };
   restoreLibrary();
   const chain=$('flow-enabled'),frame=$('flow-frame'),loopback=location.origin==='http://127.0.0.1:8765';
+  frame.addEventListener('load',()=>{
+    if(!loopback||!frame.contentDocument?.querySelector('main'))return;
+    const body=frame.contentDocument.body;
+    const fit=()=>{if(!chain.checked)return;frame.style.height=(Math.ceil(body.getBoundingClientRect().height)+32)+'px';};
+    if(typeof ResizeObserver==='function')new ResizeObserver(fit).observe(body);
+    fit();
+  });
   $('flow-box').hidden=!loopback;
   chain.checked=false;
   chain.addEventListener('change',()=>{
@@ -243,10 +347,13 @@ if(typeof document!=='undefined') (()=>{
     $('generate').textContent=chain.checked?'작곡부터 마스터링까지 시작':'AI 작곡 시작';
   });
   $('song').onsubmit=async e=>{e.preventDefault();if(!active||busy||libraryLoading||!available.includes(val('model')))return;let body;try{body=payload(Object.fromEntries(['model','prompt','lyrics','bpm','duration','key','voice','language','format'].map(k=>[k,val(k)]).concat([['thinking',$('thinking').checked]])));}catch(err){status('progress',err.message,true);return;}
+    const steps=Number(val('new-pitch'));
+    if(steps&&body.audio_duration>360){status('progress','음높이 조절은 최대 360초까지 가능합니다.',true);return;}
     const config=active, name=val('title').trim()||'MelodyGongbang', id=++epoch;busy=true;controller=new AbortController();const signal=controller.signal, startedAt=Date.now();buttons();status('progress','작곡 요청 중…');
     let task=null,originalReady=false;chain.disabled=true;
     try{
       if(chain.checked){
+        if(body.audio_format!=='wav')$('options').open=true;
         if(!loopback||config.base!==location.origin+'/api')throw Error('일괄 제작은 PC 로컬 ACE-Step 연결만 지원합니다.');
         if(body.audio_format!=='wav'||val('voice')==='instrumental'||body.audio_duration>360)throw Error('보컬 곡, WAV, 360초 이하를 선택하세요.');
         if(!frame.contentWindow?.reserveLocalMix)throw Error('보컬 설정 화면이 준비되지 않았습니다. 다시 확인하세요.');
@@ -259,13 +366,16 @@ if(typeof document!=='undefined') (()=>{
         const b=await request(config,file.path,undefined,signal,180000,true);
         if(!b.size)throw Error('빈 오디오 파일입니다.');
         if(id!==epoch||signal.aborted)throw Error('중단');
-        await addTrack({id:newTrackId(),name:name+' · '+(i+1),model:file.model,bpm:file.metas.bpm??body.bpm,key:file.metas.keyscale??body.key_scale,blob:b,request:body,createdAt:new Date().toISOString(),elapsedMs:Date.now()-startedAt});
-        if(task&&i===0){
-          originalReady=true;
-          await task.process(new File([b],safeName(name)+'.wav',{type:'audio/wav'}));
-        }
+        const original={id:newTrackId(),name:name+' · '+(i+1),model:file.model,bpm:file.metas.bpm??body.bpm,key:file.metas.keyscale??body.key_scale,blob:b,request:body,createdAt:new Date().toISOString(),elapsedMs:Date.now()-startedAt};
+        await addTrack(original);
+        originalReady=true;
+        signal.throwIfAborted();
+        if(steps)status('progress','곡 전체 '+steps+'반음 조절 중 · 원곡 보관 완료');
+        const audio=await transposeTrack(original,steps,signal);
+        signal.throwIfAborted();
+        if(task&&i===0)await task.process(new File([audio],safeName(name)+'.wav',{type:'audio/wav'}));
       }
-      if(!task)status('progress','생성 완료 · '+files.length+'곡 · 소요 '+elapsedLabel(Date.now()-startedAt));
+      if(!task)status('progress',(steps?'원곡과 보정본 생성 완료 · ':'생성 완료 · ')+files.length+'곡 · 소요 '+elapsedLabel(Date.now()-startedAt));
     }catch(err){if(!signal.aborted)status('progress',(originalReady?'원곡은 생성 결과에 있습니다. ':'생성 실패 · ')+err.message,true);refreshResults();}finally{task?.release();chain.disabled=false;controller=null;busy=false;buttons();}};
   buttons();
 })();
