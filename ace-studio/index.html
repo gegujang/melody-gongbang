@@ -56,7 +56,8 @@ summary{cursor:pointer}
 #tl-panel select,#tl-panel input[type=number]{width:auto;max-width:100%}
 #tl-panel button{padding:8px 11px;font-size:14px}
 #tl-panel h3{margin:0 0 10px}
-#tl-scroll{overflow-x:auto;margin:10px 0}
+#tl-scroll{width:100%;max-width:100%;min-width:0;contain:inline-size;overflow-x:auto;overflow-anchor:none;scroll-behavior:auto;margin:10px 0}
+#tl-follow{color:var(--accent);font-size:13px;font-weight:500}
 #tl-board{position:relative;overflow:hidden;background:#0d1420}
 .tl-ruler{display:flex;justify-content:space-between;font-size:11px;color:#b1c1da;padding:4px 0}
 .tl-lane{position:relative;height:68px;overflow:hidden;touch-action:none;cursor:crosshair;user-select:none;border-bottom:2px solid #0d1420}
@@ -216,7 +217,7 @@ main[data-room] #song-library{scroll-margin-top:155px}
 <input type="range" id="pro-seek" min="0" max="1" value="0" step=".01" aria-label="재생 위치">
 <label class="mg-volume">재생 음량<input id="pro-monitor" type="range" min="0" max="100" value="100"><output id="pro-percent">100%</output><small>듣기에만 적용</small></label></div>
 <section id="tl-panel" hidden aria-label="멀티트랙 파형 편집">
-<h3>파형 편집</h3>
+<h3>파형 편집 <span id="tl-follow">확대 시 자동 따라가기 · 2026122009</span></h3>
 <div class="row"><select id="tl-track" aria-label="편집할 트랙"></select>
 <label class="check"><input type="checkbox" id="tl-move">트랙 이동 모드</label>
 <label>확대<select id="tl-zoom"><option value="1">전체</option><option value="2">2배</option><option value="4">4배</option><option value="8">8배</option></select></label>
@@ -313,4 +314,4 @@ main[data-room] #song-library{scroll-margin-top:155px}
 </div><p id="detail-feedback" role="status"></p>
 </div>
 </aside>
-</div></div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="production.js"></script><script src="piano.js"></script><script src="timeline.js"></script><script src="pro.js"></script><script src="cubase.js"></script><script src="studio.js"></script></body></html>
+</div></div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="production.js"></script><script src="piano.js"></script><script src="timeline.js?v=2026122009"></script><script src="pro.js"></script><script src="cubase.js"></script><script src="studio.js"></script></body></html>

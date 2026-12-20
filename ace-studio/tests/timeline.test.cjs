@@ -68,23 +68,23 @@ const read=(r,c=0)=>Array.from(r.audio.getChannelData(c));
   const view=el('scroll'),board=el('board');
   const at=fraction=>ui.update(track.audio.length*fraction/44100);
   for(const zoom of [1,2,4,8]){
-    view.clientWidth=500;view.scrollLeft=0;board.clientWidth=zoom*500;
+    view.clientWidth=500;view.scrollLeft=0;view.scrollWidth=zoom*500;
     el('zoom').value=String(zoom);at(0);el('zoom').onchange();
     for(let i=0;i<=1000;i++){
       at(i/1000);
-      const x=Math.min(board.clientWidth*i/1000,board.clientWidth-2)-view.scrollLeft;
-      assert(x>=0&&x<=498,'cursor outside viewport at '+i+' zoom '+zoom);
+      const x=Math.min(view.scrollWidth*i/1000,view.scrollWidth-2)-view.scrollLeft;
+      assert(Math.abs(parseFloat(el('cursor').style.left)-view.scrollLeft-x)<.01);assert(x>=0&&x<=498,'cursor outside viewport at '+i+' zoom '+zoom);
     }
-    assert.equal(view.scrollLeft,board.clientWidth-500);
-    at(.1);assert.equal(view.scrollLeft,Math.max(0,zoom*50-300));
+    assert.equal(view.scrollLeft,view.scrollWidth-500);
+    at(.1);assert.equal(view.scrollLeft,Math.max(0,zoom*50-250));
     at(0);assert.equal(view.scrollLeft,0);
   }
-  at(.5);assert.equal(view.scrollLeft,1700);
-  view.clientWidth=250;board.clientWidth=2000;resize();assert.equal(view.scrollLeft,850);
+  at(.5);assert.equal(view.scrollLeft,1750);
+  view.clientWidth=250;view.scrollWidth=2000;resize();assert.equal(view.scrollLeft,875);
   const held=board.children.at(-1);
-  held.onpointerdown(down);at(.85);assert.equal(view.scrollLeft,850);
-  held.onpointercancel();at(.85);assert.equal(view.scrollLeft,1550);
-  view.scrollLeft=1700;at(.5);assert.equal(view.scrollLeft,850);
+  held.onpointerdown(down);at(.85);assert.equal(view.scrollLeft,875);
+  held.onpointercancel();at(.85);assert.equal(view.scrollLeft,1575);
+  view.scrollLeft=1700;at(.5);assert.equal(view.scrollLeft,875);
   at(0);assert.equal(view.scrollLeft,0);
   console.log('PASS: playback follow at 1/2/4/8x, seek, rewind, resize and drag guard');
   console.log('PASS: pointer selection and move, mono/stereo edits, fade endpoints, history, MGP round trip');
