@@ -1,0 +1,109 @@
+'use strict';
+(()=>{
+  const $=id=>document.getElementById(id);
+  const pages={
+    score:['t1','노래 파일을 고르고 ‘악보 만들기’를 누르세요. 기본 AI 분리는 개인·비상업용이며 처음에 모델을 내려받습니다.'],
+    mix:['t2','보컬과 반주를 각각 넣으세요. 완성곡 한 파일만 넣으면 음량을 맞출 수 있어요.'],
+    player:['t3','노래나 반주 파일을 고른 뒤 반주기를 실행하세요.'],
+    arrange:['t4','MusicXML 또는 MIDI를 선택하세요. 노래 파일만 있다면 먼저 ‘노래 → 악보’에서 악보를 만드세요.'],
+    library:['t1','‘웹 보관함’에서 노래를 고르고 ‘선택곡 열기’를 누르세요. 처음이라면 노래 파일을 넣고 ‘현재 파일 보관’을 누르세요.'],
+    help:['t1','아래 처음 사용 안내를 확인하고 노래 파일을 고르세요.'],
+    workshop:['t1','']
+  };
+  const guide={
+    compose:['AI 작곡','PC 작업실에서 AI 작곡을 누르고 가사와 장르를 입력하세요. 로컬 작곡에는 ACE-Step 1.5 엔진과 모델이 별도로 필요합니다.'],
+    voice:['목소리 대체','PC 작업실에서 곡을 선택하고 목소리 대체를 누르세요. Applio와 본인 또는 사용 허락을 받은 음성 모델이 필요합니다.'],
+    songs:['내 음악 작업실','저장한 노래는 웹 보관함에서, 여러 트랙을 편집한 작업은 믹스 프로젝트에서 열 수 있어요.']
+  };
+  function route(hash){
+    const key=hash.replace(/^#/,'')||'home';
+    const page=Object.hasOwn(pages,key)?pages[key]:null;
+    const info=Object.hasOwn(guide,key)?guide[key]:null;
+    return {key,page,info};
+  }
+  if(typeof module!=='undefined')module.exports={route};
+  if(typeof document==='undefined')return;
+  const home=$('mg-home'),dialog=$('mg-guide'),step=$('mg-step');
+  if(!home||!dialog)return;
+  // Keep IDs, attached events and previously selected files intact.
+  function fold(id,first,last,label){
+    const group=document.createElement('details'),summary=document.createElement('summary');
+    group.id=id;group.className='mg-fold';summary.textContent=label;
+    first.before(group);group.append(summary);
+    let n=first;
+    while(n){const next=n.nextElementSibling;group.append(n);if(n===last)break;n=next;}
+    return group;
+  }
+  const scoreSettings=fold('mg-score-options',$('o1audiorow'),$('o1title').closest('.row'),'음원 종류 · 가사 인식 · 음정 설정');
+  const mixSettings=fold('mg-mix-options',$('o2vd').closest('.row'),$('o2preset').closest('.row'),'음량 · 음색 · 마스터링 설정');
+  const lyrics=fold('mg-lyrics',$('o1lyrtext').closest('.lyrbox'),$('o1lyrtext').closest('.lyrbox'),'가사 입력 또는 확인 (선택)');
+  let selected=false;
+  const workTitle='멜로디공방 · 음악 작업실',title=document.title;
+  function show(){
+    const {page,info,key}=route(location.hash);
+    document.body.classList.toggle('mg-front',!page);
+    document.body.classList.toggle('mg-work',!!page);
+    home.hidden=!!page;
+    document.title=page?workTitle:title;
+    if(dialog.open&&!info)dialog.close();
+    if(info){
+      $('mg-dialog-title').textContent=info[0];
+      $('mg-desc').textContent=info[1];
+      $('mg-pc').hidden=key==='songs';$('mg-links').hidden=key!=='songs';
+      $('mg-other').hidden=key!=='compose';
+      if(!dialog.open)dialog.showModal();
+    }else if(page){
+      const tab=key==='workshop'?document.querySelector('#tabs .on')?.dataset.tab||'t1':page[0];
+      if(typeof App!=='undefined')App.showTab(tab);
+      else $(tab).classList.add('on');
+      if(key==='workshop'){scoreSettings.open=mixSettings.open=lyrics.open=true;}
+      if(key==='score'&&!$('o1lyrtext').value){scoreSettings.open=lyrics.open=false;}
+      if(key==='mix')mixSettings.open=false;
+      if(key==='help'){$('firstUse').classList.add('mg-help');$('firstUse').style.display='';}
+      if($('o1lyrtext').value)lyrics.open=true;
+      step.textContent=page[1];
+      if(key==='library'&&!$('shared-songs'))step.textContent='웹 보관함을 열 수 없습니다. 브라우저 저장소 권한을 확인하세요.';
+      window.scrollTo(0,0);
+      if(key==='library')$('shared-songs')?.focus({preventScroll:true});
+      else $('mg-return').focus({preventScroll:true});
+    }else{
+      window.scrollTo(0,0);
+      if(key==='home'&&location.hash)$('mg-tasks').focus({preventScroll:true});
+    }
+  }
+  dialog.addEventListener('close',()=>{
+    if(route(location.hash).info)history.replaceState(null,'','#home');
+  });
+  dialog.addEventListener('click',e=>{
+    if(e.target===dialog){
+      const r=dialog.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
+    }
+  });
+  $('mg-open').disabled=false;
+  $('mg-open').onclick=()=>{
+    if($('f1n').textContent.trim()||$('f1xn').textContent.trim()){
+      location.hash='score';return;
+    }
+    selected=true;$('f1').click();
+  };
+  $('f1').addEventListener('cancel',()=>{selected=false;});
+  $('f1').addEventListener('change',()=>{
+    if(selected&&$('f1').files.length&&!home.hidden)location.hash='score';
+    selected=false;
+  });
+  function rememberTab(id){
+    const entry=Object.entries(pages).find(([,v])=>v[0]===id);
+    if(entry){step.textContent=entry[1][1];history.replaceState(null,'','#'+entry[0]);}
+  }
+  for(const b of document.querySelectorAll('#tabs button[data-tab]'))b.addEventListener('click',()=>rememberTab(b.dataset.tab));
+  for(const [id,tab] of [['b1to3','t3'],['b1to4','t4']])$(id).addEventListener('click',()=>rememberTab(tab));
+  $('firstUseAgain').addEventListener('click',e=>{e.preventDefault();$('firstUse').classList.add('mg-help');});
+  $('firstUseOk').addEventListener('click',()=>$('firstUse').classList.remove('mg-help'));
+  $('f1').addEventListener('change',()=>{
+    if($('o1lyrtext').value)lyrics.open=true;
+    if(location.hash==='#library')step.textContent='파일을 확인한 뒤 악보 만들기를 누르세요.';
+  });
+  window.addEventListener('hashchange',show);
+  window.addEventListener('DOMContentLoaded',show);
+})();

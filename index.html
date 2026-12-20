@@ -1,14 +1,77 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>멜로디공방</title>
-<meta name="description" content="노래 파일로 악보 만들기, 보컬·반주 나누기, 믹스·마스터링, 반주기 — 모두 내 컴퓨터 안에서">
+<title>멜로디공방 | 노래로 악보 만들기 · 자동 편곡 · AI 작곡</title>
+<meta name="description" content="MP3·WAV로 악보를 만들고 MIDI로 반주를 편곡하세요. 웹 믹싱, 반주기, Windows용 AI 작곡과 목소리 대체를 안내합니다.">
 <script>window.coi={coepCredentialless:()=>!!(window.chrome||window.netscape),quiet:true};</script>
 <script src="coi-serviceworker.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Music&family=Noto+Sans+KR:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="home.css">
 </head><body>
-<header><h1>🎼 멜로디공방 <small style="font-size:.55em;opacity:.85">작업실</small></h1><span class="sub">노래 파일로 악보·반주·믹스를 만드는 작업실</span><a class="btn" href="./preview/" style="text-decoration:none;font-size:.88rem;padding:7px 12px;background:#83f4d5;color:#12312d;border-color:#83f4d5">공개 시험판 · PC 설치</a><a class="btn" href="./original/" style="text-decoration:none;font-size:.85rem;padding:6px 10px" title="당초 모델(v1) 열기">📁 당초 모델(v1)</a><a class="btn" href="./ace-studio/" style="text-decoration:none;font-size:.85rem;padding:6px 10px">AI 작곡 · ACE-Step</a><a class="btn" href="./ace-studio/voice.html" style="text-decoration:none;font-size:.85rem;padding:6px 10px;color:#fff;background:#0f766e;border-color:#0f766e" title="개인 목소리 학습 및 보컬 대체 안내">개인 AI 보컬 · 목소리 대체</a><span class="env" id="envBadge">확인 중…</span></header>
+<!-- home-start -->
+<script>document.body.classList.add('mg-front')</script>
+<div id="mg-home" hidden>
+  <div class="mg-wrap">
+    <div class="mg-top">
+      <a href="#home" class="mg-logo"><svg aria-hidden="true" viewBox="0 0 40 40"><rect width="40" height="40" rx="13" fill="#116353"/><path d="M8 18v5m6-12v19m6-15v11m6-17v20m6-13v7" stroke="#c4f6cc" stroke-width="3" stroke-linecap="round"/></svg>멜로디공방</a>
+      <div><a href="#workshop">기존 작업실</a><a class="mg-link" href="./preview/#install">PC 설치 안내</a></div>
+    </div>
+    <div class="mg-hero">
+      <div>
+        <p class="mg-kicker">MELODY GONGBANG</p>
+        <h1>내 노래로 만드는 악보와 반주</h1>
+        <p>노래 파일을 고르면 멜로디와 코드를 찾을 수 있어요.</p>
+        <button id="mg-open" type="button" disabled>노래 파일로 악보 만들기 <span aria-hidden="true">↗</span></button>
+
+        <small>MP3 · WAV · M4A · FLAC</small>
+      </div>
+      <svg class="mg-art" viewBox="0 0 360 250" aria-hidden="true">
+        <defs><linearGradient id="mg-disc" x2="1" y2="1"><stop stop-color="#2a5e59"/><stop offset=".5" stop-color="#0d292e"/><stop offset="1" stop-color="#336963"/></linearGradient></defs>
+        <g transform="rotate(9 190 125)">
+          <rect x="50" y="32" width="262" height="192" rx="20" fill="#102f30" opacity=".4"/>
+          <rect x="50" y="24" width="262" height="192" rx="20" fill="#ebedcc"/>
+          <circle cx="158" cy="120" r="86" fill="url(#mg-disc)"/>
+          <g stroke="#94c4ae" stroke-opacity=".24" fill="none"><circle cx="158" cy="120" r="79"/><circle cx="158" cy="120" r="74"/><circle cx="158" cy="120" r="69"/><circle cx="158" cy="120" r="64"/><circle cx="158" cy="120" r="59"/><circle cx="158" cy="120" r="54"/><circle cx="158" cy="120" r="49"/></g>
+          <circle cx="158" cy="120" r="35" fill="#ff997b"/><circle cx="158" cy="120" r="26" fill="none" stroke="#c76854"/><circle cx="158" cy="120" r="5" fill="#183e3d"/>
+          <circle cx="275" cy="60" r="17" fill="#8eaa91"/><path d="M275 60v65l-46 39" fill="none" stroke="#224849" stroke-width="7" stroke-linejoin="round"/><path d="M238 156l-18 16" stroke="#ff8f6e" stroke-width="15"/>
+          <circle cx="278" cy="190" r="10" fill="#126657"/><circle cx="250" cy="190" r="5" fill="#126657"/>
+        </g>
+      </svg>
+    </div>
+    <div class="mg-heading"><h2 tabindex="-1" id="mg-tasks">어떤 작업을 할까요?</h2><a href="#player">반주기 열기 →</a></div>
+    <div class="mg-grid">
+      <a href="#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small>PC 엔진 필요</small></a>
+      <a href="#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><span>노래에서 멜로디와 코드 찾기</span><small>웹에서 바로</small></a>
+      <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡</strong><span>악보나 MIDI로 악기 반주 만들기</span><small>웹에서 바로</small></a>
+      <a href="#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small>PC · Applio 필요</small></a>
+      <a href="#mix"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>보컬과 반주를 섞고 음량 맞추기</span><small>웹에서 바로</small></a>
+      <a href="#songs"><svg viewBox="0 0 24 24"><path d="M3 6V4h7l3 3h8v13H3zM3 10h18"/></svg><strong>내 음악 작업실</strong><span>저장한 곡이나 편집 프로젝트 열기</span><small>이 브라우저</small></a>
+    </div>
+    <div class="mg-bottom"><a href="#help">처음 사용 안내</a><span>멜로디공방 · 공개 시험판</span><a href="./preview/">멀티트랙 편집기</a><a href="./original/">이전 버전</a></div>
+  </div>
+</div>
+<dialog id="mg-guide" aria-labelledby="mg-dialog-title">
+  <form method="dialog"><button aria-label="닫기">×</button></form>
+  <h2 id="mg-dialog-title"></h2><p id="mg-desc"></p>
+  <div id="mg-pc">
+    <a class="mg-go" href="http://127.0.0.1:8765/" target="_blank" rel="noopener noreferrer">실행 중인 PC 작업실 열기 ↗</a>
+    <a href="./preview/#install">처음이라면 Windows 설치 안내 →</a>
+    <p>Windows 시작 메뉴에서 MelodyGongbang을 먼저 실행하세요. 곡과 모델은 PC에 보관됩니다.</p>
+  </div>
+  <div id="mg-links" hidden>
+    <a class="mg-go" href="#library">웹 보관함에서 노래 고르기</a>
+    <a href="./preview/#locker">저장한 믹스 프로젝트 열기 →</a>
+    <p>이 사이트와 브라우저에서 저장한 작업만 보입니다. PC 설치판의 곡은 PC 작업실에서 확인하세요.</p>
+  </div>
+  <a id="mg-other" href="./ace-studio/">직접 작곡 엔진을 연결하려면 →</a>
+</dialog>
+
+<script>document.getElementById('mg-home').hidden=false</script>
+<!-- home-end -->
+
+<noscript>음악 작업실을 사용하려면 브라우저에서 자바스크립트를 켜세요.</noscript>
+<header><!-- home-return --><a id="mg-return" href="#home">← 홈</a><!-- /home-return --><h1>🎼 멜로디공방 <small style="font-size:.55em;opacity:.85">작업실</small></h1><span class="sub">노래 파일로 악보·반주·믹스를 만드는 작업실</span><a class="btn" href="./preview/" style="text-decoration:none;font-size:.88rem;padding:7px 12px;background:#83f4d5;color:#12312d;border-color:#83f4d5">공개 시험판 · PC 설치</a><a class="btn" href="./original/" style="text-decoration:none;font-size:.85rem;padding:6px 10px" title="당초 모델(v1) 열기">📁 당초 모델(v1)</a><a class="btn" href="./ace-studio/" style="text-decoration:none;font-size:.85rem;padding:6px 10px">AI 작곡 · ACE-Step</a><a class="btn" href="./ace-studio/voice.html" style="text-decoration:none;font-size:.85rem;padding:6px 10px;color:#fff;background:#0f766e;border-color:#0f766e" title="개인 목소리 학습 및 보컬 대체 안내">개인 AI 보컬 · 목소리 대체</a><span class="env" id="envBadge">확인 중…</span></header>
 <nav id="tabs">
   <button data-tab="t1" class="on">① 노래 → 악보</button>
   <button data-tab="t2">② 믹스·마스터링</button>
@@ -16,6 +79,7 @@
   <button data-tab="t4">④ 악보 → 노래</button>
 </nav>
 <main>
+<div id="mg-step" class="noprint" role="status"></div>
 <div id="envNote"></div>
 <div class="firstuse noprint" id="firstUse" style="display:none">
   <h3>👋 처음 사용 안내</h3>
@@ -35,7 +99,7 @@
   <div class="noprint">
   <div class="t1grid"><div class="t1left">
   <div class="row duo">
-    <label class="drop field" id="d1"><input type="file" id="f1" accept="audio/*,.mp3,.wav,.m4a"><b>🎵 노래 파일 (MP3·WAV)</b><br>또는 여기로 끌어다 놓기<span class="fname" id="f1n"></span></label>
+    <label class="drop field" id="d1"><input type="file" id="f1" accept="audio/*,.mp3,.wav,.m4a,.flac"><b>🎵 노래 파일 (MP3·WAV)</b><br>또는 여기로 끌어다 놓기<span class="fname" id="f1n"></span></label>
     <label class="drop field" id="d1x"><input type="file" id="f1x" accept=".musicxml,.xml,.mxl"><b>🎼 MusicXML 악보 (선택)</b><br>capella·MuseScore 등에서 만든 악보<span class="fname" id="f1xn"></span></label>
   </div>
   <div class="note info" id="xmlNote" style="display:none"></div>
@@ -373,4 +437,5 @@
 <script src="studio_recovery.js"></script>
 <script src="app.js"></script>
 <script src="library-link.js"></script>
+<script src="home.js"></script>
 </body></html>
