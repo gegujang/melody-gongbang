@@ -22,6 +22,31 @@ assert.throws(()=>C.manifest(m,'task',stems,a.map(x=>({...x,url:a[0].url}))));
  assert(r.changes.some(c=>c.name==='C'));assert(r.changes.some(c=>c.name==='G'));
  assert(r.parts[1].notes.some(n=>n.pitch===69));
  assert.equal(Buffer.from(r.mid).readUInt16BE(10),3);
+ assert.deepEqual(C.arrangementFiles(r,'none'),[]);
+ const original=JSON.stringify(r.changes);
+ const versions=new Set();
+ for(const style of ['rock','folk','piano']){
+   const demo={bpm:70,seconds:24,changes:[{root:4,q:'',on:0,off:10},{on:10,off:12},{root:1,q:'m',on:12,off:24}]};
+   const parts=C.arrange(demo,style);
+   assert.deepEqual(parts.map(p=>p.channel),[0,1,2,9]);
+   for(const p of parts){
+     const prior=new Map();
+     for(const n of p.notes){
+       assert(n.on>=0&&n.off>n.on&&n.off<=24);
+       assert(n.off<=10||n.on>=12);
+       assert(n.on>=(prior.get(n.pitch)||0));prior.set(n.pitch,n.off);
+       if(p.channel!==9)assert((n.on<10?[4,8,11]:[1,4,8]).includes(n.pitch%12));
+     }
+   }
+   const files=C.arrangementFiles(demo,style);
+   assert.equal(files.length,6);
+   assert.equal(Buffer.from(files[0].data).readUInt16BE(10),5);
+   for(const file of files.slice(1,5))assert.equal(Buffer.from(file.data).readUInt16BE(10),2);
+   versions.add(JSON.stringify(parts));
+   C.arrange(r,style);
+ }
+ assert.equal(versions.size,3);assert.equal(JSON.stringify(r.changes),original);
+ console.log('PASS: independent 4-track arrangements, chord tones, rests, timing, no overlapping MIDI notes');
  assert((await StudioTracks.zipStore(C.guides(r,'test','test'))).size>250);
  console.log('PASS: 2/4/6 stem mapping, invalid paths, C/G chord guide, A4, MIDI, ZIP');
 })().catch(e=>{console.error(e);process.exitCode=1});
