@@ -24,10 +24,34 @@ const delay=()=>new Promise(r=>setTimeout(r,20));
  context.audio=new AudioBuffer({numberOfChannels:1,sampleRate:44100,length:4410});context.audio.data.fill(.1);
  vm.runInContext('DSP.decodeFile=async()=>audio;',context);
  el('pro-files').files=[{name:'Vocals',size:10}];await el('pro-files').onchange();
+ const gains=[],param=()=>({value:0,setTargetAtTime(v){this.value=v;}});
+ const node=extra=>({connect(){},disconnect(){},...extra});
+ context.AudioContext=class{
+   currentTime=0;sampleRate=44100;resume(){}
+   createGain(){const g=node({gain:param()});gains.push(g);return g;}
+   createAnalyser(){return node({getFloatTimeDomainData(){}});}
+   createBuffer(){return audioStub;}
+   createConvolver(){return node();}
+   createBufferSource(){return node({start(){},stop(){}});}
+   createBiquadFilter(){return node({frequency:param(),gain:param()});}
+   createDynamicsCompressor(){return node({threshold:param(),ratio:param(),knee:param(),attack:param(),release:param()});}
+   createStereoPanner(){return node({pan:param()});}
+ };
+ const audioStub={getChannelData:()=>new Float32Array(64000)};
+ document.querySelectorAll=()=>[];context.requestAnimationFrame=()=>1;context.cancelAnimationFrame=()=>{};
+ el('pro-monitor').value='75';await el('pro-play').onclick();
+ assert.equal(gains[0].gain.value,.75);
+ el('pro-monitor').value='0';el('pro-monitor').oninput();assert.equal(gains[0].gain.value,0);
+ el('pro-monitor').value='53';el('pro-monitor').oninput();assert.equal(gains[0].gain.value,.53);
+ el('tl-level').value='-12';el('tl-level').oninput();assert.equal(gains[2].gain.value,10**(-12/20));
+ el('tl-track').onchange();assert.match(el('pro-play').textContent,/일시정지/);
+ const fader=el('pro-strips').children[0].children[2].children[1];
+ assert.equal(fader.value,-12);fader.value='-9';fader.oninput();assert.equal(el('tl-level').value,-9);
+ el('pro-stop').onclick();el('tl-move').checked=true;el('tl-move').onchange();el('tl-later').onclick();
  el('project-name').value='곡 1';await el('keep').onclick();await delay();
  assert.equal(memory.audio.size,1);assert.equal(memory.titles.size,1);
  const data=await require('../ace-studio/pro.js').unpack.call(null,[...memory.audio.values()][0]);
- assert.equal(data.tracks.length,1);assert.equal(data.tracks[0].name,'Vocals');
+ assert.equal(data.tracks[0].level,-9);assert.equal(data.tracks[0].lead,4410);assert.equal(data.tracks.length,1);assert.equal(data.tracks[0].name,'Vocals');
  const card=el('shelf').children.at(-1);
  await card.children[1].onclick();assert.match(el('pro-info').textContent,/보관한 믹스/);
  await card.children[3].onclick();assert.equal(memory.audio.size,0);assert.equal(memory.titles.size,0);
