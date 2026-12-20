@@ -60,7 +60,77 @@ const ProAudio=(()=>{
     }
     return score;
   }
-  return {sr,defaults,audible,graph,toScore};
+  // MGP1: little-endian header size, header SHA-256, UTF-8 JSON, planar Float32 PCM.
+  const hash=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  const ranges={level:[-48,6],pan:[-100,100],low:[-12,12],mid:[-12,12],high:[-12,12],compress:[0,100],send:[0,60]};
+  function check(ok){if(!ok)throw Error('손상되었거나 지원하지 않는 프로젝트입니다.');}
+  function settings(r){
+    check(typeof r.name==='string'&&r.name.length<=1024&&typeof r.mute==='boolean'&&typeof r.solo==='boolean');
+    const clean={name:r.name,mute:r.mute,solo:r.solo};
+    for(const [k,[lo,hi]] of Object.entries(ranges)){
+      check(Number.isInteger(r[k])&&r[k]>=lo&&r[k]<=hi);
+      clean[k]=r[k];
+    }
+    return clean;
+  }
+  function validate(meta,size){
+    check(meta&&meta.rate===sr&&typeof meta.title==='string'&&meta.title.length<=4096&&[-16,-14,-18].includes(meta.target));
+    check(Array.isArray(meta.tracks)&&meta.tracks.length>=1&&meta.tracks.length<=8);
+    let bytes=0;
+    for(const t of meta.tracks){
+      check(t&&Number.isInteger(t.frames)&&t.frames>0&&t.frames<=360.2*sr);
+      check(Array.isArray(t.hashes)&&[1,2].includes(t.hashes.length));
+      settings(t);
+      bytes+=4*t.frames*t.hashes.length;
+    }
+    check(bytes===size);
+  }
+  async function pack(title,rows,target,progress=()=>{}){
+    const tracks=[],chunks=[];
+    for(const r of rows){
+      progress(r.name);
+      const a=r.audio,hashes=[];
+      check(a.sampleRate===sr);
+      for(let c=0;c<a.numberOfChannels;c++){
+        const data=a.getChannelData(c);
+        hashes.push(await hash(data));
+        chunks.push(new Blob([data]));
+      }
+      tracks.push({...settings(r),frames:a.length,hashes});
+    }
+    const meta={title,target,rate:sr,tracks};
+    validate(meta,chunks.reduce((n,b)=>n+b.size,0));
+    const body=new TextEncoder().encode(JSON.stringify(meta)),prefix=new DataView(new ArrayBuffer(8));
+    check(body.length<=131072);
+    prefix.setUint32(0,0x4d475031);
+    prefix.setUint32(4,body.length,true);
+    return new Blob([prefix,await hash(body),body,...chunks],{type:'application/octet-stream'});
+  }
+  async function unpack(file,progress=()=>{}){
+    check(file.size>=72);
+    const prefix=new DataView(await file.slice(0,8).arrayBuffer()),len=prefix.getUint32(4,true);
+    check(prefix.getUint32(0)===0x4d475031&&len<=131072&&72+len<file.size);
+    let offset=72+len;
+    const body=await file.slice(72,offset).arrayBuffer();
+    check(await hash(body)===await file.slice(8,72).text());
+    const meta=JSON.parse(new TextDecoder().decode(body));
+    validate(meta,file.size-offset);
+    const tracks=[];
+    for(const t of meta.tracks){
+      progress(t.name);
+      const audio=new AudioBuffer({sampleRate:sr,length:t.frames,numberOfChannels:t.hashes.length});
+      for(const [c,digest] of t.hashes.entries()){
+        const data=new Float32Array(await file.slice(offset,offset+4*t.frames).arrayBuffer());
+        check(await hash(data)===digest);
+        for(let i=0;i<data.length;i++)check(Number.isFinite(data[i]));
+        audio.copyToChannel(data,c);
+        offset+=data.byteLength;
+      }
+      tracks.push({...settings(t),audio});
+    }
+    return {title:meta.title,target:meta.target,tracks};
+  }
+  return {pack,unpack,sr,defaults,audible,graph,toScore};
 })();
 
 if(typeof module!=='undefined')module.exports=ProAudio;
@@ -249,6 +319,27 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
     if(items.length+rows.length>8)throw Error('최대 8트랙입니다.');
     install(rows.length?name:'내 믹스',[...rows,...await decode(items)]);
   });
+  $('project-save').onclick=()=>task(async()=>{
+    const file=await ProAudio.pack(name,rows,Number($('target').value),n=>say('프로젝트 묶는 중 · '+n));
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(file);
+    link.download=safe(name)+'.mgp';
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+    say('프로젝트 다운로드를 요청했습니다. 다운로드 목록에서 '+link.download+' 파일을 확인하세요.');
+  });
+  $('project-open').onclick=()=>$('project-file').click();
+  $('project-file').onchange=()=>{
+    const file=$('project-file').files[0];
+    $('project-file').value='';
+    if(!file)return;
+    task(async()=>{
+      const data=await ProAudio.unpack(file,n=>say('트랙 검사 중 · '+n));
+      install(data.title,data.tracks);
+      $('target').value=String(data.target);
+      say('프로젝트를 열었습니다. '+rows.length+'개 트랙과 믹서 설정을 복원했습니다.');
+    },true);
+  };
   $('reset').onclick=()=>{for(const r of rows)Object.assign(r,defaults());draw();changed();};
   async function encode(buffer,target){
     const channels=[0,1].map(c=>buffer.getChannelData(Math.min(buffer.numberOfChannels-1,c)).slice());
