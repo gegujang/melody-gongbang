@@ -33,6 +33,8 @@ const context={document:{getElementById:k=>elements[k],querySelector:()=>new El(
  if(p.endsWith('/v1/audio'))return {ok:true,blob:async()=>new Blob(['test'])};
  throw Error('unexpected request '+url);
 }};
+context.OfflineAudioContext=class{async decodeAudioData(){return {duration:1,numberOfChannels:1,getChannelData:()=>new Float32Array(48000)};}};
+context.Worker=class{terminate(){}postMessage({steps}){assert.equal(steps,-3);this.onmessage({data:{wav:'lower',engine:'mock'}});}};
 // Minimal asynchronous IndexedDB test double: transaction completes after request.
 const database=new Map();
 let failWrites=false;
@@ -61,7 +63,16 @@ function resetElements(){
 function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
 (async()=>{
  boot();await tick();
- await elements.connect.onclick();
+ assert.equal(elements['engine-options'].open,false);
+ assert.equal(elements.prepare.hidden,false);
+ elements.example.onclick();assert.equal(elements.lyrics.value,vals.lyrics);
+ elements.lyrics.value='';elements.song.dispatch('input');assert(elements.lyrics.required);
+ elements.example.onclick();assert.match(elements.lyrics.value,/Verse/);
+ elements.lyrics.value=vals.lyrics;
+ elements.short.onclick();assert.equal(elements.duration.value,'30');
+ elements.full.onclick();assert.equal(elements.duration.value,'220');
+ await elements.prepare.onclick();assert.equal(elements.prepare.hidden,true);
+ console.log('PASS: PC quick prepare, sample lyrics guard and duration shortcuts');
  assert.equal(elements.generate.disabled,false);
  await elements.song.onsubmit({preventDefault(){}});
  assert.equal(elements.resultCount.textContent,'1곡');assert.equal(database.size,1);
@@ -87,6 +98,17 @@ function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
  let handed=false,released=false;
  elements['flow-frame'].contentWindow={reserveLocalMix(signal,progress){return {async process(file){assert.equal(file.type,'audio/wav');assert.equal(await file.text(),'test');handed=true;progress('완료');},release(){released=true;}};}};
  await elements.song.onsubmit({preventDefault(){}});assert(handed&&released,elements.progress.textContent);assert.equal(job,before+1);
+ failWrites=false;const count=job;
+ elements['existing-pitch'].value='-3';
+ await elements.rekey.onclick();
+ assert.equal(job,count);assert.match(elements.detailMeta.textContent,/E Major/);
+ assert.equal(await [...database.values()].at(-1).blob.text(),'lower');
+ elements['new-pitch'].value='-3';let heard;
+ elements['flow-frame'].contentWindow={reserveLocalMix(){return {async process(file){heard=await file.text();},release(){}};}};
+ await elements.song.onsubmit({preventDefault(){}});
+ assert.equal(heard,'lower');assert.equal(job,count+1);
+ assert.equal(await [...database.values()].at(-2).blob.text(),'test');
+ console.log('PASS: rekey saved song without generation, save original and send lowered audio to separation');
  console.log('PASS: studio preflight before submit and WAV handoff after original storage');
  console.log('PASS: saved audio/metadata, reload without engine, track selection, JSON, persistent delete, quota failure session fallback.');
 })().catch(e=>{console.error(e);process.exitCode=1});
