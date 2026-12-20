@@ -30,19 +30,29 @@ for(const [name,id] of Object.entries({score:'t1',mix:'t2',player:'t3',arrange:'
 }
 assert(get('shared-songs').focused);
 go('home');assert.equal(els.f1.files[0].name,'노래.wav');
-for(const name of ['compose','voice','songs']){
- go(name);assert(get('mg-guide').open);assert.equal(get('mg-pc').hidden,name==='songs');assert.equal(get('mg-links').hidden,name!=='songs');
- get('mg-guide').close();assert.equal(location.hash,'#home');
+const entries=['compose','voice','songs'];
+for(const name of entries){
+ go('help');assert(get('mg-guide').open);
+ go(name);assert(!get('mg-guide').open);assert.equal(location.hash,'#'+name);
+ assert(get('mg-welcome').hidden&&!get('mg-entry').hidden&&get('mg-entry-title').focused);
+ for(const other of entries)assert.equal(get('mg-'+other).hidden,name!==other);
+ assert.equal(get('mg-setup').hidden,name==='songs');assert(!get('mg-setup').open);
+ assert.equal(get('mg-engine').hidden,name!=='compose');assert.equal(get('mg-training').hidden,name!=='voice');
+ get('mg-setup').open=true;
 }
+go('home');assert(!get('mg-welcome').hidden&&get('mg-entry').hidden);
+const entryHtml=html.split('id="mg-entry"')[1].split('</section>')[0];
+assert(!entryHtml.includes('target="_blank"'));
+assert(entryHtml.includes('href="#library"')&&entryHtml.includes('#locker'));
 go('help');assert(get('mg-guide').open);assert(!get('mg-start').hidden);
-assert(get('mg-pc').hidden&&get('mg-links').hidden&&get('mg-other').hidden);
+get('mg-guide').close();assert.equal(location.hash,'#home');
 const intro=html.split('id="mg-start"')[1].split('</section>')[0];
 assert.equal((intro.match(/<summary>/g)||[]).length,8);
 assert.equal((intro.match(/<li>/g)||[]).length,24);
 assert(intro.includes('#wave-demo'));
 const targets=section=>[...section.matchAll(/href="([^"]+)"/g)].map(m=>m[1]).sort();
 assert.deepEqual(targets(intro).filter(x=>!x.endsWith('#wave-demo')),targets(tiles));
-go('compose');assert(get('mg-start').hidden);assert(!get('mg-pc').hidden);
+go('compose');assert.equal(get('mg-entry-title').textContent,'AI 작곡');
 go('help');go('score');assert(!get('mg-guide').open);assert.equal(tab,'t1');
 assert.equal(els.f1.files[0].name,'노래.wav');
 go('songs');go('library');assert.equal(tab,'t1');assert(!get('mg-guide').open);
