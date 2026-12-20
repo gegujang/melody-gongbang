@@ -139,7 +139,7 @@ const StudioPiano=(()=>{
       el('view').scrollTop=y(first?.pitch??60)-126;el('view').scrollLeft=0;
     }
     function load(data,title){
-      if(dirty&&!confirm('저장하지 않은 MIDI 편집을 닫을까요?'))return;
+      if(dirty&&!confirm('저장하지 않은 MIDI 편집을 닫을까요?'))return false;
       song=structuredClone(data);song.title=title;
       index=0;selected=-1;undo=[];redo=[];dirty=false;drag=null;
       el('track').replaceChildren();
@@ -223,7 +223,40 @@ const StudioPiano=(()=>{
       try{await apply(output(song),song.title,el('mix').value,say);}catch(e){say(e.message);}
     };
     el('panel').hidden=false;
-    return {offer(title,parts,seconds,bpm,vocal){
+    if(typeof Production!=='undefined'){
+      const act=fn=>()=>{try{fn();}catch(e){say(e.message);}};
+      el('xml').onclick=act(()=>{
+        const s=Production.score(song,index);
+        Production.download(new Blob([Score.toMusicXML(s)],{type:'application/xml'}),s.title+'.musicxml');
+      });
+      el('print').onclick=act(()=>Production.printSheet(Production.score(song,index)));
+      const compose=async kind=>{
+        const first=el('first').valueAsNumber,last=el('last').valueAsNumber,style=el('genre').value;
+        const initial=song,current=index,source=part(),state=JSON.stringify(source);
+        if(kind==='chords'&&song.parts.length>1&&!confirm('선택 멜로디를 유지하고 다른 MIDI 파트를 새 반주로 교체합니다. 계속할까요?'))return;
+        try{
+          el('rewrite').disabled=el('arrange').disabled=true;
+          let values;
+          if(el('ai').checked){
+            say('내 PC에서 마디별 음악을 설계하고 있습니다…');
+            values=await Production.plan(song,index,style,kind,first,last);
+          }
+          if(song!==initial||index!==current||JSON.stringify(part())!==state)throw Error('편집 내용이 변경되어 결과를 적용하지 않았습니다.');
+          if(kind==='variation'){
+            const notes=Production.rewrite(song,index,first,last,values);
+            remember();part().notes=notes;selected=-1;page=Math.floor((first-1)/4);draw();
+            say('선택 마디를 변주했습니다. 실행 취소로 복구할 수 있습니다.');
+          }else{
+            const result=Production.backing(song,index,style,values);
+            if(load(result,song.title+' 편곡')!==false){dirty=true;say('첫 파트가 원래 멜로디입니다. 믹서에 적용한 뒤 들어보세요.');}
+          }
+        }catch(e){say(e.message);}
+        finally{el('rewrite').disabled=el('arrange').disabled=false;}
+      };
+      el('rewrite').onclick=()=>compose('variation');
+      el('arrange').onclick=()=>compose('chords');
+    }
+    return {load,offer(title,parts,seconds,bpm,vocal){
       offer={title,parts,seconds,bpm};el('band').disabled=!parts.length;
       el('vocal').disabled=!vocal;if(!vocal&&el('mix').value==='vocal')el('mix').value='keep';
     }};
