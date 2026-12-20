@@ -1,10 +1,10 @@
 :root{--bg:#0b111b;--panel:#141f2e;--border:#2a3a4e;--accent:#75ebcf;--muted:#adbdcd}
 html{scroll-padding-top:20px}
 body{word-break:keep-all;overflow-wrap:anywhere}
-.top{gap:20px;padding-bottom:0;flex-wrap:wrap}
+.top{gap:14px;padding-bottom:0;flex-wrap:wrap}
 .top a{text-decoration:none;color:#eaf1fa;font-weight:650}
 .logo{display:flex;align-items:center;gap:10px;font-size:21px;letter-spacing:-.8px}
-.top nav{display:flex;gap:24px;font-size:14px}
+.top nav{display:flex;flex-wrap:wrap;gap:16px;font-size:14px}
 .top nav a{color:#bacbdf}
 .top nav a:hover{color:var(--accent)}
 .hero{padding:36px 34px;background:linear-gradient(110deg,#182e42,#11353c);border:1px solid #25505a;border-radius:20px;position:relative;overflow:hidden;isolation:isolate}
