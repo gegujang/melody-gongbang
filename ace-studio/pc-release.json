@@ -1,5 +1,5 @@
 {
-  "version": 2026122002,
+  "version": 2026122003,
   "files": {
     "dsp.js": "4c9a2559887d4c245c21ea8a3953c7f44008a7da7a628d4dd1920bcd918da962",
     "mix.js": "d6618e658cd1abce0ea65542032bb6c5f1519e5a77debea5d67ef916061276c7",
@@ -13,7 +13,7 @@
     "ace-studio/timeline.js": "f5c6ed5d4f133ffab18383a9603bc8f279990c4daef21360df1dccc619864a00",
     "ace-studio/production.js": "84e4b40cd422ec024e00f1776840e1155bc37af90ff1a7f483feee1103bd355c",
     "ace-studio/pro.js": "f90b8d26a03336c1020917f6901ea590c6ec2a8c3125cf03af97cf262137c3b7",
-    "ace-studio/cubase.js": "3757f473a1bd82f8eda5eee0fff60b381a3bcfc0d91d3f4d3196e8cdbb93bf37",
+    "ace-studio/cubase.js": "3b7472d730ed169ba802e78d30ea8fb28bb25109296f88da7967fd273204473c",
     "ace-studio/studio.js": "4e0bdd7e6591e83e7b6faaafa684283062158fcfb6434d735083a6a25995c704",
     "ace-studio/voice.js": "5e43ed9a2dd1fdb6d1c83988c4b709cc8fdcb81970aa2f554a3aac64f8028697",
     "ace-studio/cloud.js": "b824ef25cc1764d02c2393bd4e43f694887aa95620960aad15d5ebaaa169ed8d",
