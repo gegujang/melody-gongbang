@@ -13,7 +13,7 @@ extern int DeleteFileW(const W*);
 extern int MoveFileW(const W*,const W*);
 extern int RemoveDirectoryW(const W*);
 extern void ExitProcess(U) __attribute__((noreturn));
-static W root[512],path[512],menu[512],start[512];
+static W root[512],path[512],menu[512],start[512],desktop[512];
 static const W title[]=L"멜로디공방 · 설치";
 static int join(W *dst,const W *base,const W *suffix){
     U n=0;
@@ -61,6 +61,10 @@ void entry(void){
         cleanup_files();
         join(path,root,L"\\ace-studio");RemoveDirectoryW(path);RemoveDirectoryW(root);fail();
     }
-    MessageBoxW(0,L"설치를 마쳤습니다.\n\nWindows 시작 메뉴에서 MelodyGongbang Preview를 검색해 실행하세요.\n기존 작곡 엔진을 사용할 때는 1번을 선택하세요.",title,64);
+    if(MessageBoxW(0,L"바탕화면에 멜로디공방 실행 아이콘도 만들까요?\n기존 아이콘은 덮어쓰지 않습니다.",title,0x24)==6){
+        if(SHGetFolderPathW(0,16,0,0,desktop)!=0||!join(path,desktop,SHORTCUT)||!write_new(path,launcher,sizeof(launcher)-1))
+            MessageBoxW(0,L"바탕화면에 실행 파일을 추가하지 못했습니다. 시작 메뉴에서 실행하세요.",title,48);
+    }
+    MessageBoxW(0,L"설치를 마쳤습니다.\n\nWindows 시작 메뉴에서 MelodyGongbang Preview를 검색해 실행하세요.\n기존 ACE-Step과 uv가 있으면 CPU 모드로 자동 연결합니다.",title,64);
     ExitProcess(0);
 }

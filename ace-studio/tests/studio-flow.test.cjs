@@ -66,6 +66,13 @@ function resetElements(){
 }
 function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
 (async()=>{
+ resetElements();vm.runInNewContext(js,{...context,indexedDB,location:{...context.location,search:'?engine=starting'}});
+ await tick();assert.match(elements['engine-startup'].textContent,/준비 완료/);
+ assert(elements.prepare.hidden);assert.equal(job,0);
+ for(const mode of ['editor','conflict','failed']){
+   resetElements();vm.runInNewContext(js,{...context,indexedDB,location:{...context.location,search:'?engine='+mode}});
+   await tick();assert(elements['engine-startup'].textContent);assert(!elements.prepare.hidden);
+ }
  boot();await tick();
  assert.equal(elements['engine-options'].open,false);
  assert.equal(elements.prepare.hidden,false);

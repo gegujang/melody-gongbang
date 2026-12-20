@@ -1,0 +1,44 @@
+"""Exercise startup without invoking the user's engine, browser or ports."""
+from pathlib import Path
+from unittest.mock import patch, MagicMock
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import local_bridge as m
+
+with patch.object(m.socket,'create_connection',side_effect=ConnectionRefusedError):
+    assert m.engine_state()=='free'
+with patch.object(m.socket,'create_connection'),patch.object(m.VOICE_OPENER,'open') as op:
+    response=op.return_value.__enter__.return_value
+    response.read.return_value=b'{"code":200,"data":{"models_initialized":false}}'
+    assert m.engine_state()=='online'
+    response.read.return_value=b'{"status":"online"}'
+    assert m.engine_state()=='conflict'
+    response.read.return_value=(m.ROOT/'index.html').read_bytes()
+    assert m.own_studio()
+    response.read.return_value=b'other studio'
+    assert not m.own_studio()
+with patch.object(m,'engine_state',return_value='free'),patch.object(m,'os') as os,patch.object(m,'Path') as path,patch.object(m.shutil,'which',return_value='uv.exe'),patch.object(m.subprocess,'CREATE_NEW_CONSOLE',16,create=True),patch.object(m.subprocess,'Popen') as pop:
+    os.name='nt'
+    assert m.prepare_engine(False)=='editor'
+    assert m.prepare_engine(True)=='starting'
+    assert pop.call_args.args[0]==['uv.exe','run','acestep-api']
+    pop.side_effect=OSError('mock')
+    assert m.prepare_engine(True)=='failed'
+with patch.object(m,'StudioServer',side_effect=OSError),patch.object(m,'own_studio') as own,patch.object(m,'prepare_engine',return_value='online') as eng,patch.object(m.webbrowser,'open') as browser:
+    own.return_value=False
+    assert m.run_studio(True)==1
+    browser.assert_not_called();eng.assert_not_called()
+    own.return_value=True
+    assert m.run_studio(True)==0
+    browser.assert_called_once_with('http://127.0.0.1:8765/?engine=online')
+for mode in ['online','conflict']:
+    with patch.object(m,'StudioServer') as server,patch.object(m,'engine_state',return_value=mode),patch.object(m.subprocess,'Popen') as pop,patch.object(m.webbrowser,'open') as browser:
+        assert m.run_studio(True)==0
+        pop.assert_not_called()
+        server.return_value.server_close.assert_called_once()
+        browser.assert_called_once_with('http://127.0.0.1:8765/?engine='+mode)
+bat=(m.ROOT/'start-windows-cpu.bat').read_text()
+for setting in ['ACESTEP_DEVICE=cpu','ACESTEP_DTYPE=float32','ACESTEP_INIT_LLM=false','ACESTEP_GENERATION_TIMEOUT=7200','ACESTEP_CONFIG_PATH=acestep-v15-turbo']:
+    assert setting in bat
+assert 'goto settings' in bat.split('choice /C')[0]
+print('PASS launcher: existing studio, free engine, existing engine, editor, startup failure and conflicts')

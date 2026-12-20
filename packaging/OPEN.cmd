@@ -13,9 +13,17 @@ if errorlevel 1 pause
 exit /b
 :python
 where py >nul 2>nul
-if errorlevel 1 goto web
+if errorlevel 1 goto plain
 echo Studio editor mode. AI composition requires uv and ACE-Step.
 py -3 local_bridge.py
+if errorlevel 1 pause
+exit /b
+:plain
+where python >nul 2>nul
+if errorlevel 1 goto web
+python -c "import sys;sys.exit(sys.version_info < (3,9))" >nul 2>nul
+if errorlevel 1 goto web
+python local_bridge.py
 if errorlevel 1 pause
 exit /b
 :web
