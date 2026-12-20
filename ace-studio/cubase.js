@@ -1,0 +1,270 @@
+'use strict';
+const CubaseExport=(()=>{
+  const enc=new TextEncoder(),encode=s=>Array.from(enc.encode(s));
+  function vlq(n){
+    const a=[n&127];
+    while(n>>>=7)a.unshift(128|(n&127));
+    return a;
+  }
+  function midi(bpm,parts,duration){
+    const tempo=Math.round(60000000/bpm),ticks=s=>Math.round(s*480000000/tempo);
+    const bytes=[...encode('MThd'),0,0,0,6,0,1,0,parts.length+1,1,224];
+    function chunk(events){
+      const out=[];let last=0;
+      for(const [t,...data] of events){
+        out.push(...vlq(t-last),...data);last=t;
+      }
+      out.push(...vlq(Math.max(0,ticks(duration)-last)),255,47,0);
+      const n=out.length;bytes.push(...encode('MTrk'),n>>>24,n>>>16&255,n>>>8&255,n&255);
+      for(const v of out)bytes.push(v);
+    }
+    chunk([[0,255,81,3,tempo>>>16,tempo>>>8&255,tempo&255]]);
+    parts.forEach(({name,notes},ch)=>{
+      const text=encode(name),events=[[0,255,3,...vlq(text.length),...text]];
+      for(const {on,off,pitch} of notes){
+        if(!Number.isFinite(on+off+pitch)||pitch<0||pitch>127||off<=on||on>=duration)continue;
+        const a=ticks(Math.max(0,on)),b=ticks(Math.min(duration,off));
+        if(b>a)events.push([a,144+ch,Math.round(pitch),76],[b,128+ch,Math.round(pitch),0]);
+      }
+      // Track name precedes time-zero notes.
+      const first=events.shift();events.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);events.unshift(first);
+      chunk(events);
+    });
+    return new Uint8Array(bytes);
+  }
+  // Use interpolated spectral peaks so low bass notes do not snap to coarse FFT bins.
+  async function harmony(x,bpm,progress){
+    const n=8192,sr=11025,re=new Float64Array(n),im=new Float64Array(n),power=new Float64Array(1500);
+    const win=Float32Array.from({length:4096},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/4096));
+    const sum=new Float64Array(12),rows=[],step=Math.min(.45,30/bpm);
+    for(let t=0;t<x.length/sr;t+=step){
+      const c=new Float64Array(12),bass=new Float64Array(12);
+      for(const u of [.25,.75]){
+        const start=Math.round((t+u*step)*sr)-2048;
+        im.fill(0);re.fill(0);
+        for(let i=0;i<4096;i++)re[i]=win[i]*(x[i+start]||0);
+        DSP.fft(re,im);
+        for(let k=0;k<power.length;k++)power[k]=Math.hypot(re[k],im[k]);
+        for(let k=29;k<power.length-1;k++){
+          const a=power[k-1],b=power[k],d=power[k+1];
+          if(b<=a||b<=d||b<.01)continue;
+          const f=(k+.5*(a-d)/(a-2*b+d))*sr/n;
+          const mid=69+12*Math.log2(f/440),pc=Math.round(mid)%12;
+          const weight=(1-Math.abs(mid-Math.round(mid)))*Math.pow(b,.85);
+          if(f<150)bass[pc]+=weight;
+          if(f>70)c[pc]+=weight;
+        }
+      }
+      const level=Math.hypot(...c),low=Math.hypot(...bass);
+      for(let k=0;k<12;k++){
+        c[k]/=level||1;bass[k]/=low||1;sum[k]+=c[k]+.5*bass[k];
+      }
+      rows.push({c,bass,level,t});
+      if(rows.length%48===0){progress('코드 분석 '+Math.floor(t*sr/x.length*100)+'%');await DSP.sleep0();}
+    }
+    const key=DSP.detectKey(sum),fifths=DSP.keyFifths(key);
+    const candidates=[];
+    for(let r=0;r<12;r++)for(const q of ['','m']){
+      const degree=(r-key.tonic+(key.mode==='minor'?9:12))%12;
+      const fit=(q==='m'?[2,4,9]:[0,5,7]).includes(degree);
+      candidates.push({root:r,q,name:DSP.pcName(r,fifths)+q,fit});
+    }
+    const high=Math.max(...rows.map(r=>r.level));
+    if(high<.1)throw Error('분석할 소리가 없습니다.');
+    candidates.push({name:'N.C.'});
+    let totals=candidates.map(()=>0);
+    const best=v=>v.indexOf(Math.max(...v));
+    for(const row of rows){
+      const {c,bass,level}=row,j=best(totals);
+      row.prev=[];
+      totals=candidates.map(({root:r,q,fit},i)=>{
+        const k=totals[i]+.32>=totals[j]?i:j;
+        row.prev.push(k);
+        const score=r===undefined?(level<high*.008?2:-1):c[r]+.78*c[(r+(q?3:4))%12]+.74*c[(r+7)%12]+.65*bass[r]+(fit ? .095 : 0);
+        return totals[k]+(k===i ? .32 : 0)+score;
+      });
+    }
+    let j=best(totals);
+    for(let i=rows.length-1;i>=0;i--){rows[i].chord=candidates[j];j=rows[i].prev[j];}
+    return {keyName:DSP.keyName(key),beats:rows.map(r=>r.t),chordsBeat:rows.map(r=>r.chord)};
+  }
+  async function analyze(mix,lead,seconds,bpm,progress=()=>{}){
+
+    bpm=Number(bpm);
+    
+    if(!Number.isFinite(bpm)||bpm<30||bpm>300)throw Error('곡의 BPM을 확인하세요.');
+    const h=await harmony(mix,bpm,progress);
+    const changes=[];
+    h.chordsBeat.forEach((ch,i)=>{
+      const on=Math.max(0,h.beats[i]);
+      if(on>=seconds||changes.at(-1)?.name===ch.name)return;
+      if(changes.length)changes.at(-1).off=on;
+      changes.push({...ch,on,off:seconds});
+    });
+    const notes=[];
+    for(const ch of changes){
+      if(ch.root===undefined)continue;
+      const iv=ch.q==='m'?[0,3,7]:[0,4,7];
+      for(const d of iv)notes.push({pitch:48+ch.root+d,on:ch.on,off:ch.off});
+    }
+    const parts=[{name:'Chord Guide',notes}];
+    if(lead){
+      progress('멜로디 추정');
+      const pitch=await DSP.yinPitch(lead,11025,128,null,{centered:true,fmin:70,fmax:950});
+      const melody=DSP.segmentNotes(pitch,{smooth:.055,gate:.09,range:19,minDur:.12}).notes.filter(note=>note.off-note.on>=.09);
+      if(melody.length)parts.push({name:'Melody Estimate',notes:melody});
+    }
+    const csv='start_seconds,end_seconds,chord\r\n'+changes.map(c=>[c.on.toFixed(3),c.off.toFixed(3),c.name].join(',')).join('\r\n');
+    return {bpm,changes,parts,key:h.keyName,csv,mid:midi(bpm,parts,seconds)};
+  }
+  function guides(a,title,source){
+    const guide=[title,'Cubase 12 가져오기 안내','',
+      '프로젝트 템포 '+a.bpm+' BPM · 추정 조성 '+a.key,
+      'WAV를 서로 다른 트랙의 같은 시작점 0초에 놓습니다. 오디오의 자동 템포 추종은 끕니다.',
+      'guide.mid를 같은 시작점에 불러옵니다. MIDI는 편집용이므로 WAV 재생 중에는 음소거하세요.',
+      'chords.csv는 초 단위 추정 코드표입니다. 코드 반주는 추정 화음을 길게 누르는 가이드입니다.',
+      '멜로디 분석 소스 · '+source+' · 악기 혼입, 옥타브와 리듬 오차를 귀로 확인하세요.',
+      a.parts.length===1?'멜로디를 검출하지 못해 코드 트랙만 저장했습니다.':'',
+      '이 파일은 Cubase 프로젝트(.cpr)가 아닙니다.'].join('\r\n');
+    return [{name:'README.txt',data:'\uFEFF'+guide},{name:'chords.csv',data:a.csv},{name:'guide.mid',data:a.mid}];
+  }
+  const norm=x=>String(x).toLowerCase().replace(/[^a-z]/g,'');
+  function role(label){
+    const k=norm(label);
+    return ({vocals:'Vocals',vocal:'Vocals',bass:'Bass',drums:'Drums',guitar:'Guitar',piano:'Piano',other:'Other',instrumental:'Instrumental',novocals:'Instrumental',accompaniment:'Instrumental'})[k]||'';
+  }
+  function eligible(m){
+    if(m?.downloaded!==true||typeof m.id!=='string'||!m.id||!Array.isArray(m.stems))return false;
+    const names=m.stems.map(role);
+    return [2,4,6].includes(names.length)&&new Set(names).size===names.length&&names.every(Boolean)&&names.includes('Vocals')&&
+      (names.length===2?names.includes('Instrumental'):names.includes('Bass')&&names.includes('Drums')&&!names.includes('Instrumental'));
+  }
+  function manifest(model,jobId,stems,artifacts){
+    if(!eligible(model)||!Array.isArray(stems)||!Array.isArray(artifacts)||!/^[-_a-zA-Z0-9]{1,128}$/.test(jobId))throw Error('분리 결과 형식을 확인하세요.');
+    const used=new Set();
+    return model.stems.map(label=>{
+      const name=role(label),matches=stems.filter(s=>role(s.label)===name);
+      if(matches.length!==1||typeof matches[0].file!=='string')throw Error(name+' 트랙을 확인할 수 없습니다.');
+      const files=artifacts.filter(a=>a.name===matches[0].file.split(/[\\/]/).pop());
+      const prefix='/v1/jobs/'+jobId+'/artifacts/';
+      const url=files[0]?.url;
+      if(files.length!==1||typeof url!=='string'||!url.startsWith(prefix)||!/^\d{1,3}$/.test(url.slice(prefix.length))||used.has(url))throw Error('분리 파일 목록 오류');
+      used.add(url);return {name,path:'jobs/'+jobId+'/artifacts/'+url.slice(prefix.length)};
+    });
+  }
+  return {midi,analyze,guides,eligible,manifest};
+})();
+if(typeof module!=='undefined')module.exports=CubaseExport;
+
+if(typeof document!=='undefined')(()=>{
+  const $=id=>document.getElementById(id),local=location.origin==='http://127.0.0.1:8765';
+  if(!local)return;
+  const panel=$('daw'),model=$('daw-model'),button=$('daw-run'),connect=$('daw-connect'),out=$('daw-out');
+  let models=[],active=null,urls=[];
+  panel.hidden=false;
+  const say=message=>{$('daw-status').textContent=message;};
+  function headers(){
+    const token=$('daw-key').value.trim(),port=$('daw-port').value;
+    if(!token)throw Error('Applio API 키를 입력하세요.');
+    return {'X-Melody-Voice':'1','X-Applio-Port':port,Authorization:'Bearer '+token};
+  }
+  function reset(){
+    model.replaceChildren(new Option('악기 분리 없이 코드와 MIDI만',''));models=[];
+  }
+  for(const key of ['key','port'])$('daw-'+key).addEventListener('input',reset);
+  async function call(path,auth,signal,body){
+    const r=await fetch('/voice-api/'+path,{method:body?'POST':'GET',headers:auth,redirect:'error',cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(130000)]),body});
+    if(!r.ok)throw Error('Applio 연결 오류 HTTP '+r.status+' · 포트와 API 키를 확인하세요.');
+    return r;
+  }
+  async function task(fn){
+    if(active)return;
+    active=new AbortController();
+    $('daw-fields').disabled=true;$('daw-stop').disabled=false;
+    try{await fn(active.signal);}
+    catch(e){say(active.signal.aborted?'대기 중단 · 이미 시작된 Applio 작업은 계속될 수 있습니다.':e.message);}
+    finally{active=null;$('daw-fields').disabled=false;$('daw-stop').disabled=true;}
+  }
+  $('daw-stop').onclick=()=>active?.abort();
+  connect.onclick=()=>task(async signal=>{
+    reset();say('설치된 모델 조회 중…');
+    const r=await (await call('separation-models',headers(),signal)).json();
+    models=r.models.filter(CubaseExport.eligible).sort((a,b)=>b.stems.length-a.stems.length);
+    for(const m of models)model.add(new Option(m.stems.length+'트랙 · '+(m.name||m.id)+' · '+m.stems.join(', '),m.id));
+    if(models.length===1)model.value=models[0].id;
+    say(models.length?'사용할 분리 모델을 확인하세요.':'Applio에서 보컬 포함 2·4·6트랙 모델을 설치하거나 MIDI만 만드세요.');
+  });
+  async function split(t,m,signal){
+    const auth=headers(),fd=new FormData();
+    fd.append('audio',t.blob,'song.'+t.request.audio_format);fd.append('model',m.id);
+    fd.append('outputFormat','WAV');fd.append('singleStem','all');fd.append('device','cpu');
+    const {jobId}=await (await call('separate',auth,signal,fd)).json();
+    if(typeof jobId!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(jobId))throw Error('작업 번호 오류');
+    const jobPath='jobs/'+jobId;
+    for(let i=0;i<600;i++){
+      await new Promise(done=>setTimeout(done,3000));signal.throwIfAborted();
+      const {job}=await (await call(jobPath,auth,signal)).json();
+      if(!job||['failed','error','cancelled','canceled'].includes(job.status))throw Error('분리 실패 · Applio 작업 기록을 확인하세요.');
+      if(job.status!=='done'){say(t.name+' · CPU 분리 중 '+(i+1)*3+'초');continue;}
+      const {artifacts}=await (await call(jobPath+'/artifacts',auth,signal)).json();
+      const files=CubaseExport.manifest(m,jobId,job.result?.stems,artifacts);
+      for(const f of files){
+        say(f.name+' WAV 확인 중…');
+        f.data=await (await call(f.path,auth,signal)).blob();
+        if(f.data.size<=44)throw Error('빈 WAV · '+f.name);
+      }
+      return files;
+    }
+    throw Error('분리 대기 30분 초과 · Applio 작업 기록을 확인하세요.');
+  }
+  function deliver(t,entries,info){
+    const box=document.createElement('div'),next=[];
+    const title=document.createElement('p');title.textContent=t.name+' · '+info;box.append(title);
+    for(const e of entries){
+      const a=document.createElement('a');
+      a.download=t.name.replace(/[^가-힣A-Za-z0-9_-]/g,'_').slice(0,80)+'_'+e.name.split('/').pop();
+      a.href=URL.createObjectURL(e.data instanceof Blob?e.data:new Blob([e.data]));next.push(a.href);
+      a.textContent=e.name.split('/').pop();a.className='linkbtn';box.append(a);
+    }
+    out.replaceChildren(box);urls.forEach(u=>URL.revokeObjectURL(u));urls=next;
+  }
+  button.onclick=()=>task(async signal=>{
+    const t=window.getDawSong?.();
+    if(!t)throw Error('보관함에서 곡 제목을 먼저 선택하세요.');
+    const m=models.find(item=>item.id===model.value);
+    if(m&&!$('daw-consent').checked)throw Error('음원과 분리 모델 사용 권한을 확인하세요.');
+    if(t.blob.size>150*1024*1024)throw Error('입력은 150MB 이하만 지원합니다.');
+    say(t.name+' · 음원 확인 중…');
+    const buf=await DSP.decodeFile(t.blob,22050);
+    if(buf.duration<4||buf.duration>360)throw Error('4초~6분 길이의 음원을 선택하세요.');
+    signal.throwIfAborted();
+    const files=m?await split(t,m,signal):[];
+    const entries=files.map(f=>({name:'audio/'+f.name+'.wav',data:f.data}));
+    try{
+      const mix=await DSP.resampleMono(buf,11025);
+      const vocal=files.find(f=>f.name==='Vocals');
+      let length=null;
+      for(const f of files){
+        signal.throwIfAborted();
+        const decoded=await DSP.decodeFile(f.data,11025);
+        if(Math.abs(decoded.duration-buf.duration)>.20||(length!==null&&Math.abs(decoded.length-length)>1102))
+          throw Error('트랙 길이가 다릅니다. Cubase에서 시작점과 끝을 확인하세요.');
+        length=decoded.length;
+      }
+      const lead=vocal?await DSP.resampleMono(await DSP.decodeFile(vocal.data,11025),11025):
+        await DSP.centerVocal(buf,11025,null,{hi:4700,lo:145});
+      const analysis=await CubaseExport.analyze(mix,lead,buf.duration,t.bpm,msg=>{signal.throwIfAborted();say(t.name+' · '+msg);});
+      signal.throwIfAborted();
+      entries.push(...CubaseExport.guides(analysis,t.name,vocal?'분리 보컬':'중앙 강조 신호 (반주 포함)'));
+      const summary=analysis.bpm+' BPM · 코드 구간 '+analysis.changes.length+'개 · WAV '+files.length+'개';
+      say('ZIP 묶는 중…');
+      if(files.reduce((s,f)=>s+f.data.size,0)<510*1024*1024){
+        const data=await StudioTracks.zipStore(entries);signal.throwIfAborted();entries.unshift({name:'Cubase.zip',data});
+      }
+      deliver(t,entries,summary);say('완료 · 새 작업이나 새로고침 전에 저장하세요. 510MB 이상은 개별 저장만 지원합니다.');
+    }catch(e){
+      if(!files.length||signal.aborted)throw e;
+      deliver(t,entries,'부분 완료');say('개별 파일을 먼저 저장하세요. '+e.message);
+    }
+  });
+})();
