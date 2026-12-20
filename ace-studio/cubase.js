@@ -121,10 +121,102 @@ const CubaseExport=(()=>{
     const csv='start_seconds,end_seconds,chord\r\n'+changes.map(c=>[c.on.toFixed(3),c.off.toFixed(3),c.name].join(',')).join('\r\n');
     return {bpm,seconds,changes,parts,key:h.keyName,csv,mid:midi(bpm,parts,seconds)};
   }
-  const styles={rock:'락발라드',folk:'어쿠스틱 포크',piano:'피아노 발라드'};
+  const styles={band:'락발라드 앙상블',unplugged:'포크 앙상블',cinema:'시네마틱 발라드',rock:'락발라드',folk:'어쿠스틱 포크',piano:'피아노 발라드'};
+  const ensembles={band:'rock',unplugged:'folk',cinema:'piano'};
+  // Keep absolute song time. Prefer actual pauses in the separated lead.
+  function sections(a){
+    const beat=60/a.bpm,d=a.seconds;
+    const lead=a.vocalSeparated?a.parts?.[1]?.notes||[]:[];
+    const occupied=lead.map(n=>[Math.max(0,n.on-.12),Math.min(d,n.off+.16)]).sort((u,v)=>u[0]-v[0]);
+    const gaps=[];let pos=0;
+    for(const [on,off] of occupied){
+      if(on>pos)gaps.push([pos,on]);
+      pos=Math.max(off,pos);
+    }
+    if(pos<d)gaps.push([pos,d]);
+    const intro=Math.min(beat*16,d*.12,occupied[0]?.[0]??d);
+    const end=Math.max(d-Math.min(beat*12,d*.1),occupied.length?pos:0);
+    const mid=gaps.map(([u,v])=>[Math.max(u,d*.32),Math.min(v,d*.78)])
+      .filter(([u,v])=>v-u>=beat*2).sort(([u,v],[x,y])=>(y-x)-(v-u))[0];
+    let solo=null;
+    if(mid){
+      const len=Math.min(mid[1]-mid[0],beat*24,d*.13);
+      const start=Math.max(mid[0],Math.min(d*.48,mid[1]-len));
+      solo=[start,start+len];
+    }
+    return {intro,end,solo,gaps,guarded:occupied.length>0};
+  }
+  function expand(a,style,parts,harmonic,step,phase){
+    const {intro,end,solo,gaps,guarded}=sections(a);
+    const acoustic=style==='unplugged',cinema=style==='cinema';
+    const pad={name:'Strings',inst:'strings',channel:3,program:48,pan:45,volume:76,reverb:44,notes:[]};
+    const lead={name:'Electric Guitar',inst:'eguitar',channel:4,program:27,pan:71,volume:89,reverb:32,notes:[]};
+    parts.push(pad,lead);
+    const strong=t=>t/a.seconds>.72||(t/a.seconds>.23&&t/a.seconds<.36);
+    const inter=t=>solo&&t>=solo[0]&&t<solo[1];
+    // Clear room for the solo and thin out the opening and cadence.
+    for(const p of parts.slice(0,4)){
+      p.notes=p.notes.filter(n=>!(n.on<intro&&p.channel>=2)&&!(n.on>=end&&p.channel===9));
+      for(const n of p.notes){
+        if(inter(n.on)&&p.channel<=1)n.velocity=Math.round(n.velocity*.7);
+        if(n.on>=end)n.velocity=Math.round(n.velocity*.8);
+      }
+    }
+    let lastPitch=69;
+    for(const c of harmonic){
+      const tones=[0,c.q==='m'?3:4,7].map(v=>(c.root+v)%12);
+      const pitches=Array.from({length:32},(_,i)=>i+50).filter(n=>tones.includes(n%12));
+      const put=(p,pitch,t,len,v)=>{
+        const off=Math.min(a.seconds,c.off,t+len);
+        if(t>=c.on&&off-t>.025)p.notes.push({pitch,on:t,off,velocity:v});
+      };
+      const first=Math.ceil(c.on/step-1e-6);
+      for(let k=first;k*step<c.off;k++){
+        const t=Math.max(c.on,k*step),b=(k-phase+8)%8,bar=Math.floor((k-phase)/8);
+        const accent=strong(t),closing=t>=end;
+        if((k===first||b===0)&&(cinema||accent||inter(t)||closing)){
+          const until=Math.min(c.off-t,(8-b)*step);
+          if(until>.22)pitches.slice(1,acoustic?3:4).forEach((n,i)=>
+            put(pad,n,t+.015*i,until-.055,closing?35:accent?57:44));
+        }
+        if(t<intro&&b%2===0)put(parts[0],pitches[4+(b/2)%3],t,step*1.75,47+b);
+        if(closing&&(b===0||k===first)){
+          pitches.slice(0,4).forEach((n,i)=>put(parts[0],n,t+i*.026,step*6,54-i*3));
+        }
+        const fill=bar>=0&&(bar+1)%(acoustic?8:4)===0&&b>=6;
+        if(!closing&&t>=intro&&fill){
+          put(parts[3],acoustic?37:38,t+step*.5,step*.25,b===7?83:60);
+          if(b===7&&!cinema)put(parts[3],36,t+step*.75,step*.19,69);
+        }
+        const gap=gaps.find(([u,v])=>t>=u&&t<v);
+        if(!gap)continue;
+        const soloing=inter(t);
+        const answer=t>=intro&&!closing&&b>=5&&(bar%4===3||guarded&&gap[1]-gap[0]>=step*3);
+        if(!soloing&&!answer&&!(closing&&b%4===0))continue;
+        const shape=acoustic?[0,2,-1,4,2,0,-3,0]:cinema?[0,-1,3,-1,5,-1,2,-1]:[0,2,4,-1,5,4,2,0];
+        const delta=shape[b];if(delta===-1)continue;
+        const goal=65+delta+(bar%2===0?4:0);
+        const pitch=pitches.filter(n=>n>=60&&n<=81).sort((x,y)=>
+          Math.abs(x-goal)-Math.abs(y-goal)+.3*(Math.abs(x-lastPitch)-Math.abs(y-lastPitch)))[0];
+        const duration=step*(closing?3.4:cinema||b===2?1.65:.86);
+        const stop=Math.min(gap[1],soloing?solo[1]:a.seconds);
+        put(lead,pitch,t,Math.min(duration,stop-t),soloing?83:58);lastPitch=pitch;
+      }
+    }
+    // Repeatable microtiming keeps the MIDI export and the mixer in sync.
+    let seed=1847;
+    const noise=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+    for(const p of parts)for(const n of p.notes){
+      const delay=noise()*(p.channel===9 ? .004 : acoustic ? .014 : .009);
+      n.on+=Math.min(delay,(n.off-n.on)*.2);
+      n.velocity=Math.max(10,Math.min(118,n.velocity+Math.round((noise()-.5)*9)));
+    }
+  }
   // 4/4, eight slots per bar. Infer a likely downbeat from sustained chord changes.
   function arrange(a,style){
     if(!Object.hasOwn(styles,style))throw Error('편곡 스타일을 선택하세요.');
+    const ensemble=Object.hasOwn(ensembles,style)?style:null;
+    if(ensemble)style=ensembles[ensemble];
     const step=30/a.bpm, votes=Array(8).fill(0);
     const harmonic=a.changes.filter(c=>Number.isInteger(c.root));
     if(!harmonic.length)return [];
@@ -188,6 +280,7 @@ const CubaseExport=(()=>{
         }
       }
     }
+    if(ensemble)expand(a,ensemble,parts,harmonic,step,phase);
     // Close repeated pitches before the next attack, including at chord boundaries.
     for(const part of parts){
       const prior=new Map();
@@ -205,9 +298,16 @@ const CubaseExport=(()=>{
     if(!style||style==='none')return [];
     const parts=arrange(a,style);
     if(!parts.length)return [];
+    let cues='';
+    if(Object.hasOwn(ensembles,style)){
+      const {intro,end,solo,guarded}=sections(a);
+      cues=['',guarded?'분리 보컬의 추정 음표를 기준으로 기타 연주 공간을 찾았습니다.':'분리 보컬이 없어 곡 길이로 연주 구간을 추정했습니다.',
+        '전주 '+intro.toFixed(2)+'초까지',solo?'간주 '+solo.map(v=>v.toFixed(2)).join(' ~ ')+'초':'간주 생략 · 보컬 여백 부족',
+        '엔딩 '+end.toFixed(2)+'초부터',''].join('\r\n');
+    }
     return [{name:'Arrangement.mid',data:midi(a.bpm,parts,a.seconds)},
       ...parts.map(p=>({name:'midi/'+p.name+'.mid',data:midi(a.bpm,[p],a.seconds)})),
-      {name:'Arrangement.txt',data:'\uFEFF'+styles[style]+' · 4/4 · '+a.bpm+' BPM\r\n추정 코드로 만든 새 반주입니다. Arrangement.mid 또는 midi 폴더의 개별 파일 중 한 쪽만 불러오세요.\r\n곡의 시작점에 맞추고 guide.mid의 코드 가이드와 원곡 반주는 음소거하세요. 첫 박은 추정값이므로 필요하면 정렬하세요.\r\n'+parts.map(p=>p.name+' · CH '+(p.channel+1)+' · '+p.notes.length+' notes').join('\r\n')}];
+      {name:'Arrangement.txt',data:'\uFEFF'+styles[style]+' · 4/4 · '+a.bpm+' BPM'+cues+'\r\n추정 코드로 만든 새 반주입니다. Arrangement.mid 또는 midi 폴더의 개별 파일 중 한 쪽만 불러오세요.\r\n곡의 시작점에 맞추고 guide.mid의 코드 가이드와 원곡 반주는 음소거하세요. 첫 박은 추정값이므로 필요하면 정렬하세요.\r\n'+parts.map(p=>p.name+' · CH '+(p.channel+1)+' · '+p.notes.length+' notes').join('\r\n')}];
   }
   function guides(a,title,source){
     const guide=[title,'Cubase 12 가져오기 안내','',
@@ -244,7 +344,7 @@ const CubaseExport=(()=>{
       used.add(url);return {name,path:'jobs/'+jobId+'/artifacts/'+url.slice(prefix.length)};
     });
   }
-  return {midi,analyze,guides,arrange,arrangementFiles,eligible,manifest};
+  return {midi,analyze,guides,sections,arrange,arrangementFiles,eligible,manifest};
 })();
 if(typeof module!=='undefined')module.exports=CubaseExport;
 
@@ -348,7 +448,9 @@ if(typeof document!=='undefined')(()=>{
       const analysis=await CubaseExport.analyze(mix,lead,buf.duration,t.bpm,msg=>{signal.throwIfAborted();say(t.name+' · '+msg);});
       signal.throwIfAborted();
       entries.push(...CubaseExport.guides(analysis,t.name,vocal?'분리 보컬':'중앙 강조 신호 (반주 포함)'));
-      const band=CubaseExport.arrangementFiles(analysis,$('daw-band').value);
+      analysis.vocalSeparated=!!vocal;
+      const style=$('daw-band').value;
+      const band=CubaseExport.arrangementFiles(analysis,style);
       entries.push(...band);
       const summary=(band.length?'새 반주 '+(band.length-2)+'트랙 · ':'')+analysis.bpm+' BPM · 코드 구간 '+analysis.changes.length+'개 · WAV '+files.length+'개';
       say('ZIP 묶는 중…');
@@ -356,7 +458,6 @@ if(typeof document!=='undefined')(()=>{
         const data=await StudioTracks.zipStore(entries);signal.throwIfAborted();entries.unshift({name:'Cubase.zip',data});
       }
       deliver(t,entries,summary);
-      const style=$('daw-band').value;
       const parts=band.length?CubaseExport.arrange(analysis,style):[];
       window.proMixer?.offer(t.name,files,parts,analysis.seconds,analysis.bpm);
       say('완료 · 새 작업이나 새로고침 전에 저장하세요. 510MB 이상은 개별 저장만 지원합니다.');
