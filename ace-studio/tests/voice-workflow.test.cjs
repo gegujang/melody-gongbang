@@ -9,6 +9,7 @@ class Element {
  async fire(type){for(const fn of this.events[type]??[])await fn({type});}
  dispatchEvent(event){this.fire(event.type);return true;}
  replaceChildren(...children){this.options=children;this.value=children[0]?.value??'';}
+ checkValidity(){return true;}
  add(o){this.options.push(o);}
 }
 class Option{constructor(text,value){this.text=text;this.value=value;}}
@@ -16,10 +17,10 @@ class Event{constructor(type){this.type=type;}}
 class DataTransfer{constructor(){this.files=[];this.items={add:f=>this.files.push(f)};}}
 class FormData{constructor(){this.fields=[];}append(k,v){this.fields.push([k,v]);}}
 class File{constructor(parts,name,opts){this.parts=parts;this.name=name;this.type=opts.type;this.size=parts.reduce((a,b)=>a+b.size,0);}}
-function setup(local=true){
+function setup(local=true,embedded=false){
  const els=new Map(),get=i=>{if(!els.has(i))els.set(i,new Element());return els.get(i);};
  const history=[],state={resets:0,failArtifact:false,preferred:[],changeSource:false};
- const document={getElementById:get,dispatchEvent:e=>{if(e.type==='voiceSourceReset')state.resets++;}};
+ const document={body:{classList:{add(){}}},getElementById:get,dispatchEvent:e=>{if(e.type==='voiceSourceReset')state.resets++;}};
  const reply=(data,code=200)=>({ok:code>=200&&code<300,status:code,json:async()=>data,blob:async()=>({size:70})});
  const fetch=async(url,opts)=>{
   history.push({url,opts});
@@ -38,10 +39,35 @@ function setup(local=true){
   throw Error('unexpected '+url);
  };
  for(const [key,v] of Object.entries({'va-port':'3000','va-key':'local-test','va-embedder':'contentvec','va-slot':'a','vs-device':'cpu'}))get(key).value=v;
- vm.runInNewContext(apiCode,{document,location:{origin:local?'http://127.0.0.1:8765':'https://melodygongbang.com'},Option,Event,DataTransfer,FormData,File,fetch,AbortSignal,console,setTimeout:fn=>fn()});
- return {get,history,state};
+ const window={parent:{}};
+ vm.runInNewContext(apiCode,{window,AbortController,document,location:{search:embedded?'?pipeline':'',origin:local?'http://127.0.0.1:8765':'https://melodygongbang.com'},Option,Event,DataTransfer,FormData,File,fetch,AbortSignal,console,setTimeout:fn=>fn()});
+ return {get,history,state,window};
 }
 (async()=>{
+ const flow=setup(true,true),el=flow.get;
+ const panel=el('voiceMix');panel.mixReady=()=>true;panel.scrollIntoView=()=>{};
+ let renders=0;
+ panel.renderMix=async(signal,notify)=>{
+   assert.equal(el('vm-file-vocal').files[0].name,'A_converted.wav');
+   assert.equal(el('vm-file-backing').files[0].name,'Instrumental_MR.wav');
+   notify('반주 믹싱·마스터링');renders++;
+ };
+ const controller=new AbortController(),phases=[];
+ const reserve=()=>flow.window.reserveLocalMix(controller.signal,x=>phases.push(x));
+ assert.throws(reserve,/Applio/);
+ await el('va-connect').fire('click');el('va-model').value='logs/A/A.pth';await el('va-model').fire('change');
+ await el('vs-load').fire('click');assert.throws(reserve,/권한/);
+ el('va-consent').checked=true;
+ for(const name of ['vg','bg','offset','formant','tone-strength','compress','deess'])el('vm-'+name).value='0';
+ assert.throws(reserve,/음량/);el('vm-master').value='-16';
+ const song={name:'new.wav',size:3000};
+ flow.state.failArtifact=true;await assert.rejects(reserve().process(song),/분리/);
+ assert(!flow.history.some(h=>h.url.endsWith('/convert')));assert.equal(renders,0);assert(!panel.inert);
+ flow.state.failArtifact=false;const pipeline=reserve();assert.throws(reserve,/진행/);
+ await pipeline.process(song);assert.equal(renders,1);assert(!panel.inert);assert(phases.some(x=>x.startsWith('5/5')));
+ const stopped=reserve();controller.abort();await assert.rejects(stopped.process(song),/중단/);assert(!panel.inert);
+ assert(!flow.history.some(h=>h.url.includes('cloud')));
+ console.log('PASS: sequential production, preflight, no conversion after failed split, duplicate lock, abort, no cloud');
  const x=setup(),$=x.get;
  assert($('va-run').disabled&&$('vs-run').disabled);
  await $('va-connect').fire('click');
