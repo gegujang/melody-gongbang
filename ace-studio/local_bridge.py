@@ -267,7 +267,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.write_lyrics(origin)
         if path.path == "/pitch":
             return self.transpose(origin)
-        static_files = {"/timeline.js": "timeline.js", "/pro.js": "pro.js", "/mix.js": "../mix.js", "/synth.js": "../synth.js", "/dsp.js": "../dsp.js", "/studio_tracks.js": "../studio_tracks.js", "/cubase.js": "cubase.js", "/pitch.js": "pitch.js", "/": "index.html", "/index.html": "index.html", "/studio.js": "studio.js", "/cloud.html": "cloud.html", "/cloud.js": "cloud.js", "/voice.html": "voice.html", "/voice.js": "voice.js"}
+        static_files = {"/piano.js": "piano.js", "/timeline.js": "timeline.js", "/pro.js": "pro.js", "/mix.js": "../mix.js", "/synth.js": "../synth.js", "/dsp.js": "../dsp.js", "/studio_tracks.js": "../studio_tracks.js", "/cubase.js": "cubase.js", "/pitch.js": "pitch.js", "/": "index.html", "/index.html": "index.html", "/studio.js": "studio.js", "/cloud.html": "cloud.html", "/cloud.js": "cloud.js", "/voice.html": "voice.html", "/voice.js": "voice.js"}
         if self.command == "GET" and path.path in static_files:
             name = static_files[path.path]
             try:
