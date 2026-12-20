@@ -255,6 +255,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
   $('load').onclick=async()=>{const config=active, model=val('model');if(!config||busy)return;busy=true;buttons();status('connection','모델 다운로드/초기화 중: '+model+' (수 분 이상 소요될 수 있습니다)');try{const r=await request(config,'/v1/init',{model,slot:1},undefined,1800000);await refresh(config);if((r?.loaded_model&&r.loaded_model!==model)||!available.includes(model))throw Error('선택한 모델의 로딩을 확인하지 못했습니다.');status('connection','모델 준비 완료: '+model);}catch(e){available=[];status('connection','모델 초기화 실패: '+e.message+'\nVRAM·모델 설치 상태를 확인하고 다시 연결하세요.',true);}finally{busy=false;buttons();}};
   $('stop').onclick=()=>{if(controller){controller.abort();status('progress','화면 대기만 중단했습니다. 서버에서 이미 시작한 작업은 계속될 수 있습니다.');}};
   function pause(ms,signal){return new Promise((resolve,reject)=>{if(signal.aborted){reject(Error('중단'));return;}const stop=()=>{clearTimeout(t);reject(Error('중단'));};const t=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve();},ms);signal.addEventListener('abort',stop,{once:true});});}
+  window.getDawSong=()=>selectedTrack?recordFromTrack(selectedTrack):null;
   function filterTracks(){
     const search=val('search-song').trim().normalize().toLowerCase();
     const album=val('filter-album');
@@ -272,6 +273,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       selectedTrack.button.setAttribute('aria-pressed','false');selectedTrack.article.classList.toggle('selected',false);
       selectedTrack=null;$('rekey').disabled=true;
     }
+    $('daw-song').textContent=selectedTrack?.name||'아래 보관함에서 곡을 선택하세요.';
     $('detailEmpty').hidden=!!selectedTrack;
     $('songDetail').hidden=!selectedTrack;
   }
