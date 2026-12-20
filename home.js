@@ -47,7 +47,7 @@
     $('mg-entry').hidden=!entry;
     for(const name of Object.keys(entries))$('mg-'+name).hidden=name!==key;
     $('mg-setup').open=false;
-    $('mg-setup').hidden=key==='songs';
+    $('mg-launch').hidden=key==='songs';
     $('mg-engine').hidden=key!=='compose';
     $('mg-training').hidden=key!=='voice';
     if(dialog.open&&!info)dialog.close();
