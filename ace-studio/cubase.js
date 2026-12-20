@@ -306,7 +306,7 @@ const CubaseExport=(()=>{
         '엔딩 '+end.toFixed(2)+'초부터',''].join('\r\n');
     }
     return [{name:'Arrangement.mid',data:midi(a.bpm,parts,a.seconds)},
-      ...parts.map(p=>({name:'midi/'+p.name+'.mid',data:midi(a.bpm,[p],a.seconds)})),
+      ...parts.map(p=>({name:'midi/'+p.name.replace(/ /g,'_')+'.mid',data:midi(a.bpm,[p],a.seconds)})),
       {name:'Arrangement.txt',data:'\uFEFF'+styles[style]+' · 4/4 · '+a.bpm+' BPM'+cues+'\r\n추정 코드로 만든 새 반주입니다. Arrangement.mid 또는 midi 폴더의 개별 파일 중 한 쪽만 불러오세요.\r\n곡의 시작점에 맞추고 guide.mid의 코드 가이드와 원곡 반주는 음소거하세요. 첫 박은 추정값이므로 필요하면 정렬하세요.\r\n'+parts.map(p=>p.name+' · CH '+(p.channel+1)+' · '+p.notes.length+' notes').join('\r\n')}];
   }
   function guides(a,title,source){
