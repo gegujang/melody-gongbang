@@ -5,6 +5,8 @@ here=Path(__file__).resolve().parent
 root=Path(sys.argv[1]) if len(sys.argv)>1 else here.parent
 read=lambda name:(root/name).read_text(encoding='utf8')
 doc=read('index.html').replace('<script src="library-link.js"></script>','')
+doc=re.sub(r'<!-- home-start -->.*?<!-- home-end -->|<!-- home-return -->.*?<!-- /home-return -->','',doc,flags=re.S)
+doc=doc.replace('<script src="home.js"></script>','')
 doc=re.sub(r'<script>window.coi=.*?</script>|<script src="coi-serviceworker.js"></script>|<link [^>]+>', '',doc)
 doc=doc.replace('</head>', '<style>'+read('style.css')+'\nheader a{display:none!important}</style></head>')
 doc=doc.replace('<head>',"""<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.0/build/opensheetmusicdisplay.min.js; style-src 'unsafe-inline'; img-src data: blob:; media-src blob: data:; font-src data:; base-uri 'none'; form-action 'none'">""")
