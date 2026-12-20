@@ -50,7 +50,15 @@ summary{cursor:pointer}
 <div class="row"><h2 style="margin:0">새 음악 만들기</h2><button type="button" id="example">시험 가사 넣기</button></div>
 <div class="grid" style="margin-top:10px">
 <div><label>가사 <small id="lyric-tip"></small><textarea id="lyrics" rows="8" maxlength="12000" placeholder="[Verse]\n가사를 입력하세요\n[Chorus]..."></textarea></label></div>
-<div><label>곡 제목 (선택)<input id="title" maxlength="120" placeholder="새로운 노래"></label><label>음악 스타일 / 악기<textarea id="prompt" rows="4" maxlength="4000" required placeholder="예: Korean rock ballad, acoustic guitar, warm piano, restrained drums, emotional electric guitar solo">Korean pop rock ballad, acoustic guitar, warm piano, bass, drums, emotional electric guitar solo, natural dynamics, clear mix</textarea></label></div></div>
+<div><label>곡 제목 (선택)<input id="title" maxlength="120" placeholder="새로운 노래"></label><div class="grid" style="margin:8px 0">
+<label>장르<select id="genre">
+<option value="rock">락발라드</option><option value="ballad">정통 발라드</option><option value="folk">어쿠스틱 포크</option><option value="folkRock">포크록</option><option value="jazz">재즈 팝</option><option value="blues">블루스 록</option><option value="city">시티 팝</option><option value="trot">트로트</option><option value="shuffle">셔플 댄스</option>
+</select></label>
+<label>분위기<select id="mood"><option value="plain">기본</option><option value="longing">애절한 그리움</option><option value="warm">따뜻한 위로</option><option value="autumn">쓸쓸한 가을</option><option value="romance">낭만적인 밤</option><option value="bright">경쾌한 설렘</option><option value="dramatic">웅장한 감동</option></select></label></div>
+<small id="style-note" role="status">장르와 분위기를 고르면 아래 영문이 바뀝니다.</small>
+<div id="style-review" hidden><p id="style-preview"></p><button type="button" id="style-apply">추천 문구 적용</button></div>
+<button type="button" id="style-undo" hidden>직접 쓴 문구 복원</button>
+<label>음악 스타일 / 악기<textarea id="prompt" rows="4" maxlength="4000" required placeholder="예: Korean rock ballad, acoustic guitar, warm piano, restrained drums, emotional electric guitar solo">Korean pop rock ballad, acoustic guitar, warm piano, bass, drums, emotional electric guitar solo, natural dynamics, clear mix</textarea></label></div></div>
 <div class="settings"><label>보컬<select id="voice"><option value="male">남성 중저음</option><option value="husky">굵은 허스키 바리톤</option><option value="softbar">담백한 저음 남성</option><option value="female">여성</option><option value="duet">남녀 듀엣</option><option value="instrumental">연주곡 / MR 생성</option></select></label><label>길이 (초)<input id="duration" type="number" min="10" max="600" value="220" required></label><div class="row"><button type="button" id="short">30초 시험</button><button type="button" id="full">3분 40초</button></div></div>
 <div class="row"><label>작곡 후 곡 전체 음높이<select id="new-pitch"><option value="0">원키 유지</option><option value="-3">아찌 중저음 (−3)</option><option value="-2">−2반음</option><option value="-4">−4반음</option><option value="-5">−5반음</option></select></label><small id="key-hint"></small></div>
 <details id="options"><summary>세부 설정 · <span id="choice"></span></summary>
