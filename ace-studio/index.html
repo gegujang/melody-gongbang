@@ -86,7 +86,7 @@ summary{cursor:pointer}
 #pc-print{display:none}
 @media print{body:has(#pc-print)>*:not(#pc-print){display:none!important}body:has(#pc-print){background:white;color:black}#pc-print{display:block;font-family:serif}#pc-print h1{font-size:19px}#pc-print svg{display:block}}
 </style></head><body><header><div><small>MELODY GONGBANG</small><h1>AI 작곡 스튜디오</h1></div><a href="../">기존 작업실</a></header><main>
-<nav class="row panel" id="pc-nav" hidden><button id="pc-easy">간편 작곡</button><button id="pc-full">전문 작업</button><a href="voice.html">녹음·학습·변환</a><a href="#writer" id="pc-lyrics">자동 작사</a><small id="pc-hint"></small></nav>
+<nav class="row panel" id="pc-nav" hidden><button id="pc-easy">간편 작곡</button><button id="pc-full">전문 작업</button><button id="pc-finish">완성 ZIP</button><a href="voice.html">녹음·학습·변환</a><a href="#writer" id="pc-lyrics">자동 작사</a><small id="pc-hint"></small></nav>
 
 <details id="engine-options" class="panel" open><summary>연결 설정 · 다른 작곡 엔진 · 개인 보컬 작업실</summary><section><h2>음악 생성 엔진 연결</h2><div class="row"><strong>기본: 로컬 ACE-Step</strong><a class="linkbtn" href="cloud.html">Replicate 클라우드 작곡 (선택·유료)</a></div><p>ACE-Step 1.5 엔진이 실제로 실행 중이어야 작곡할 수 있습니다. 가사와 설정은 연결한 서버에 전송됩니다.</p><div class="grid"><label>API 주소<input id="endpoint" type="url" value="http://127.0.0.1:8001" autocomplete="off"></label><label>API 키 (설정한 경우만)<input id="token" type="password" autocomplete="off"></label></div><div class="row"><button id="connect">엔진 연결 확인</button><a class="linkbtn" href="http://127.0.0.1:8765/" target="_blank" rel="noopener">내 PC 스튜디오 열기</a><a href="https://github.com/gegujang/melody-gongbang/tree/main/ace-studio">Windows 설치 안내</a></div><details><summary>모델 선택 안내</summary><p>Standard Turbo: 일반 PC용. XL Turbo / XL SFT: 고음질, 12GB 이상 VRAM 및 최적화 설정 필요(20GB 이상 권장). 모델 전환 시 처음에는 수 GB를 내려받을 수 있습니다. PC 사양에 맞는 모델을 선택하세요.</p></details></section>
 <section><div class="row" style="margin-top:0;justify-content:space-between"><div><h2 style="margin:0">개인 AI 보컬</h2><p>본인 보컬 녹음·학습·목소리 대체 안내 (Applio 별도 실행)</p></div><a class="linkbtn" href="voice.html">개인 보컬 · 목소리 대체</a></div></section></details>
@@ -228,23 +228,30 @@ summary{cursor:pointer}
 <small id="organize-info" role="status"></small>
 <p id="resultsHelp">원곡 제목을 누른 뒤 보정본을 만드세요. 반주도 함께 조절되며 원곡과 보정본은 각각 재생하고 저장할 수 있습니다.</p>
 <details id="daw" class="panel" hidden>
-<summary>선택한 곡 · 악기 분리와 Cubase 내보내기</summary>
-<p>대상 곡 · <strong id="daw-song">아래 보관함에서 곡을 선택하세요.</strong></p>
+<summary>선택한 곡 · 완성 ZIP과 Cubase 내보내기</summary>
+<p><small>PC 2026122004</small> · 대상 곡 · <strong id="daw-song">아래 보관함에서 곡을 선택하세요.</strong></p>
 <fieldset id="daw-fields" style="border:0;padding:0;min-width:0">
-<details><summary>악기 WAV도 필요할 때 · Applio 연결</summary>
+<details><summary>원곡 보컬을 포함하려면 · Applio 연결</summary>
 <div class="grid"><label>Applio 포트<input id="daw-port" type="number" value="3000"></label><label>Applio API 키<input id="daw-key" type="password" autocomplete="off"></label></div>
 <button type="button" id="daw-connect">설치된 분리 모델 조회</button>
 <p>API 키는 현재 창에서만 사용합니다. MDX-NET Main은 보컬과 반주만 분리합니다. 드럼과 베이스에는 4·6트랙 모델이 필요합니다.</p>
 </details>
 <label>새 반주 MIDI · 4/4<select id="daw-band"><option value="band">락발라드 앙상블 · 추천</option><option value="unplugged">포크 앙상블</option><option value="cinema">시네마틱 발라드</option><option value="rock">락발라드</option><option value="folk">어쿠스틱 포크</option><option value="piano">피아노 발라드</option><option value="none">편곡 생략</option></select></label>
 <small>앙상블은 추정 코드에 스트링과 드럼 필인을 더합니다. 분리 보컬이 있으면 노래가 쉬는 곳을 찾아 기타를 넣습니다. 분리하지 않으면 곡 길이로 간주를 추정합니다. 통합 MIDI와 악기별 MIDI 중 한 쪽만 불러오세요.</small>
-<label>출력 방식<select id="daw-model"><option value="">코드와 MIDI만 · Applio 불필요</option></select></label>
+<label>출력 방식<select id="daw-model"><option value="">새 반주만 · Applio 불필요</option></select></label>
 <label class="check"><input id="daw-consent" type="checkbox">분리할 음원과 모델을 사용할 권한이 있습니다 (WAV 분리 시)</label>
-<button class="primary" id="daw-run" type="button">Cubase 파일 만들기</button>
+<div class="row">
+<button class="primary" type="button" id="daw-finish">반주 완성 ZIP 만들기</button>
+<button id="daw-run" type="button">Cubase 파일 만들기</button></div>
+<small id="daw-hint">마스터 WAV · 악기별 WAV · MIDI · 믹스 설정을 함께 만듭니다. 보컬은 분리 모델을 선택해야 포함됩니다.</small>
+<details><summary>음색과 최종 음량</summary>
+<label class="check"><input type="checkbox" id="daw-samples">FluidR3 GM 샘플 사용 · jsDelivr에서 다운로드 허용</label>
+<small>드럼은 내장 음색입니다. 다운로드나 디코딩 실패 시 내장 음색을 사용합니다. 곡은 외부로 보내지 않습니다.</small>
+<label>목표 음량<select id="daw-level"><option value="-16">발라드 −16 LUFS</option><option value="-14">팝 −14 LUFS</option><option value="-18">여유 있게 −18 LUFS</option></select></label></details>
 </fieldset>
 <button id="daw-stop" disabled type="button">대기 중단</button>
 <p>멜로디와 장·단화음은 추정치입니다. MIDI는 편집용이며 전체 악기 연주를 채보하지 않습니다.</p>
-<p role="status" id="daw-status"></p><div id="daw-out"></div>
+<button type="button" hidden id="daw-retry">이전 작업 다시 만들기</button><p role="status" id="daw-status"></p><div id="daw-out"></div>
 </details>
 <p id="emptyResults">아직 생성된 음악이 없습니다.</p>
 <div id="results"></div>

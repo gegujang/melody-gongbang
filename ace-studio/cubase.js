@@ -360,8 +360,22 @@ if(typeof document!=='undefined')(()=>{
     if(!token)throw Error('Applio API 키를 입력하세요.');
     return {'X-Melody-Voice':'1','X-Applio-Port':port,Authorization:'Bearer '+token};
   }
+  const finish=$('daw-finish'),retry=$('daw-retry');
+  let pending=null;
+  $('pc-finish').onclick=()=>{
+    $('pc-full').click();
+    panel.open=true;panel.scrollIntoView({block:'start'});
+    if(!window.getDawSong?.())say('아래 보관함에서 사용할 곡 제목을 먼저 선택하세요.');
+  };
+  function label(){
+    finish.disabled=$('daw-band').value==='none';
+    finish.textContent=model.value?'보컬 + 반주 완성 ZIP 만들기':'반주 완성 ZIP 만들기';
+    $('daw-hint').textContent=finish.disabled?'완성 ZIP에는 새 반주가 필요합니다. 편곡을 선택하세요.':
+      (model.value?'원곡 보컬 싱크 확인 · ':'보컬 제외 · ')+ '마스터 WAV · 악기별 WAV · MIDI · 믹스 설정';
+  }
+  model.addEventListener('change',label);$('daw-band').addEventListener('change',label);label();
   function reset(){
-    model.replaceChildren(new Option('코드와 MIDI만 · Applio 불필요',''));models=[];
+    model.replaceChildren(new Option('새 반주만 · Applio 불필요',''));models=[];label();
   }
   for(const key of ['key','port'])$('daw-'+key).addEventListener('input',reset);
   async function call(path,auth,signal,body){
@@ -384,6 +398,7 @@ if(typeof document!=='undefined')(()=>{
     models=r.models.filter(CubaseExport.eligible).sort((a,b)=>b.stems.length-a.stems.length);
     for(const m of models)model.add(new Option(m.stems.length+'트랙 · '+(m.name||m.id)+' · '+m.stems.join(', '),m.id));
     if(models.length===1)model.value=models[0].id;
+    label();
     say(models.length?'사용할 분리 모델을 확인하세요.':'Applio에서 보컬 포함 2·4·6트랙 모델을 설치하거나 MIDI만 만드세요.');
   });
   async function split(t,m,signal){
@@ -420,17 +435,50 @@ if(typeof document!=='undefined')(()=>{
     }
     out.replaceChildren(box);urls.forEach(u=>URL.revokeObjectURL(u));urls=next;
   }
-  button.onclick=()=>task(async signal=>{
+  async function produce(job,signal){
+    pending=job;
+    retry.hidden=true;
+    try{
+      if(!window.proMixer?.finish)throw Error('작업실을 다시 열어 업데이트를 확인하세요.');
+      if(job.voice&&!$('daw-consent').checked)throw Error('보컬 사용 권한을 확인하세요.');
+      const result=await window.proMixer.finish({...job,mode:$('daw-samples').checked?'auto':'builtin',
+        target:Number($('daw-level').value)||-16},signal,msg=>say(job.title+' · '+msg));
+      const archive=URL.createObjectURL(result.archive);
+      urls.push(archive);
+      const link=document.createElement('a');
+      link.download=(job.title.replace(/[^가-힣A-Za-z0-9_-]/g,'_').slice(0,70)||'Song')+'_Complete.zip';
+      link.href=archive;link.className='linkbtn primary';link.textContent='완성 ZIP 저장';
+      out.prepend(link);
+      say('제작 완료 · '+result.info+' · 완성 ZIP 저장을 누르세요.');
+      pending=null;
+    }finally{
+      if(pending){
+        retry.hidden=false;
+        retry.textContent=job.title+' · 분리와 분석 없이 다시 시도';
+      }
+    }
+  }
+  retry.onclick=()=>task(signal=>{
+    if(!pending)return;
+    if(window.getDawSong?.()?.id!==pending.id)throw Error('다시 시도하려면 이전 작업의 곡을 선택하세요.');
+    return produce(pending,signal);
+  });
+  button.onclick=()=>run(false);
+  finish.onclick=()=>run(true);
+  function run(full){return task(async signal=>{
     const t=window.getDawSong?.();
     if(!t)throw Error('보관함에서 곡 제목을 먼저 선택하세요.');
     const m=models.find(item=>item.id===model.value);
     if(m&&!$('daw-consent').checked)throw Error('음원과 분리 모델 사용 권한을 확인하세요.');
     if(t.blob.size>150*1024*1024)throw Error('입력은 150MB 이하만 지원합니다.');
+    if(full&&$('daw-band').value==='none')throw Error('반주 편곡을 선택하세요.');
     say(t.name+' · 음원 확인 중…');
     const buf=await DSP.decodeFile(t.blob,22050);
     if(buf.duration<4||buf.duration>360)throw Error('4초~6분 길이의 음원을 선택하세요.');
     signal.throwIfAborted();
+    if(full&&(!window.proMixer?.finish||typeof ProAudio==='undefined'))throw Error('업데이트가 필요합니다. 작업실을 다시 열어 주세요.');
     const files=m?await split(t,m,signal):[];
+    let job;
     const entries=files.map(f=>({name:'audio/'+f.name+'.wav',data:f.data}));
     try{
       const mix=await DSP.resampleMono(buf,11025);
@@ -452,18 +500,32 @@ if(typeof document!=='undefined')(()=>{
       const style=$('daw-band').value;
       const band=CubaseExport.arrangementFiles(analysis,style);
       entries.push(...band);
+      if(full){
+        if(!band.length)throw Error('코드를 찾지 못했습니다. 다른 곡으로 시도하세요.');
+        const parts=CubaseExport.arrange(analysis,style);
+        const offset=vocal?ProAudio.lag(mix,lead):null;
+        job={id:t.id,title:t.name,parts,style,bpm:analysis.bpm,seconds:analysis.seconds,voice:vocal,offset,
+          midi:entries.filter(e=>!e.name.startsWith('audio/'))};
+        pending=null;retry.hidden=true;
+        deliver(t,job.midi,'MIDI 준비 완료');
+        window.proMixer?.offer(t.name,files,parts,analysis.seconds,analysis.bpm);
+      }else{
       const summary=(band.length?'새 반주 '+(band.length-2)+'트랙 · ':'')+analysis.bpm+' BPM · 코드 구간 '+analysis.changes.length+'개 · WAV '+files.length+'개';
       say('ZIP 묶는 중…');
       if(files.reduce((s,f)=>s+f.data.size,0)<510*1024*1024){
         const data=await StudioTracks.zipStore(entries);signal.throwIfAborted();entries.unshift({name:'Cubase.zip',data});
       }
+      pending=null;retry.hidden=true;
       deliver(t,entries,summary);
       const parts=band.length?CubaseExport.arrange(analysis,style):[];
       window.proMixer?.offer(t.name,files,parts,analysis.seconds,analysis.bpm);
       say('완료 · 새 작업이나 새로고침 전에 저장하세요. 510MB 이상은 개별 저장만 지원합니다.');
+      }
     }catch(e){
       if(!files.length||signal.aborted)throw e;
-      deliver(t,entries,'부분 완료');window.proMixer?.offer(t.name,files,[],buf.duration);say('개별 파일을 먼저 저장하세요. '+e.message);
+      pending=null;retry.hidden=true;
+      deliver(t,entries,'부분 완료');window.proMixer?.offer(t.name,files,[],buf.duration);say('개별 파일을 먼저 저장하세요. '+e.message);return;
     }
-  });
+    if(job)await produce(job,signal);
+  });}
 })();
