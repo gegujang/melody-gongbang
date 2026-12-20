@@ -305,7 +305,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765'){
       for(const id of ['pro','daw'])get(id).hidden=simple;
       get('pc-easy').setAttribute('aria-pressed',String(simple));
       get('pc-full').setAttribute('aria-pressed',String(!simple));
-      get('pc-hint').textContent=simple?'가사와 스타일을 입력하세요. 편집은 전문 작업에서 열 수 있습니다.':'기존 음원은 전문 믹싱 작업실에서 내 파일 추가를 누르세요.';
+      get('pc-hint').textContent=simple?'가사와 스타일을 입력하세요. 편집은 전문 작업에서 열 수 있습니다.':'다른 곡 불러오기로 PC 음원을 선택하세요.';
       if(simple){get('options').open=false;get('engine-options').open=get('generate').disabled;}
       try{localStorage.setItem('mg-mode',simple?'easy':'full');}catch{}
     }

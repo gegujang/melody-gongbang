@@ -84,7 +84,7 @@ summary{cursor:pointer}
 #pc-tools select,#pc-tools input{max-width:100%;width:auto}
 #pc-tools .row{margin:12px 0}
 #pc-nav button[aria-pressed=true]{background:#6ee7c3;color:#132532}
-#pc-nav a{padding:8px}
+#song-library{scroll-margin-top:16px}.shelf-search{display:flex;gap:8px;align-items:center;margin:14px 0}.shelf-search input{flex:1;min-width:0}.shelf-actions{display:flex;gap:8px;flex-wrap:wrap}.shelf-actions button{flex:1;white-space:nowrap}#results{max-height:65vh;overflow-y:auto;scrollbar-gutter:stable}#song-library details>summary{color:var(--accent);padding:8px 0}#shelf-choice{overflow-wrap:anywhere}#song-library article audio{width:100%}#import-info:empty{display:none}#pc-nav a{padding:8px}
 #pc-print{display:none}
 @media print{body:has(#pc-print)>*:not(#pc-print){display:none!important}body:has(#pc-print){background:white;color:black}#pc-print{display:block;font-family:serif}#pc-print h1{font-size:19px}#pc-print svg{display:block}}
 :root{--bg:#0b111b;--panel:#141f2e;--border:#2a3a4e;--accent:#75ebcf;--muted:#adbdcd}
@@ -142,7 +142,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <small>저장한 .mgp 파일에서 오디오와 믹서 설정을 함께 불러옵니다.</small></div>
 <div class="row">
 <button hidden id="pro-vocal-band" class="primary" disabled>분리 보컬 + 새 반주 열기</button><button hidden id="pro-band" disabled>새 반주 열기</button><button hidden id="pro-stems" disabled>분리 WAV 열기</button>
-<button hidden id="pro-song">보관함 선택곡 열기</button><button id="pro-add">＋ 내 파일 추가</button>
+<button hidden id="pro-song">보관함 선택곡 열기</button><button id="pro-add">＋ 믹서 트랙 추가</button>
 <input hidden type="file" id="pro-files" multiple accept="audio/*,.wav,.mp3,.flac">
 </div>
 <small hidden id="pro-ready">새 반주와 분리 WAV는 Cubase 파일 만들기 후 사용할 수 있습니다.</small>
@@ -244,8 +244,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <p>Windows 10·11 x64용 미서명 시험판입니다. 게시자 확인 경고가 표시될 수 있습니다. 설치 전 출처와 파일 해시를 확인하세요.</p>
 <details><summary>설치 요건과 파일 확인</summary>
 <p>편집에는 uv 또는 Python 3 실행기가 필요합니다. AI 작곡에는 uv와 ACE-Step 1.5, 음성 변환에는 Applio가 별도로 필요합니다. 엔진과 모델은 설치 파일에 포함되지 않습니다. Windows 실기 검증은 진행 전입니다.</p>
-<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122004입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
-<code>SHA-256<br>13052161f4b182efc847c2b4db5b34ea9cda0a078080476e79aea6044a2cee22</code>
+<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122005입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
+<code>SHA-256<br>242d11c071d758437a13a005d992fc4cfd2b164c0a9b6061d4e1edff7117829f</code>
 </details>
 </section>
 <footer>공개 시험판 · 회원가입 및 결제 없음 · 본인 소유 또는 사용을 허락받은 음원만 편집하세요. 외부 악기 샘플은 별도 선택 시에만 요청합니다. 음원과 프로젝트는 서버에 업로드하지 않습니다.</footer></main>

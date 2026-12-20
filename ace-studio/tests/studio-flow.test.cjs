@@ -141,6 +141,32 @@ function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
  assert.equal(heard,'lower');assert.equal(job,count+1);
  assert.equal(await [...database.values()].at(-2).blob.text(),'test');
  console.log('PASS: rekey saved song without generation, save original and send lowered audio to separation');
+ const dsp=vm.runInNewContext(fs.readFileSync(__dirname+'/../../dsp.js','utf8')+';DSP',{setTimeout});
+ const pulse=Float32Array.from({length:22050*15},(_,i)=>i%11025<1000?Math.sin(i*.1):0);
+ context.DSP={...dsp,decodeFile:async file=>({duration:file.name==='short.wav'?2:15,numberOfChannels:1}),resampleMono:async()=>pulse};
+ boot();await tick();
+ const importOne=async name=>{
+   elements['import-file'].files=[new context.File(['synthetic'],name)];
+   await elements['import-file'].onchange();
+ };
+ const jobs=job,initial=database.size;
+ for(const name of ['short.wav','bad.txt']){await importOne(name);assert.equal(database.size,initial);}
+ for(const format of ['MP3','wav','flac']){
+   await importOne('그리움.'+format);
+   const t=context.window.getDawSong();
+   assert.equal(t.name,'그리움',elements['import-info'].textContent);
+   assert.equal(t.request.audio_format,format.toLowerCase());
+   assert(Math.abs(t.bpm-120)<4,t.bpm);
+ }
+ elements['song-bpm'].value='110';await elements['apply-tempo'].onclick();
+ assert.equal(context.window.getDawSong().bpm,110);
+ elements['search-song'].value='그리움';elements['search-song'].dispatch('input');
+ assert.match(elements.resultCount.textContent,/^3 /);
+ elements['show-saved'].onclick();assert.equal(elements['search-song'].value,'');
+ const savedId=context.window.getDawSong().id;
+ boot();await tick();assert.equal(database.get(savedId).bpm,110);
+ assert.equal(job,jobs);assert.equal(database.size,initial+3);
+ console.log('PASS: imported audio records, 120 BPM click track, search, tempo correction, reload and invalid inputs');
  console.log('PASS: studio preflight before submit and WAV handoff after original storage');
  console.log('PASS: saved audio/metadata, reload without engine, track selection, JSON, persistent delete, quota failure session fallback.');
 })().catch(e=>{console.error(e);process.exitCode=1});

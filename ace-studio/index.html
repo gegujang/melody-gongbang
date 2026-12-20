@@ -82,11 +82,11 @@ summary{cursor:pointer}
 #pc-tools select,#pc-tools input{max-width:100%;width:auto}
 #pc-tools .row{margin:12px 0}
 #pc-nav button[aria-pressed=true]{background:#6ee7c3;color:#132532}
-#pc-nav a{padding:8px}
+#song-library{scroll-margin-top:16px}.shelf-search{display:flex;gap:8px;align-items:center;margin:14px 0}.shelf-search input{flex:1;min-width:0}.shelf-actions{display:flex;gap:8px;flex-wrap:wrap}.shelf-actions button{flex:1;white-space:nowrap}#results{max-height:65vh;overflow-y:auto;scrollbar-gutter:stable}#song-library details>summary{color:var(--accent);padding:8px 0}#shelf-choice{overflow-wrap:anywhere}#song-library article audio{width:100%}#import-info:empty{display:none}#pc-nav a{padding:8px}
 #pc-print{display:none}
 @media print{body:has(#pc-print)>*:not(#pc-print){display:none!important}body:has(#pc-print){background:white;color:black}#pc-print{display:block;font-family:serif}#pc-print h1{font-size:19px}#pc-print svg{display:block}}
 </style></head><body><header><div><small>MELODY GONGBANG</small><h1>AI 작곡 스튜디오</h1></div><a href="../">기존 작업실</a></header><main>
-<nav class="row panel" id="pc-nav" hidden><button id="pc-easy">간편 작곡</button><button id="pc-full">전문 작업</button><button id="pc-finish">완성 ZIP</button><a href="voice.html">녹음·학습·변환</a><a href="#writer" id="pc-lyrics">자동 작사</a><small id="pc-hint"></small></nav>
+<nav class="row panel" id="pc-nav" hidden><button id="pc-easy">간편 작곡</button><button id="find-songs">기존 곡 찾기</button><button id="quick-import" class="primary" disabled>＋ 다른 곡 불러오기</button><button id="pc-full">전문 작업</button><button id="pc-finish">완성 ZIP</button><details><summary>더보기</summary><a href="voice.html">녹음·학습·변환</a><a href="#writer" id="pc-lyrics">자동 작사</a></details><small hidden id="pc-hint"></small></nav>
 
 <details id="engine-options" class="panel" open><summary>연결 설정 · 다른 작곡 엔진 · 개인 보컬 작업실</summary><section><h2>음악 생성 엔진 연결</h2><div class="row"><strong>기본: 로컬 ACE-Step</strong><a class="linkbtn" href="cloud.html">Replicate 클라우드 작곡 (선택·유료)</a></div><p>ACE-Step 1.5 엔진이 실제로 실행 중이어야 작곡할 수 있습니다. 가사와 설정은 연결한 서버에 전송됩니다.</p><div class="grid"><label>API 주소<input id="endpoint" type="url" value="http://127.0.0.1:8001" autocomplete="off"></label><label>API 키 (설정한 경우만)<input id="token" type="password" autocomplete="off"></label></div><div class="row"><button id="connect">엔진 연결 확인</button><a class="linkbtn" href="http://127.0.0.1:8765/" target="_blank" rel="noopener">내 PC 스튜디오 열기</a><a href="https://github.com/gegujang/melody-gongbang/tree/main/ace-studio">Windows 설치 안내</a></div><details><summary>모델 선택 안내</summary><p>Standard Turbo: 일반 PC용. XL Turbo / XL SFT: 고음질, 12GB 이상 VRAM 및 최적화 설정 필요(20GB 이상 권장). 모델 전환 시 처음에는 수 GB를 내려받을 수 있습니다. PC 사양에 맞는 모델을 선택하세요.</p></details></section>
 <section><div class="row" style="margin-top:0;justify-content:space-between"><div><h2 style="margin:0">개인 AI 보컬</h2><p>본인 보컬 녹음·학습·목소리 대체 안내 (Applio 별도 실행)</p></div><a class="linkbtn" href="voice.html">개인 보컬 · 목소리 대체</a></div></section></details>
@@ -125,14 +125,14 @@ summary{cursor:pointer}
 <div id="flow-box" hidden><label class="check"><input type="checkbox" id="flow-enabled">자동 믹싱·마스터링 (Applio) · 끄면 원곡 보컬 유지</label><div id="flow-config" hidden><p>로컬 WAV 한 곡을 생성하고 분리부터 마스터링까지 진행합니다. 중저음 발라드 기본 설정을 적용합니다. 이전 임시 결과는 먼저 저장하세요.</p><iframe id="flow-frame" title="개인 보컬 및 마스터링 설정" style="width:100%;height:600px;display:block;border:1px solid var(--border);border-radius:12px"></iframe></div></div>
 </form><details id="pro" class="panel" hidden>
 <summary>전문 믹싱 작업실 <small>멀티트랙 · 마스터 WAV</small></summary>
-<p>아래 생성 결과에서 Cubase 파일을 만든 뒤 여기서 새 반주나 분리 WAV를 여세요. PC 파일을 직접 추가할 수도 있습니다.</p>
+<p>곡 검색에서 파일을 선택하면 새 반주를 만들 수 있습니다. 믹서 트랙 추가는 현재 믹스에만 적용됩니다.</p>
 <fieldset id="pro-controls">
 <div class="row"><button id="pro-project-open">프로젝트 열기</button>
 <input hidden type="file" id="pro-project-file" accept=".mgp">
 <small>저장한 .mgp 파일에서 오디오와 믹서 설정을 함께 불러옵니다.</small></div>
 <div class="row">
 <button id="pro-vocal-band" class="primary" disabled>분리 보컬 + 새 반주 열기</button><button id="pro-band" disabled>새 반주 열기</button><button id="pro-stems" disabled>분리 WAV 열기</button>
-<button id="pro-song">보관함 선택곡 열기</button><button id="pro-add">＋ 내 파일 추가</button>
+<button id="pro-song">보관함 선택곡 열기</button><button id="pro-add">＋ 믹서 트랙 추가</button>
 <input hidden type="file" id="pro-files" multiple accept="audio/*,.wav,.mp3,.flac">
 </div>
 <small id="pro-ready">새 반주와 분리 WAV는 Cubase 파일 만들기 후 사용할 수 있습니다.</small>
@@ -216,20 +216,27 @@ summary{cursor:pointer}
 <div id="pro-output" hidden><audio controls id="pro-preview"></audio><a class="linkbtn" id="pro-link" download>WAV 저장</a></div>
 <a id="pro-zip" class="linkbtn" hidden download>편집 트랙 ZIP 저장</a>
 </details>
-<section class="panel" aria-label="생성 결과">
+<section class="panel" aria-label="생성 결과"><div id="song-library">
 <div class="results-layout">
 <div class="result-list">
-<div class="results-heading"><h2>생성 결과</h2><small id="resultCount">0곡</small></div>
-<div class="row"><label>선택한 원곡 음높이<select id="existing-pitch"><option value="-3">아찌 중저음 (−3)</option><option value="-2">−2반음</option><option value="-4">−4반음</option><option value="-5">−5반음</option></select></label><button type="button" id="rekey" disabled>재작곡 없이 보정본 만들기</button></div>
-<p id="pitch-status" role="status"></p><div class="settings">
-<label>곡 검색<input id="search-song" type="search" placeholder="제목 · 가사 · 프롬프트 · 앨범"></label>
+<div class="results-heading"><h2>곡 검색</h2><small id="resultCount">0곡</small></div>
+<div class="shelf-actions"><button id="show-saved" type="button">기존 곡 전체</button><button id="import-song" type="button" class="primary" disabled>＋ 다른 곡 불러오기</button></div>
+<input type="file" id="import-file" accept=".mp3,.wav,.flac" hidden>
+<div class="shelf-search"><input aria-label="곡 검색" id="search-song" type="search" placeholder="제목, 가사, 프롬프트, 앨범 검색"><button type="button" id="clear-search">초기화</button></div>
+<small id="resultsHelp">MP3 · WAV · FLAC / 4초~6분 / 최대 150MB · 이 브라우저에 보관</small>
+<p id="import-info" role="status"></p>
+<details id="shelf-options"><summary>앨범 · 즐겨찾기 필터</summary>
 <label>앨범<select id="filter-album"><option value="">모든 앨범</option></select></label>
-<div class="row"><label class="check"><input type="checkbox" id="stars-only">즐겨찾기만</label><button type="button" id="clear-search">검색 초기화</button></div></div>
+<label class="check"><input type="checkbox" id="stars-only">즐겨찾기만</label></details>
+<div class="row" id="shelf-choice" hidden><strong id="shelf-name"></strong><button type="button" id="shelf-export">완성 ZIP</button></div>
+<div class="row" id="tempo-edit" hidden><label>편곡 BPM <input type="number" id="song-bpm" min="30" max="300" step="0.1"></label><button id="apply-tempo">적용</button><small id="tempo-note"></small></div>
 <small id="organize-info" role="status"></small>
-<p id="resultsHelp">원곡 제목을 누른 뒤 보정본을 만드세요. 반주도 함께 조절되며 원곡과 보정본은 각각 재생하고 저장할 수 있습니다.</p>
+<p id="emptyResults">다른 곡 불러오기로 시작하세요.</p><div id="results"></div>
+<details><summary>음높이 보정</summary><div class="row"><label>선택한 원곡 음높이<select id="existing-pitch"><option value="-3">아찌 중저음 (−3)</option><option value="-2">−2반음</option><option value="-4">−4반음</option><option value="-5">−5반음</option></select></label><button type="button" id="rekey" disabled>재작곡 없이 보정본 만들기</button></div>
+<p id="pitch-status" role="status"></p></details>
 <details id="daw" class="panel" hidden>
 <summary>선택한 곡 · 완성 ZIP과 Cubase 내보내기</summary>
-<p><small>PC 2026122004</small> · 대상 곡 · <strong id="daw-song">아래 보관함에서 곡을 선택하세요.</strong></p>
+<p><small>PC 2026122005</small> · 대상 곡 · <strong id="daw-song">위 목록에서 곡을 선택하세요.</strong></p>
 <fieldset id="daw-fields" style="border:0;padding:0;min-width:0">
 <details><summary>원곡 보컬을 포함하려면 · Applio 연결</summary>
 <div class="grid"><label>Applio 포트<input id="daw-port" type="number" value="3000"></label><label>Applio API 키<input id="daw-key" type="password" autocomplete="off"></label></div>
@@ -253,18 +260,17 @@ summary{cursor:pointer}
 <p>멜로디와 장·단화음은 추정치입니다. MIDI는 편집용이며 전체 악기 연주를 채보하지 않습니다.</p>
 <button type="button" hidden id="daw-retry">이전 작업 다시 만들기</button><p role="status" id="daw-status"></p><div id="daw-out"></div>
 </details>
-<p id="emptyResults">아직 생성된 음악이 없습니다.</p>
-<div id="results"></div>
+
 <p id="libraryStatus" class="library-status" role="status">이 브라우저의 곡 보관함을 불러오는 중…</p><small>음원과 곡 정보는 현재 브라우저에 저장됩니다. 브라우저 데이터 삭제 시 함께 지워질 수 있으니 중요한 곡은 다운로드해 보관하세요.</small>
 </div>
 <aside class="song-detail" aria-label="선택한 곡 정보">
-<div id="detailEmpty" class="detail-empty"><h3>곡 정보</h3><p>생성 결과에서 곡을 선택하세요.</p></div>
+<div id="detailEmpty" class="detail-empty"><h3>곡 정보</h3><p>목록에서 곡 제목을 누르세요.</p></div>
 <div id="songDetail" hidden>
-<p class="detail-kicker">선택한 곡</p><h3 id="detailTitle"></h3><div class="row"><label>앨범 이름<input id="album-name" maxlength="60" placeholder="비워 두면 분류 해제"></label><button id="save-album" type="button">앨범 저장</button></div><p id="detailMeta" class="detail-info"></p>
-<button type="button" class="track-action" id="saveDetail">곡 정보 저장 (JSON)</button>
-<div class="detail-section"><div class="detail-head"><h4>음악 프롬프트</h4><button type="button" class="track-action" id="copyPrompt">복사</button></div><pre id="detailPrompt" class="detail-content"></pre></div>
+<p class="detail-kicker">선택한 곡</p><h3 id="detailTitle"></h3><details><summary>앨범 및 곡 정보 저장</summary><div class="row"><label>앨범 이름<input id="album-name" maxlength="60" placeholder="비워 두면 분류 해제"></label><button id="save-album" type="button">앨범 저장</button></div>
+<button type="button" class="track-action" id="saveDetail">곡 정보 저장 (JSON)</button></details><p id="detailMeta" class="detail-info"></p>
+<div id="song-text"><div class="detail-section"><div class="detail-head"><h4>음악 프롬프트</h4><button type="button" class="track-action" id="copyPrompt">복사</button></div><pre id="detailPrompt" class="detail-content"></pre></div>
 <div class="detail-section"><div class="detail-head"><h4>가사</h4><button type="button" class="track-action" id="copyLyrics">복사</button></div><pre id="detailLyrics" class="detail-content detail-lyrics"></pre></div>
-<p id="detail-feedback" role="status"></p>
+</div><p id="detail-feedback" role="status"></p>
 </div>
 </aside>
-</div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="production.js"></script><script src="piano.js"></script><script src="timeline.js"></script><script src="pro.js"></script><script src="cubase.js"></script><script src="studio.js"></script></body></html>
+</div></div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="production.js"></script><script src="piano.js"></script><script src="timeline.js"></script><script src="pro.js"></script><script src="cubase.js"></script><script src="studio.js"></script></body></html>

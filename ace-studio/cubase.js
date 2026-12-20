@@ -363,9 +363,10 @@ if(typeof document!=='undefined')(()=>{
   const finish=$('daw-finish'),retry=$('daw-retry');
   let pending=null;
   $('pc-finish').onclick=()=>{
+    if(!window.getDawSong?.()){$('find-songs').click();return;}
     $('pc-full').click();
     panel.open=true;panel.scrollIntoView({block:'start'});
-    if(!window.getDawSong?.())say('아래 보관함에서 사용할 곡 제목을 먼저 선택하세요.');
+
   };
   function label(){
     finish.disabled=$('daw-band').value==='none';
@@ -468,6 +469,7 @@ if(typeof document!=='undefined')(()=>{
   function run(full){return task(async signal=>{
     const t=window.getDawSong?.();
     if(!t)throw Error('보관함에서 곡 제목을 먼저 선택하세요.');
+    if(t.request.localFile&&!t.bpm)throw Error('곡 검색에서 편곡 BPM을 입력하고 적용을 누르세요.');
     const m=models.find(item=>item.id===model.value);
     if(m&&!$('daw-consent').checked)throw Error('음원과 분리 모델 사용 권한을 확인하세요.');
     if(t.blob.size>150*1024*1024)throw Error('입력은 150MB 이하만 지원합니다.');
