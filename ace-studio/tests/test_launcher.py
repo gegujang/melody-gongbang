@@ -17,14 +17,16 @@ with patch.object(m.socket,'create_connection'),patch.object(m.VOICE_OPENER,'ope
     assert m.own_studio()
     response.read.return_value=b'other studio'
     assert not m.own_studio()
-with patch.object(m,'engine_state',return_value='free'),patch.object(m,'os') as os,patch.object(m,'Path') as path,patch.object(m.shutil,'which',return_value='uv.exe'),patch.object(m.subprocess,'CREATE_NEW_CONSOLE',16,create=True),patch.object(m.subprocess,'Popen') as pop:
+with patch.object(m,'engine_state',return_value='free'),patch.object(m,'os') as os,patch.object(m,'Path') as path,patch.object(m.shutil,'which',return_value='uv.exe'),patch.object(m.subprocess,'CREATE_NO_WINDOW',134217728,create=True),patch.object(m.subprocess,'Popen') as pop:
     os.name='nt'
     assert m.prepare_engine(False)=='editor'
     assert m.prepare_engine(True)=='starting'
     assert pop.call_args.args[0]==['uv.exe','run','acestep-api']
+    assert pop.call_args.kwargs['creationflags']==134217728
+    m.owned_engine=None
     pop.side_effect=OSError('mock')
     assert m.prepare_engine(True)=='failed'
-with patch.object(m,'StudioServer',side_effect=OSError),patch.object(m,'own_studio') as own,patch.object(m,'prepare_engine',return_value='online') as eng,patch.object(m.webbrowser,'open') as browser:
+with patch.object(m,'StudioServer',side_effect=OSError),patch.object(m,'own_studio') as own,patch.object(m,'engine_state',return_value='online') as eng,patch.object(m.webbrowser,'open') as browser:
     own.return_value=False
     assert m.run_studio(True)==1
     browser.assert_not_called();eng.assert_not_called()
@@ -42,3 +44,26 @@ for setting in ['ACESTEP_DEVICE=cpu','ACESTEP_DTYPE=float32','ACESTEP_INIT_LLM=f
     assert setting in bat
 assert 'goto settings' in bat.split('choice /C')[0]
 print('PASS launcher: existing studio, free engine, existing engine, editor, startup failure and conflicts')
+
+# Local HTTP smoke test: no real engine or desktop session is involved.
+import http.client,threading
+with m.StudioServer(('127.0.0.1',0),m.Handler) as srv:
+    thread=threading.Thread(target=srv.serve_forever,daemon=True)
+    thread.start()
+    def request(method,path,origin,extra=None):
+        client=http.client.HTTPConnection(*srv.server_address,timeout=3)
+        client.request(method,path,headers={'Host':m.HOST,'Origin':origin,**(extra or {})})
+        r=client.getresponse()
+        out=(r.status,r.getheader('Access-Control-Allow-Origin'),r.read())
+        client.close()
+        return out
+    site='https://gegujang.github.io'
+    assert request('GET','/studio-ready',site)==(200,site,b'MelodyGongbang/1')
+    assert request('GET','/studio-ready','https://other.invalid')[0]==403
+    assert request('GET','/api/health',site)[0]==403
+    assert request('POST','/studio-exit',site,{'X-Melody-Exit':'1'})[0]==403
+    assert request('POST','/studio-exit','http://'+m.HOST)[0]==403
+    assert request('POST','/studio-exit','http://'+m.HOST,{'X-Melody-Exit':'1'})[0]==200
+    thread.join(3)
+    assert not thread.is_alive()
+print('PASS: web readiness marker only, local exit with explicit header')

@@ -5,7 +5,7 @@ const html=fs.readFileSync(__dirname+'/index.html','utf8');
 const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(ids.length,new Set(ids).size);
 const tiles=html.split('class="mg-grid">')[1].split('</div>')[0];
-assert.deepEqual([...tiles.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['#compose','#score','#arrange','#voice','./preview/?v=2026122010','#player','#songs','./preview/?v=2026122010#install']);
+assert.deepEqual([...tiles.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['#compose','#score','#arrange','#voice','./preview/?v=2026122105','#player','#songs','./preview/?v=2026122105#install']);
 assert(!route('#constructor').info&&!route('#__proto__').page);
 class El{
  constructor(){this.events={};this.classes=new Set();this.textContent='';this.value='';this.style={};this.classList={toggle:(k,b)=>b?this.classes.add(k):this.classes.delete(k),add:k=>this.classes.add(k),remove:k=>this.classes.delete(k)}}
@@ -57,3 +57,22 @@ go('help');go('score');assert(!get('mg-guide').open);assert.equal(tab,'t1');
 assert.equal(els.f1.files[0].name,'노래.wav');
 go('songs');go('library');assert.equal(tab,'t1');assert(!get('mg-guide').open);
 console.log('PASS: eight tasks, local file picker, tab switching, guide close and saved state');
+(async()=>{
+ const links=['compose','voice','songs'].map(name=>Object.assign(new El(),{getAttribute:()=>'#'+name}));
+ const w=new El(),loc={hash:'',assign(url){this.opened=url;}};
+ let marker='MelodyGongbang/1',checks=0;
+ vm.runInNewContext(fs.readFileSync(__dirname+'/home.js','utf8'),{document:{...document,querySelectorAll:q=>q.includes('mg-local-songs')?links:[]},window:w,location:loc,AbortController,setTimeout,clearTimeout,fetch:async(url,o)=>{
+   checks++;assert.equal(o.credentials,'omit');assert.equal(url,'http://127.0.0.1:8765/studio-ready');
+   if(!marker)throw Error('offline');return {ok:true,text:async()=>marker};
+ }});
+ assert.equal(checks,0);
+ for(const link of links){
+   link.events.click[0]({preventDefault(){}});await new Promise(r=>setImmediate(r));
+   assert.equal(loc.opened,'http://127.0.0.1:8765/?engine=starting'+link.getAttribute());
+ }
+ for(marker of ['wrong service','']){
+   loc.opened=null;links[0].events.click[0]({preventDefault(){}});await new Promise(r=>setImmediate(r));
+   assert.equal(loc.opened,null);assert.match(get('mg-check').textContent,/연결되지/);
+ }
+ console.log('PASS: explicit PC routing, offline fallback, unknown service');
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -298,6 +298,30 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != HOST:
             return self.fail(403, "Invalid host")
         origin = self.headers.get("Origin")
+        if self.path == "/studio-ready" and origin in ("https://gegujang.github.io","https://melodygongbang.com") and self.command in ("GET","OPTIONS"):
+            # This fixed public marker is the only endpoint available cross-origin.
+            data=b"MelodyGongbang/1" if self.command=="GET" else b""
+            self.send_response(200)
+            self.send_header("Access-Control-Allow-Origin",origin)
+            self.send_header("Access-Control-Allow-Methods","GET")
+            self.send_header("Access-Control-Allow-Private-Network","true")
+            self.send_header("Vary","Origin")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("Content-Type","text/plain")
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if self.command=="OPTIONS":
+            return self.fail(403,"Invalid preflight")
+        if self.path=="/studio-exit":
+            if self.command!="POST" or origin!="http://"+HOST or self.headers.get("X-Melody-Exit")!="1":
+                return self.fail(403,"Local Studio only")
+            if not stop_owned_engine():
+                return self.fail(500,"Engine still running")
+            self.send_bytes(200,"application/json",b'{}')
+            threading.Thread(target=self.server.shutdown,daemon=True).start()
+            return
         if origin and origin != "http://" + HOST:
             return self.fail(403, "Invalid origin")
         path = urlsplit(self.path)
@@ -352,7 +376,7 @@ class Handler(BaseHTTPRequestHandler):
             self.fail(error.code, "ACE-Step HTTP error")
         except (URLError, TimeoutError):
             self.fail(502, "ACE-Step API not reachable")
-    do_GET = do_POST = handle_request
+    do_OPTIONS = do_GET = do_POST = handle_request
 
 
 def own_studio():
@@ -381,7 +405,26 @@ def engine_state():
         pass
     return "conflict"
 
+owned_engine = None
+
+def stop_owned_engine():
+    global owned_engine
+    child=owned_engine
+    if child is None or child.poll() is not None:
+        return True
+    try:
+        # Only the uv child started by this bridge, never a process discovered by port.
+        subprocess.run([str(Path(os.environ["SystemRoot"])/"System32"/"taskkill.exe"),
+                        "/T","/F","/PID",str(child.pid)],timeout=12,
+                       creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+        child.wait(timeout=4)
+        owned_engine=None
+        return True
+    except (OSError,subprocess.SubprocessError,KeyError):
+        return child.poll() is not None
+
 def prepare_engine(launch):
+    global owned_engine
     state = engine_state()
     if state != "free":
         return state
@@ -392,8 +435,9 @@ def prepare_engine(launch):
     if not uv:
         return "editor"
     try:
-        subprocess.Popen([uv, "run", "acestep-api"], cwd=engine,
-                         creationflags=subprocess.CREATE_NEW_CONSOLE)
+        owned_engine=subprocess.Popen([uv, "run", "acestep-api"], cwd=engine,
+                         creationflags=subprocess.CREATE_NO_WINDOW,stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         return "starting"
     except OSError as exc:
         print("ACE-Step start failed:", exc, flush=True)
@@ -414,7 +458,8 @@ def run_studio(launch):
         if not own_studio():
             print("Port 8765 is unavailable. Check the other application. No process was closed.")
             return 1
-        state = prepare_engine(launch)
+        state = engine_state()
+        if state=="free": state="editor"
         print("Opening the already running Studio. To switch versions, save and close it first.")
         webbrowser.open("http://" + HOST + "/?engine=" + state)
         return 0

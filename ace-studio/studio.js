@@ -87,7 +87,7 @@ if(typeof document!=='undefined') (()=>{
   let active=null, available=[], busy=false, controller=null, epoch=0, tracks=[], selectedTrack=null, sequence=0, libraryDb=null, libraryLoading=true;
   for(const root of ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']) for(const mode of ['Major','Minor']) {const opt=new Option(root+' '+mode,root+' '+mode);$('key').add(opt);}
   $('key').value='G Major';
-  if(location.hostname==='127.0.0.1'&&location.port==='8765') { $('endpoint').value=location.origin+'/api'; document.querySelector('header a').href='https://melodygongbang.com/'; }
+  if(location.hostname==='127.0.0.1'&&location.port==='8765') { $('endpoint').value=location.origin+'/api'; $('studio-home').href='#home'; }
   function status(id,msg,error=false){$(id).textContent=msg;$(id).dataset.error=String(error);}
   const onPC=location.origin==='http://127.0.0.1:8765';
   $('engine-options').open=!onPC;
@@ -295,12 +295,13 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     const main=$('workspace'),home=$('song-library').parentElement,daw=$('daw');
     const classic=$('classic-frame'),voice=$('voice-work'),msg=$('hub-msg');
     const pages={home:[home],compose:[$('song'),$('engine-options')],mix:[$('pro')],voice:[$('voice-room')],classic:[$('classic-room')],export:[daw]};
-    const tabs=['find-songs','pc-easy','open-score','open-band','open-voice','pc-full','pc-finish'];
+    const tabs=['find-songs','pc-easy','open-score','open-band','open-voice','pc-full','open-player','pc-finish'];
     let classicId=null,port=null,timer,waiting=null,voiceRun=null,snapshot='',rendering=false;
     main.append(daw);
     $('master-shelf').hidden=false;
     function note(text=''){msg.textContent=text;msg.hidden=!text;}
     function page(room,tab){
+      $('mg-home').hidden=true;main.hidden=false;
       note();
       if(main.dataset.room==='mix'&&room!=='mix')window.proMixer?.pause();
       if(room!=='classic')port?.postMessage({action:'pause'});
@@ -371,7 +372,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       if(!need()||waiting)return;
       const t=selectedTrack;
       if(classicId&&classicId!==t.id&&!confirm('다른 곡으로 바꾸면 현재 악보 편집이 초기화됩니다. 저장 후 계속하세요.'))return;
-      page('classic','open-score');$('classic-title').textContent=t.name;
+      page('classic',tab==='t3'?'open-player':'open-score');$('classic-title').textContent=t.name;
       if(classicId===t.id){port.postMessage({action:'tab',tab});return;}
       clearClassic();const job=waiting={t,tab};
       status('classic-message','기존 작업실을 여는 중…');
@@ -387,7 +388,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       }catch(e){clearClassic();status('classic-message','열기 실패 · '+e.message,true);}
     }
     $('open-score').onclick=$('classic-score').onclick=()=>openClassic('t1');
-    $('classic-play').onclick=()=>openClassic('t3');
+    $('open-player').onclick=$('classic-play').onclick=()=>openClassic('t3');
     async function saveMix(blob,title,source){
       if(!blob?.size||blob.size>150*1024*1024)throw Error('완성 WAV를 직접 저장하세요. 보관함은 150MB까지 지원합니다.');
       const id=newTrackId();
@@ -430,7 +431,52 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       }catch(e){status('voice-msg',e.message,true);}
       finally{job?.release();voiceRun=null;$('voice-cancel').disabled=true;voiceReady();}
     };
-    page('home','find-songs');
+    const landing=$('mg-home');
+    function root(){
+      page('home','find-songs');
+      main.hidden=true;landing.hidden=false;
+      window.scrollTo(0,0);
+    }
+    const rooms={compose:'pc-easy',score:'open-score',arrange:'open-band',voice:'open-voice',
+      mix:'pc-full',player:'open-player',songs:'find-songs'};
+    for(const [name,button] of Object.entries(rooms)){
+      $('tile-'+name).onclick=e=>{
+        e.preventDefault();
+        landing.hidden=true;main.hidden=false;
+        if(name==='songs')page('home','find-songs');
+        else $(button).onclick();
+      };
+    }
+    $('mg-open').onclick=()=>{
+      landing.hidden=true;main.hidden=false;
+      page('home','find-songs');scoreAfterImport=true;$('import-file').click();
+    };
+    $('import-file').addEventListener('cancel',()=>{if(scoreAfterImport){scoreAfterImport=false;root();}});
+    $('mg-open').disabled=libraryLoading||importing;
+    $('welcome-exit').onclick=()=>exit.onclick();
+    $('studio-home').onclick=e=>{e.preventDefault();root();};
+    const exit=$('pc-exit');
+    exit.hidden=false;
+    exit.onclick=async()=>{
+      if(busy||voiceRun||importing){landing.hidden=true;main.hidden=false;note('진행 중인 작업이 끝나면 종료하세요.');return;}
+      if(!window.confirm('모든 창의 작업을 저장했나요? 이 작업실과 여기서 시작한 작곡 엔진을 종료합니다. 다른 창의 작업도 중단될 수 있습니다.'))return;
+      exit.disabled=true;
+      try{
+        const res=await fetch('/studio-exit',{method:'POST',headers:{'X-Melody-Exit':'1'}});
+        if(!res.ok)throw Error();
+        landing.hidden=true;main.hidden=true;
+        document.querySelector('header').textContent='작업실을 종료했습니다. 이 탭을 닫아 주세요.';
+      }catch{landing.hidden=true;main.hidden=false;exit.disabled=false;note('종료를 확인할 수 없습니다. 작업실 상태를 확인하세요.');}
+    };
+    const room=location.hash;
+    if(['#compose','#voice','#songs'].includes(room))page('home','find-songs');
+    else root();
+    if(room==='#compose')compose();
+    if(room==='#voice')readyLibrary.then(()=>{
+      if(main.dataset.room!=='home')return;
+      if(selectedTrack)$('open-voice').onclick();
+      else note('목소리를 바꿀 노래를 곡 불러오기로 추가한 뒤 목소리 대체를 누르세요.');
+    });
   }
   if(onPC)window.addEventListener('DOMContentLoaded',mountHub);
   function openShelf(){
@@ -440,14 +486,15 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
   $('find-songs').onclick=$('show-saved').onclick=()=>{resetFilters();$('shelf-options').open=false;$('results').scrollTop=0;openShelf();};
   $('shelf-export').hidden=!onPC;
   $('shelf-export').onclick=()=>$('pc-finish').click();
-  let importing=false;
+  let importing=false,scoreAfterImport=false;
   function importLock(){
-    $('quick-import').disabled=$('import-song').disabled=libraryLoading||importing;
+    $('mg-open').disabled=$('quick-import').disabled=$('import-song').disabled=libraryLoading||importing;
   }
   $('quick-import').onclick=$('import-song').onclick=()=>$('import-file').click();
   $('import-file').onchange=async()=>{
     const picker=$('import-file'),file=picker.files?.[0];picker.value='';
     if(!file||importing||libraryLoading)return;
+    const toScore=scoreAfterImport;scoreAfterImport=false;
     importing=true;importLock();openShelf();
     try{
       const format=file.name.split('.').pop().toLowerCase();
@@ -474,6 +521,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       await addTrack({id:newTrackId(),name,model:'내 파일',bpm,key:'조성 미확인',blob:file.slice(0,file.size,file.type),
         request,createdAt:new Date().toISOString(),elapsedMs:null});
       $('results').scrollTop=0;
+      if(toScore&&$('workspace').dataset.room==='home'&&$('mg-home').hidden)$('open-score').onclick();
       status('import-info',name+' 불러옴 · '+(bpm?'추정 BPM을 확인하세요.':'편곡하려면 BPM을 입력하세요.'));
     }catch(e){status('import-info','불러오기 실패 · '+(e.name==='EncodingError'?'재생 가능한 음원인지 확인하세요.':e.message),true);}
     finally{importing=false;importLock();}
@@ -707,7 +755,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     }catch(e){status('pitch-status',e.message,true);}
     finally{controller=null;busy=false;buttons();}
   };
-  restoreLibrary();
+  const readyLibrary=restoreLibrary();
   const chain=$('flow-enabled'),frame=$('flow-frame'),loopback=location.origin==='http://127.0.0.1:8765';
   frame.addEventListener('load',()=>{
     if(!loopback||!frame.contentDocument?.querySelector('main'))return;

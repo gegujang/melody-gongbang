@@ -57,14 +57,14 @@ void entry(void){
     }
     if(!CreateDirectoryW(root,0))fail();
     if(!join(path,root,L"\\ace-studio")||!CreateDirectoryW(path,0)){RemoveDirectoryW(root);fail();}
-    if(!unpack()||!write_new(start,launcher,sizeof(launcher)-1)){
+    if(!unpack()||!write_new(start,launcher,sizeof(launcher))){
         cleanup_files();
         join(path,root,L"\\ace-studio");RemoveDirectoryW(path);RemoveDirectoryW(root);fail();
     }
     if(MessageBoxW(0,L"바탕화면에 멜로디공방 실행 아이콘도 만들까요?\n기존 아이콘은 덮어쓰지 않습니다.",title,0x24)==6){
-        if(SHGetFolderPathW(0,16,0,0,desktop)!=0||!join(path,desktop,SHORTCUT)||!write_new(path,launcher,sizeof(launcher)-1))
+        if(SHGetFolderPathW(0,16,0,0,desktop)!=0||!join(path,desktop,SHORTCUT)||!write_new(path,launcher,sizeof(launcher)))
             MessageBoxW(0,L"바탕화면에 실행 파일을 추가하지 못했습니다. 시작 메뉴에서 실행하세요.",title,48);
     }
-    MessageBoxW(0,L"설치를 마쳤습니다.\n\nWindows 시작 메뉴에서 MelodyGongbang Preview를 검색해 실행하세요.\n기존 ACE-Step과 uv가 있으면 CPU 모드로 자동 연결합니다.",title,64);
+    MessageBoxW(0,L"설치를 마쳤습니다.\n\nWindows 시작 메뉴에서 MelodyGongbang Preview를 검색해 실행하세요.\n새 아이콘으로 실행하고 홈에서 메뉴를 선택하세요. 사용 후 작업실 종료를 누르세요.",title,64);
     ExitProcess(0);
 }
