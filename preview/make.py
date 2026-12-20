@@ -5,7 +5,7 @@ css=src.split('<style>')[1].split('</style>')[0]
 body=src.split('</form><details id="pro"')[1].split('<section class="panel" aria-label="생성 결과">')[0]
 body='<details id="pro"'+body
 body=body.replace('class="panel" hidden>','class="panel" open>',1)
-body=body.replace('아래 생성 결과에서 Cubase 파일을 만든 뒤 여기서 새 반주나 분리 WAV를 여세요. PC 파일을 직접 추가할 수도 있습니다.','PC와 동일한 프로젝트 형식을 사용합니다. 오디오와 MIDI를 편집한 후 마스터 WAV를 만들 수 있습니다.')
+body=body.replace('곡 검색에서 파일을 선택하면 새 반주를 만들 수 있습니다. 믹서 트랙 추가는 현재 믹스에만 적용됩니다.','PC와 동일한 프로젝트 형식을 사용합니다. 오디오와 MIDI를 편집한 후 마스터 WAV를 만들 수 있습니다.')
 body=body.replace('새 반주 편집은 Cubase 파일 만들기에서 반주를 만든 후 사용할 수 있습니다. ','')
 for key in ['pro-vocal-band','pro-band','pro-stems','pro-song','pro-ready','pr-band']:
     body=body.replace('id="'+key+'"','hidden id="'+key+'"')

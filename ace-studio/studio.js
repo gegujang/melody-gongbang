@@ -268,12 +268,16 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     }
     $('resultCount').textContent=(count===tracks.length?'':count+' / ')+tracks.length+'곡';
     $('emptyResults').hidden=count>0;
-    $('emptyResults').textContent=tracks.length?'조건에 맞는 곡이 없습니다. 검색 초기화를 눌러 보세요.':'아직 생성된 음악이 없습니다.';
+    $('emptyResults').textContent=tracks.length?'조건에 맞는 곡이 없습니다. 기존 곡 전체를 눌러 보세요.':'다른 곡 불러오기로 시작하세요.';
     if(selectedTrack?.article.hidden){
       selectedTrack.button.setAttribute('aria-pressed','false');selectedTrack.article.classList.toggle('selected',false);
       selectedTrack=null;$('rekey').disabled=true;
     }
-    $('daw-song').textContent=selectedTrack?.name||'아래 보관함에서 곡을 선택하세요.';
+    $('daw-song').textContent=selectedTrack?.name||'위 목록에서 곡을 선택하세요.';
+    if(album||$('stars-only').checked)$('shelf-options').open=true;
+    $('shelf-choice').hidden=!selectedTrack;
+    $('shelf-name').textContent=selectedTrack?'선택 · '+selectedTrack.name:'';
+    $('tempo-edit').hidden=!selectedTrack?.request.localFile;
     $('detailEmpty').hidden=!!selectedTrack;
     $('songDetail').hidden=!selectedTrack;
   }
@@ -284,6 +288,64 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
   $('filter-album').addEventListener('change',filterTracks);
   $('stars-only').addEventListener('change',filterTracks);
   $('clear-search').onclick=resetFilters;
+  function openShelf(){
+    $('song-library').scrollIntoView?.({block:'start'});
+    if(!importing)$('search-song').focus?.({preventScroll:true});
+  }
+  $('find-songs').onclick=$('show-saved').onclick=()=>{resetFilters();$('shelf-options').open=false;$('results').scrollTop=0;openShelf();};
+  $('shelf-export').hidden=!onPC;
+  $('shelf-export').onclick=()=>$('pc-finish').click();
+  let importing=false;
+  function importLock(){
+    $('quick-import').disabled=$('import-song').disabled=libraryLoading||importing;
+  }
+  $('quick-import').onclick=$('import-song').onclick=()=>$('import-file').click();
+  $('import-file').onchange=async()=>{
+    const picker=$('import-file'),file=picker.files?.[0];picker.value='';
+    if(!file||importing||libraryLoading)return;
+    importing=true;importLock();openShelf();
+    try{
+      const format=file.name.split('.').pop().toLowerCase();
+      if(!['mp3','wav','flac'].includes(format)||!file.size||file.size>150*1024*1024)
+        throw Error('150MB 이하 MP3, WAV, FLAC 파일을 선택하세요.');
+      status('import-info','음원 확인 중 · '+file.name);
+      const buffer=await DSP.decodeFile(file,22050);
+      const duration=buffer.duration;
+      if(!Number.isFinite(duration)||duration<4||duration>360||buffer.numberOfChannels>2)
+        throw Error('4초~6분 길이의 모노 또는 스테레오 파일을 선택하세요.');
+      let bpm=null;
+      if(duration>=6){
+        status('import-info','빠르기 분석 중…');
+        try{
+          const mono=await DSP.resampleMono(buffer,22050);
+          const spec=await DSP.stftMag(mono.subarray(0,22050*90),2048,512);
+          const env=DSP.onsetEnvelope(spec,22050,2048);
+          const guess=DSP.tempoFine(env,22050/512);
+          if(guess.bpm>=30&&guess.bpm<=300&&env.some(v=>v>0))bpm=Math.round(guess.bpm*10)/10;
+        }catch{ /* The tempo can be supplied manually after import. */ }
+      }
+      const name=file.name.replace(/\.[^.]+$/,'').trim()||'내 음악';
+      const request={localFile:true,tempoSource:bpm?'estimate':'unknown',prompt:'',lyrics:'',audio_format:format,audio_duration:Math.round(duration)};
+      await addTrack({id:newTrackId(),name,model:'내 파일',bpm,key:'조성 미확인',blob:file.slice(0,file.size,file.type),
+        request,createdAt:new Date().toISOString(),elapsedMs:null});
+      $('results').scrollTop=0;
+      status('import-info',name+' 불러옴 · '+(bpm?'추정 BPM을 확인하세요.':'편곡하려면 BPM을 입력하세요.'));
+    }catch(e){status('import-info','불러오기 실패 · '+(e.name==='EncodingError'?'재생 가능한 음원인지 확인하세요.':e.message),true);}
+    finally{importing=false;importLock();}
+  };
+  $('apply-tempo').onclick=async()=>{
+    const t=selectedTrack,bpm=Number(val('song-bpm'));
+    if(!t?.request.localFile||t.saving||t.removing||t.editing)return;
+    if(!Number.isFinite(bpm)||bpm<30||bpm>300)return status('tempo-note','30~300 BPM 사이로 입력하세요.',true);
+    const changes={bpm,request:{...t.request,bpm,tempoSource:'manual'}};
+    if(t.saved)await organize(t,changes);
+    else Object.assign(t,changes);
+    updateTrackMeta(t);
+    if(selectedTrack===t){
+      status('tempo-note',t.bpm===bpm?'편곡에 적용됨':'저장 실패 · 기존 빠르기 유지',t.bpm!==bpm);
+      $('song-bpm').value=t.bpm??'';
+    }
+  };
   function rebuildAlbums(){
     const select=$('filter-album'),previous=select.value;
     const names=[...new Set(tracks.map(t=>t.album).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
@@ -312,14 +374,21 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
   $('save-album').onclick=()=>organize(selectedTrack,{album:val('album-name').trim().slice(0,60)});
   function refreshResults(){rebuildAlbums();filterTracks();}
   function updateTrackMeta(track){
-    const d=track.duration===null?'요청 '+track.request.audio_duration+'초':elapsedLabel(track.duration*1000);
-    const label=track.model+' · '+track.bpm+' BPM · '+track.key+' · '+d+' · '+track.request.audio_format.toUpperCase();
+    const d=track.duration===null?(track.request.localFile?'':'요청 ')+track.request.audio_duration+'초':elapsedLabel(track.duration*1000);
+    const label=track.model+' · '+(track.bpm?track.bpm+' BPM':'BPM 미확인')+' · '+track.key+' · '+d+' · '+track.request.audio_format.toUpperCase();
     track.meta.textContent=label;
     if(selectedTrack===track)$('detailMeta').textContent=label;
   }
   function selectTrack(track){
     if(!tracks.includes(track))return;
     if(selectedTrack!==track)$('album-name').value=track.album;
+    if(selectedTrack!==track){
+      $('song-bpm').value=track.bpm??'';
+      $('tempo-note').textContent=track.request.tempoSource==='estimate'?'자동 추정 · 필요하면 수정하세요.':track.bpm?'':'빠르기 입력 필요';
+      $('song-text').hidden=!!track.request.localFile;
+      $('import-info').textContent='';
+      for(const other of tracks)if(other!==track&&!other.audio.paused)other.audio.pause();
+    }
     selectedTrack=track;
     $('rekey').disabled=busy||libraryLoading;
     $('rekey').textContent=track.request.transpose?'원곡 선택 후 보정 가능':'재작곡 없이 보정본 만들기';
@@ -431,7 +500,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       records.filter(validSavedSong).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).forEach(r=>addTrack(r,true));
       if(tracks.length)selectTrack(tracks[0]);
     }catch(e){if(libraryDb)libraryDb.close();libraryDb=null;}
-    finally{libraryLoading=false;refreshResults();refreshLibraryStatus();buttons();}
+    finally{libraryLoading=false;importLock();refreshResults();refreshLibraryStatus();buttons();}
   }
   async function copyDetail(key){
     const track=selectedTrack;if(!track)return;
