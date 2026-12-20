@@ -600,8 +600,8 @@ if(typeof document!=='undefined')(()=>{
       profiles=data.models.filter(p=>typeof p==='string'&&/\.pth$/i.test(p)&&!/^([GD])_/i.test(baseName(p)));
       indices=data.indexes.filter(p=>typeof p==='string'&&/\.index$/i.test(p));
       opts(model,profiles,'모델 선택');
-      // Prefer the user's approved model only when its exact filename is unique.
-      const preferred=[...new Set(profiles)].filter(p=>baseName(p).toLowerCase()==='chammuse.pth');
+      // Prefer the user's approved model only when its name or numbered checkpoint is unique.
+      const preferred=[...new Set(profiles)].filter(p=>/^chammuse(?:_\d+e_\d+s)?\.pth$/i.test(baseName(p)));
       if(preferred.length===1)model.value=preferred[0];
       pickIndex();connected=true;
       describe(profiles.length+'개 모델을 조회했습니다. '+(preferred.length===1
@@ -609,6 +609,7 @@ if(typeof document!=='undefined')(()=>{
         :preferred.length>1?'ChamMuse 파일이 여러 개입니다. 직접 선택하세요.':'ChamMuse를 찾지 못했습니다. 직접 모델을 선택하세요.'));
     }catch(e){describe('연결 실패: '+e.message);}
     finally{busy=false;refresh();}
+    if(embedded&&connected)await loadSeparators();
   });
   run.addEventListener('click',()=>convert());
   async function convert(){
@@ -659,7 +660,8 @@ if(typeof document!=='undefined')(()=>{
     $(id).files=dt.files;$(id).dispatchEvent(new Event('change'));
   }
   $('vs-song').addEventListener('change',refresh);sepModel.addEventListener('change',refresh);
-  $('vs-load').addEventListener('click',async()=>{
+  $('vs-load').addEventListener('click',loadSeparators);
+  async function loadSeparators(){
     if($('vs-load').disabled)return;
     busy=true;refresh();sepStatus.textContent='설치된 분리 모델 조회 중…';separators=[];
     sepModel.replaceChildren(new Option('모델 선택',''));
@@ -672,7 +674,7 @@ if(typeof document!=='undefined')(()=>{
       sepStatus.textContent=separators.length?separators.length+'개 설치 모델을 찾았습니다.':'설치된 보컬/반주 2트랙 모델이 없습니다. Applio에서 먼저 설치하세요.';
     }catch(e){sepStatus.textContent='조회 실패: '+e.message;}
     finally{busy=false;refresh();}
-  });
+  }
   $('vs-run').addEventListener('click',()=>separate());
   async function separate(){
     if($('vs-run').disabled)return;
@@ -721,7 +723,25 @@ if(typeof document!=='undefined')(()=>{
   const panel=$('voiceMix'),chain=$('chain-run'),cancel=$('chain-stop'),report=$('chain-status');
   const embedded=local&&location.search==='?pipeline'&&window.parent!==window;
   $('chain-box').hidden=!local;
-  if(embedded)document.body.classList.add('pipeline');
+  if(embedded){
+    document.body.classList.add('pipeline');
+    if(panel.querySelector){
+      const details=document.createElement('details'),summary=document.createElement('summary');
+      summary.textContent='믹싱 세부 설정 · 포먼트, 음량, EQ, 마스터링';
+      details.append(summary);
+      const first=$('vm-vg').closest('.vc-grid');
+      panel.insertBefore(details,first);
+      while(details.nextElementSibling&&details.nextElementSibling!==$('vm-status'))details.append(details.nextElementSibling);
+      panel.querySelector('h2').textContent='믹싱과 마스터링';
+      const preset=panel.querySelector('p');
+      preset.textContent='중저음 발라드 설정 적용 · 포먼트 −0.5 · 목표 −16 LUFS';
+      $('vm-formant').value='-0.5';
+      $('vm-warm').click();
+      $('vm-status').textContent='작곡 후 보컬과 반주가 자동으로 들어옵니다.';
+      details.addEventListener('input',()=>{preset.textContent='직접 조정한 설정으로 합성합니다.';});
+      $('va-connect').textContent='보컬과 분리 모델 함께 불러오기';
+    }
+  }
   function preflight(){
     if(!local||busy||flow||!panel.mixReady())throw Error('PC 작업실에서 진행 중인 작업을 먼저 마치세요.');
     if(!connected||!profiles.includes(model.value))throw Error('Applio 연결 후 보컬 모델을 선택하세요.');
@@ -736,7 +756,13 @@ if(typeof document!=='undefined')(()=>{
     if(!$('vm-master').value)throw Error('일괄 제작용 목표 음량을 선택하거나 중저음 발라드 설정을 적용하세요.');
   }
   function reserve(signal,notify){
-    preflight();
+    try{preflight();}catch(e){
+      if(!panel.querySelector)throw e;
+      const target=!connected||!profiles.includes(model.value)||!$('va-consent').checked?$('voiceAuto'):!sepModel.value?$('voiceSeparate'):panel;
+      if(target===panel)panel.querySelector('details').open=true;
+      target.scrollIntoView({block:'center'});
+      throw e;
+    }
     const state={signal,stage:'작곡',done:false};
     flow=state;
     const sections=['voiceAuto','voiceSeparate','voiceCompare','voiceMix'].map($);
