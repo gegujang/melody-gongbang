@@ -17,6 +17,26 @@
     get(target).click();
     get(key==='midi'?'pr-panel':'pro').scrollIntoView();
   };
+  get('wave-demo').onclick=async()=>{
+    if(!get('pro-session').hidden){get('alert').textContent='현재 믹스를 유지합니다. 예제는 빈 작업실에서 열어 주세요.';return;}
+    const button=get('wave-demo');button.disabled=true;
+    try{
+      const rate=44100,audio=new AudioBuffer({length:rate*40,sampleRate:rate,numberOfChannels:1});
+      const x=audio.getChannelData(0),notes=[196,246.94,293.66,369.99,329.63,293.66,246.94,220];
+      for(let i=0;i<x.length;i++){
+        const n=Math.floor(i/(rate/2)),t=i/rate-n/2;
+        x[i]=.22*Math.min(1,t*90)*Math.exp(-13*t)*Math.sin(2*Math.PI*notes[n%8]*t);
+      }
+      const file=await ProAudio.pack('파형 예제',[{...ProAudio.defaults(),name:'예제 멜로디',audio}],-16);
+      if(!get('pro-session').hidden)return;
+      get('pro').open=true;
+      await window.previewMixer.recall(file);
+      const zoom=get('tl-zoom');zoom.value='8';zoom.onchange();
+      get('pro-play').scrollIntoView({block:'center'});
+      get('pro-info').textContent='재생을 누르면 약 2.5초 후부터 파형이 움직입니다.';
+    }catch(e){get('alert').textContent='예제 열기 실패 · '+e.message;}
+    finally{button.disabled=false;}
+  };
   const alias=get('alias');
   try{alias.value=localStorage.getItem('mg-preview-name')||'';}catch{}
   get('forget').onclick=()=>{alias.value='';try{localStorage.removeItem('mg-preview-name');}catch{}status('별명을 지웠습니다. 보관한 파일은 유지됩니다.');};

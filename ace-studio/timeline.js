@@ -70,18 +70,16 @@ const StudioTimeline=(()=>{
     function update(t){
       time=t;
       const progress=clamp(t*rate/span,0,1);
-      // Scroll only the waveform. Keep upcoming audio visible without shifting a drag.
-      if(!drag&&lanes.length){
-        const width=viewport.clientWidth,total=board.clientWidth;
-        if(width>0&&total>width){
-          const x=progress*total,left=viewport.scrollLeft;
-          if(x<left||x>left+width*.6||progress===0){
-            const target=clamp(Math.round(x-width*.6),0,total-width);
-            if(Math.abs(target-left)>=.5)viewport.scrollLeft=target;
-          }
+      // Use the actual scroll range, including browser rounding at fractional zoom.
+      const width=viewport.clientWidth,total=viewport.scrollWidth;
+      if(width>0&&total>=width){
+        const x=Math.min(total-2,Math.max(0,progress*total));
+        cursor.style.left=x+'px';
+        if(!drag&&lanes.length&&total>width){
+          const target=clamp(Math.round(x-width/2),0,total-width);
+          if(Math.abs(viewport.scrollLeft-target)>=.5)viewport.scrollLeft=target;
         }
-      }
-      cursor.style.left='min('+progress*100+'%, calc(100% - 2px))';
+      }else cursor.style.left='min('+progress*100+'%, calc(100% - 2px))';
     }
     if(typeof ResizeObserver!=='undefined'){
       new ResizeObserver(()=>update(time)).observe(viewport);
@@ -220,7 +218,12 @@ const StudioTimeline=(()=>{
       if(x===lead){note(dir<0?'이미 0초에서 시작합니다.':'6분 길이 제한에 도달했습니다.');return;}
       run('move',x);
     };
-    el('zoom').onchange=()=>{board.style.width=Number(el('zoom').value)*100+'%';render();};
+    el('zoom').onchange=()=>{
+      const zoom=Number(el('zoom').value);
+      board.style.width=zoom*100+'%';
+      el('follow').textContent=(zoom>1?'자동 따라가기 켜짐':'확대 시 자동 따라가기')+' · 2026122009';
+      render();
+    };
     return {update,syncLevel,reset(){ed=editor();active=a=b=0;drag=null;mode();render();}};
   }
   return {mount,editor};

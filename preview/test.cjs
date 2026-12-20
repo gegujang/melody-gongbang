@@ -15,7 +15,7 @@ const indexedDB={open(){
 class AudioBuffer{constructor(o){Object.assign(this,o);this.duration=this.length/44100;this.data=new Float32Array(this.length);}getChannelData(){return this.data;}copyToChannel(a){this.data.set(a);}}
 const context=vm.createContext({window,document,location:{origin:'https://gegujang.github.io'},confirm:()=>true,
   indexedDB,crypto:crypto.webcrypto,TextEncoder,TextDecoder,URL,Blob,setTimeout,structuredClone,Option:class{},AudioBuffer,console});
-for(const [,f] of html.matchAll(/<script src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),context);
+for(const [,f] of html.matchAll(/<script src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,f.split('?')[0]),'utf8'),context);
 const delay=()=>new Promise(r=>setTimeout(r,20));
 (async()=>{
  assert(window.previewMixer);assert.equal(el('pro').hidden,false);assert(!window.reserveLocalMix);
@@ -55,6 +55,10 @@ const delay=()=>new Promise(r=>setTimeout(r,20));
  const card=el('shelf').children.at(-1);
  await card.children[1].onclick();assert.match(el('pro-info').textContent,/보관한 믹스/);
  await card.children[3].onclick();assert.equal(memory.audio.size,0);assert.equal(memory.titles.size,0);
+ el('pro-session').hidden=true;
+ await el('wave-demo').onclick();
+ assert.equal(el('tl-zoom').value,'8',el('alert').textContent);
+ assert.equal(el('tl-board').style.width,'800%');
  console.log('PASS web preview, local save, PC project decode, restore, deletion');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 global.AudioBuffer=AudioBuffer;

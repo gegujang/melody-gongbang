@@ -14,5 +14,6 @@ html='''<!doctype html><html lang="ko" data-edition="preview"><head><meta charse
 <title>멜로디공방 | 공개 시험판</title><meta name="description" content="브라우저에서 MIDI와 오디오를 편집하고 PC에서 작업을 이어 가세요.">
 <style>'''+css+(root/'theme.css').read_text()+'</style></head><body>'+(root/'welcome.html').read_text()+body+(root/'tail.html').read_text()
 for f in ['../dsp','../studio_tracks','../synth','../score','../ace-studio/production','../ace-studio/piano','../ace-studio/timeline','../ace-studio/cubase','../ace-studio/pro','preview']:
-    html+='<script src="'+f+'.js"></script>'
+    version='?v=2026122009' if f in ('../ace-studio/timeline','preview') else ''
+    html+='<script src="'+f+'.js'+version+'"></script>'
 (root/'index.html').write_text(html+'</body></html>')

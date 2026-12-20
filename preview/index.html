@@ -58,7 +58,8 @@ summary{cursor:pointer}
 #tl-panel select,#tl-panel input[type=number]{width:auto;max-width:100%}
 #tl-panel button{padding:8px 11px;font-size:14px}
 #tl-panel h3{margin:0 0 10px}
-#tl-scroll{overflow-x:auto;margin:10px 0}
+#tl-scroll{width:100%;max-width:100%;min-width:0;contain:inline-size;overflow-x:auto;overflow-anchor:none;scroll-behavior:auto;margin:10px 0}
+#tl-follow{color:var(--accent);font-size:13px;font-weight:500}
 #tl-board{position:relative;overflow:hidden;background:#0d1420}
 .tl-ruler{display:flex;justify-content:space-between;font-size:11px;color:#b1c1da;padding:4px 0}
 .tl-lane{position:relative;height:68px;overflow:hidden;touch-action:none;cursor:crosshair;user-select:none;border-bottom:2px solid #0d1420}
@@ -149,6 +150,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <button class="primary" id="quick-audio">＋ 음원 열기</button><button id="quick-midi">MIDI 열기</button><button id="quick-project">프로젝트 열기</button>
 </div>
 <small>WAV · MP3 · FLAC · MIDI · MGP</small>
+<button id="wave-demo" type="button">예제로 파형 따라가기 체험</button>
 <svg id="wave" viewBox="0 0 380 162" aria-hidden="true"></svg>
 </section>
 <div id="alert" role="status">작업실 준비 중입니다. 오래 걸리면 새로고침 후 다시 열어 주세요.</div>
@@ -209,7 +211,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <input type="range" id="pro-seek" min="0" max="1" value="0" step=".01" aria-label="재생 위치">
 <label class="mg-volume">재생 음량<input id="pro-monitor" type="range" min="0" max="100" value="100"><output id="pro-percent">100%</output><small>듣기에만 적용</small></label></div>
 <section id="tl-panel" hidden aria-label="멀티트랙 파형 편집">
-<h3>파형 편집</h3>
+<h3>파형 편집 <span id="tl-follow">확대 시 자동 따라가기 · 2026122009</span></h3>
 <div class="row"><select id="tl-track" aria-label="편집할 트랙"></select>
 <label class="check"><input type="checkbox" id="tl-move">트랙 이동 모드</label>
 <label>확대<select id="tl-zoom"><option value="1">전체</option><option value="2">2배</option><option value="4">4배</option><option value="8">8배</option></select></label>
@@ -267,9 +269,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <p>Windows 10·11 x64용 미서명 시험판입니다. 게시자 확인 경고가 표시될 수 있습니다. 설치 전 출처와 파일 해시를 확인하세요.</p>
 <details><summary>설치 요건과 파일 확인</summary>
 <p>편집에는 uv 또는 Python 3 실행기가 필요합니다. AI 작곡에는 uv와 ACE-Step 1.5, 음성 변환에는 Applio가 별도로 필요합니다. 엔진과 모델은 설치 파일에 포함되지 않습니다. Windows 실기 검증은 진행 전입니다.</p>
-<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122008입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
-<code>SHA-256<br>c75bcda145bb509009d23c64a0e614aafd4888abe4e0c2d35a4b7ab9a99f3de0</code>
+<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122009입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
+<code>SHA-256<br>0197a2aaf9744fd7df8004c682d6cf9f6adbbaed7c0d56c08158eef8242765ee</code>
 </details>
 </section>
 <footer>공개 시험판 · 회원가입 및 결제 없음 · 본인 소유 또는 사용을 허락받은 음원만 편집하세요. 외부 악기 샘플은 별도 선택 시에만 요청합니다. 음원과 프로젝트는 서버에 업로드하지 않습니다.</footer></main>
-<script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="../ace-studio/production.js"></script><script src="../ace-studio/piano.js"></script><script src="../ace-studio/timeline.js"></script><script src="../ace-studio/cubase.js"></script><script src="../ace-studio/pro.js"></script><script src="preview.js"></script></body></html>
+<script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="../ace-studio/production.js"></script><script src="../ace-studio/piano.js"></script><script src="../ace-studio/timeline.js?v=2026122009"></script><script src="../ace-studio/cubase.js"></script><script src="../ace-studio/pro.js"></script><script src="preview.js?v=2026122009"></script></body></html>
