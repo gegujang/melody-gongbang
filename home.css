@@ -61,3 +61,14 @@ body.mg-work #firstUse:not(.mg-help){display:none!important}
 .mg-work #tabs{gap:6px}
 .mg-work .tab h2{font-size:21px}
 @media(max-width:650px){.mg-work #tabs{display:grid;grid-template-columns:1fr 1fr}.mg-work #tabs button{border-radius:10px;padding:8px 5px;font-size:14px}.mg-work .tab{padding:15px 12px}.mg-work header .env{display:none}.mg-work header h1{font-size:17px}.mg-work header{gap:10px;padding:12px}}
+
+#mg-guide:has(#mg-start:not([hidden])){width:540px;max-width:94vw;max-height:90dvh;padding:clamp(16px,4vw,28px);box-sizing:border-box;overscroll-behavior:contain}
+#mg-start .mg-demo{display:block;padding:14px 16px;border-radius:14px;background:#e6f5ec;font-size:14px;font-weight:400;margin:0 0 14px}
+#mg-start .mg-demo b{font-size:16px}
+#mg-start details{border-top:1px solid #d9e5de;margin:0;padding:0}
+#mg-start summary{cursor:pointer;padding:12px 4px;color:#183f36;font-weight:700;line-height:1.5}
+#mg-start summary::marker{color:#217762}
+#mg-start ol{padding-left:26px;margin:0 0 10px;list-style:decimal}
+#mg-start li{margin:6px 0;line-height:1.55;font-size:15px}
+#mg-start li::marker{color:#116353;font-weight:bold}
+#mg-start .mg-go{margin-bottom:16px;padding:10px}

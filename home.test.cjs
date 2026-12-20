@@ -25,7 +25,7 @@ const go=id=>{location.hash='#'+id;window.emit('hashchange')};
 window.emit('DOMContentLoaded');
 assert(body.classes.has('mg-front'));get('mg-open').onclick();assert(els.f1.clicked);
 els.f1.files=[{name:'노래.wav'}];els.f1.emit('change');assert.equal(location.hash,'score');
-for(const [name,id] of Object.entries({score:'t1',mix:'t2',player:'t3',arrange:'t4',library:'t1',workshop:'t1',help:'t1'})){
+for(const [name,id] of Object.entries({score:'t1',mix:'t2',player:'t3',arrange:'t4',library:'t1',workshop:'t1'})){
  go(name);assert.equal(tab,id);assert(get('mg-home').hidden);assert(body.classes.has('mg-work'));
 }
 assert(get('shared-songs').focused);
@@ -34,5 +34,16 @@ for(const name of ['compose','voice','songs']){
  go(name);assert(get('mg-guide').open);assert.equal(get('mg-pc').hidden,name==='songs');assert.equal(get('mg-links').hidden,name!=='songs');
  get('mg-guide').close();assert.equal(location.hash,'#home');
 }
+go('help');assert(get('mg-guide').open);assert(!get('mg-start').hidden);
+assert(get('mg-pc').hidden&&get('mg-links').hidden&&get('mg-other').hidden);
+const intro=html.split('id="mg-start"')[1].split('</section>')[0];
+assert.equal((intro.match(/<summary>/g)||[]).length,8);
+assert.equal((intro.match(/<li>/g)||[]).length,24);
+assert(intro.includes('#wave-demo'));
+const targets=section=>[...section.matchAll(/href="([^"]+)"/g)].map(m=>m[1]).sort();
+assert.deepEqual(targets(intro).filter(x=>!x.endsWith('#wave-demo')),targets(tiles));
+go('compose');assert(get('mg-start').hidden);assert(!get('mg-pc').hidden);
+go('help');go('score');assert(!get('mg-guide').open);assert.equal(tab,'t1');
+assert.equal(els.f1.files[0].name,'노래.wav');
 go('songs');go('library');assert.equal(tab,'t1');assert(!get('mg-guide').open);
 console.log('PASS: eight tasks, local file picker, tab switching, guide close and saved state');

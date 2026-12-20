@@ -7,10 +7,10 @@
     player:['t3','노래나 반주 파일을 고른 뒤 반주기를 실행하세요.'],
     arrange:['t4','MusicXML 또는 MIDI를 선택하세요. 노래 파일만 있다면 먼저 ‘노래 → 악보’에서 악보를 만드세요.'],
     library:['t1','‘웹 보관함’에서 노래를 고르고 ‘선택곡 열기’를 누르세요. 처음이라면 노래 파일을 넣고 ‘현재 파일 보관’을 누르세요.'],
-    help:['t1','아래 처음 사용 안내를 확인하고 노래 파일을 고르세요.'],
     workshop:['t1','']
   };
   const guide={
+    help:['처음 사용 안내','하고 싶은 일을 고르면 준비물과 순서를 볼 수 있어요.'],
     compose:['AI 작곡','PC 작업실에서 AI 작곡을 누르고 가사와 장르를 입력하세요. 로컬 작곡에는 ACE-Step 1.5 엔진과 모델이 별도로 필요합니다.'],
     voice:['목소리 대체','PC 작업실에서 곡을 선택하고 목소리 대체를 누르세요. Applio와 본인 또는 사용 허락을 받은 음성 모델이 필요합니다.'],
     songs:['내 음악 작업실','저장한 노래는 웹 보관함에서, 여러 트랙을 편집한 작업은 믹스 프로젝트에서 열 수 있어요.']
@@ -49,9 +49,11 @@
     if(info){
       $('mg-dialog-title').textContent=info[0];
       $('mg-desc').textContent=info[1];
-      $('mg-pc').hidden=key==='songs';$('mg-links').hidden=key!=='songs';
+      $('mg-start').hidden=key!=='help';
+      $('mg-pc').hidden=key==='songs'||key==='help';$('mg-links').hidden=key!=='songs';
       $('mg-other').hidden=key!=='compose';
       if(!dialog.open)dialog.showModal();
+      dialog.scrollTop=0;
     }else if(page){
       const tab=key==='workshop'?document.querySelector('#tabs .on')?.dataset.tab||'t1':page[0];
       if(typeof App!=='undefined')App.showTab(tab);
@@ -59,7 +61,6 @@
       if(key==='workshop'){scoreSettings.open=mixSettings.open=lyrics.open=true;}
       if(key==='score'&&!$('o1lyrtext').value){scoreSettings.open=lyrics.open=false;}
       if(key==='mix')mixSettings.open=false;
-      if(key==='help'){$('firstUse').classList.add('mg-help');$('firstUse').style.display='';}
       if($('o1lyrtext').value)lyrics.open=true;
       step.textContent=page[1];
       if(key==='library'&&!$('shared-songs'))step.textContent='웹 보관함을 열 수 없습니다. 브라우저 저장소 권한을 확인하세요.';

@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Music&family=Noto+Sans+KR:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="home.css?v=2026122010">
+<link rel="stylesheet" href="home.css?v=2026122101">
 </head><body>
 <!-- home-start -->
 <script>document.body.classList.add('mg-front')</script>
@@ -56,6 +56,17 @@
 <dialog id="mg-guide" aria-labelledby="mg-dialog-title">
   <form method="dialog"><button aria-label="닫기">×</button></form>
   <h2 id="mg-dialog-title"></h2><p id="mg-desc"></p>
+<section id="mg-start" hidden>
+  <a class="mg-demo" href="./preview/?v=2026122010#wave-demo"><b>음원 없이 파형 편집 체험하기 →</b><br>‘예제로 파형 따라가기 체험’을 누르고 재생하세요.</a>
+  <details name="mg-intro"><summary>노래로 악보 만들기</summary><ol><li>MP3·WAV 등 노래 파일을 준비하세요.</li><li>‘노래 파일’을 선택하고 ‘악보 만들기’를 누르세요. 처음에는 AI 모델을 내려받습니다.</li><li>음표와 코드를 확인한 뒤 ‘MusicXML 저장’을 누르세요.</li></ol><a class="mg-go" href="#score">악보 만들기 열기</a></details>
+  <details name="mg-intro"><summary>보컬과 반주 믹싱하기</summary><ol><li>같은 곡의 보컬과 반주 파일을 준비하세요. 완성곡 한 파일도 열 수 있어요.</li><li>‘＋ 음원 열기’로 파일을 고르고 ‘재생’을 누르세요. 노란 선이 가운데에 오면 파형이 움직입니다.</li><li>‘선택 트랙 음량’을 맞추고 ‘마스터 WAV 만들기’ 후 ‘WAV 저장’을 누르세요. 다시 편집하려면 프로젝트도 저장하세요.</li></ol><a class="mg-go" href="./preview/?v=2026122010">믹싱·마스터링 열기</a></details>
+  <details name="mg-intro"><summary>악보로 반주 만들기</summary><ol><li>MusicXML·MXL·MIDI 파일을 준비하세요.</li><li>‘악보 파일 고르기’에서 파일을 열고 스타일과 빠르기를 정하세요.</li><li>‘반주 만들기’를 누르고 ‘반주 듣기’로 확인하세요.</li></ol><a class="mg-go" href="#arrange">자동 편곡 열기</a></details>
+  <details name="mg-intro"><summary>반주에 맞춰 노래하기</summary><ol><li>노래나 반주(MR) 파일을 준비하세요.</li><li>‘노래 / MR 파일 고르기’에서 선택하고 ‘분석하고 반주기 열기’를 누르세요.</li><li>키와 빠르기를 맞춰 연습하고 필요하면 바뀐 반주를 WAV로 저장하세요.</li></ol><a class="mg-go" href="#player">반주기 열기</a></details>
+  <details name="mg-intro"><summary>가사로 AI 작곡하기</summary><ol><li>PC 작업실과 ACE-Step 엔진을 실행하세요. 처음이라면 PC 설치 안내부터 확인하세요.</li><li>PC 작업실에서 ‘AI 작곡’을 누르고 가사와 원하는 장르를 입력하세요.</li><li>작곡을 시작한 뒤 결과를 듣고 원하는 곡을 WAV로 저장하세요.</li></ol><a class="mg-go" href="#compose">작곡 연결 안내 보기</a></details>
+  <details name="mg-intro"><summary>내 목소리로 바꾸기</summary><ol><li>본인 또는 허락받은 가창자의 음성 모델과 사용 권한이 있는 곡을 준비하세요.</li><li>Applio와 PC 작업실을 실행하고 곡을 선택한 뒤 ‘목소리 대체’를 누르세요.</li><li>모델을 선택하고 보컬을 변환한 뒤 반주와 함께 들어 보세요.</li></ol><a class="mg-go" href="#voice">목소리 대체 안내 보기</a></details>
+  <details name="mg-intro"><summary>저장한 곡 다시 열기</summary><ol><li>저장할 때 사용한 기기와 브라우저를 열어 주세요.</li><li>보관한 노래는 웹 보관함에서, 믹스는 저장한 믹스 프로젝트에서 선택하세요.</li><li>PC 설치판에서 만든 곡은 PC 작업실의 ‘내 곡’에서 찾으세요.</li></ol><a class="mg-go" href="#songs">내 음악 열기</a></details>
+  <details name="mg-intro"><summary>Windows에 설치하기</summary><ol><li>Windows 10·11 64비트 PC에서 설치 요건을 확인하세요. 편집에는 uv 또는 Python 3 실행기가 필요합니다.</li><li>‘Windows 설치 파일 받기’를 누르세요. 미서명 시험판이므로 설치 전 파일 출처와 해시를 확인하세요.</li><li>설치 후 시작 메뉴에서 ‘MelodyGongbang Preview’를 여세요. ACE-Step과 Applio는 별도 설치입니다.</li></ol><a class="mg-go" href="./preview/?v=2026122010#install">PC 설치 안내 열기</a></details>
+</section>
   <div id="mg-pc">
     <a class="mg-go" href="http://127.0.0.1:8765/" target="_blank" rel="noopener noreferrer">실행 중인 PC 작업실 열기 ↗</a>
     <a href="./preview/?v=2026122010#install">처음이라면 Windows 설치 안내 →</a>
@@ -440,5 +451,5 @@
 <script src="studio_recovery.js"></script>
 <script src="app.js"></script>
 <script src="library-link.js"></script>
-<script src="home.js"></script>
+<!-- home-start --><script src="home.js?v=2026122101"></script><!-- home-end -->
 </body></html>
