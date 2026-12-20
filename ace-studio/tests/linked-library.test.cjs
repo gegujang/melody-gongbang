@@ -25,6 +25,9 @@ const ctx={window:win,indexedDB,document:{getElementById:get,createElement:()=>(
   get('f1').files=[new File(['local music'],'테스트.wav',{type:'audio/wav'})];get('f1').dispatchEvent(new Event('change'));
   get('o1lyrtext').value='나의 가사';
   await get('shared-save').onclick();assert.equal(rows.size,1);
+  const search=get('shared-search');
+  search.value='없는 제목';search.oninput();assert.equal(get('shared-songs').value,'');
+  for(const q of ['테스트','나의 가사']){search.value=q;search.oninput();assert.equal(get('shared-songs').value,[...rows.keys()][0]);}
   get('o1lyrtext').value='';
   await get('shared-use').onclick();
   assert.equal(screen,'t1');assert.equal(get('o1lyrtext').value,'나의 가사');

@@ -23,7 +23,7 @@
   window.addEventListener('DOMContentLoaded',()=>{
     const box=document.createElement('div');
     box.className='row noprint';
-    box.innerHTML='<strong>내 곡</strong><select id="shared-songs" aria-label="웹 보관함" style="max-width:260px"></select><button type="button" class="btn" id="shared-use">선택곡 열기</button><button type="button" class="btn" id="shared-save">현재 파일 보관</button><small id="shared-msg" role="status"></small>';
+    box.innerHTML='<strong>내 곡</strong><input type="search" id="shared-search" aria-label="내 곡 검색" placeholder="제목 · 가사 · 프롬프트 검색" style="width:210px;max-width:100%"><select id="shared-songs" aria-label="웹 보관함" style="max-width:260px"></select><button type="button" class="btn" id="shared-use">선택곡 열기</button><button type="button" class="btn" id="shared-save">현재 파일 보관</button><small id="shared-msg" role="status"></small>';
     document.querySelector('main').prepend(box);
     const list=$('shared-songs'),msg=$('shared-msg');
     let input=null,loading=false;
@@ -31,15 +31,27 @@
     $('f1').addEventListener('change',track);
     $('d1').addEventListener('drop',e=>{input=e.dataTransfer.files[0]||null;});
     $('b1aclear').addEventListener('click',()=>{input=null;});
+    const search=$('shared-search');
+    let catalog=[];
+    function filter(preferred){
+      const q=search.value.trim().normalize('NFC').toLowerCase();
+      const matches=catalog.filter(s=>s.text.includes(q));
+      list.replaceChildren(new Option('웹 보관함 · '+matches.length+'곡',''));
+      for(const s of matches)list.add(new Option(s.label,s.id));
+      list.value=matches.find(s=>s.id===preferred)?.id||matches[0]?.id||'';
+      $('shared-use').disabled=!matches.length;
+      msg.textContent=q?(matches.length?'검색 결과 '+matches.length+'곡':'검색 결과가 없습니다.'):'';
+    }
+    search.oninput=()=>filter(list.value);
     async function refresh(){
       try{
         const songs=await store(s=>s.getAll());
-        list.replaceChildren(new Option('웹 보관함 · '+songs.length+'곡',''));
-        for(const s of songs.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))))
-          list.add(new Option(s.name+' · '+String(s.createdAt).slice(0,10),s.id));
+        catalog=songs.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(s=>({
+          id:s.id,label:s.name+' · '+String(s.createdAt).slice(0,10),
+          text:[s.name,s.request?.lyrics,s.request?.prompt].join(' ').normalize('NFC').toLowerCase()
+        }));
         let id;try{id=localStorage.getItem('mg-song-id');}catch{}
-        if(songs.some(s=>s.id===id))list.value=id;
-        else if(songs.length)list.value=songs[0].id;
+        filter(id);
       }catch{msg.textContent='이 브라우저에서 보관함을 열 수 없습니다.';}
     }
     $('shared-use').onclick=async()=>{
@@ -75,7 +87,7 @@
         await store(o=>o.add({id,name,model:'웹 작업실',bpm:null,key:'조성 미확인',createdAt:new Date().toISOString(),
           blob:f.slice(0,f.size,f.type),request:req}),'readwrite');
         try{localStorage.setItem('mg-song-id',id);}catch{}
-        await refresh();list.value=id;msg.textContent='이 브라우저의 웹 보관함에 저장됨';
+        search.value='';await refresh();list.value=id;msg.textContent='이 브라우저의 웹 보관함에 저장됨';
       }catch{msg.textContent='저장하지 못했습니다. 저장 공간을 확인하세요.';}
       finally{loading=false;}
     };

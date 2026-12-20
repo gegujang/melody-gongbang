@@ -61,33 +61,74 @@
     }finally{conn.close();}
   }
   const fail=()=>status('브라우저 보관함을 사용할 수 없습니다. 저장 공간을 확인하거나 프로젝트 파일로 저장하세요.');
-  async function refresh(){
-    const all=await transact('readonly',t=>t.getAll());
+  let items=[];
+  const query=get('mix-query'),view=get('mix-view'),order=get('mix-order');
+  const normalize=s=>s.normalize('NFC').toLowerCase();
+  function render(){
+    const trash=view.value==='trash',q=normalize(query.value.trim());
+    const visible=items.filter(i=>!!i.trashed===trash && (view.value!=='stars'||i.starred)
+      && normalize(i.name+' '+i.by).includes(q));
+    visible.sort((a,b)=>(order.value==='name' && a.name.localeCompare(b.name,'ko'))||b.time-a.time);
     get('shelf').replaceChildren();
-    for(const item of all.sort((a,b)=>b.time-a.time)){
-      const card=document.createElement('article'),label=document.createElement('strong');
-      label.textContent=item.name+' · '+item.by+' · '+new Date(item.time).toLocaleDateString('ko-KR')+' · '+(item.size/1048576).toFixed(1)+' MB';
+    for(const item of visible){
+      const card=document.createElement('article'),label=document.createElement('strong'),info=document.createElement('small');
+      label.textContent=item.name;
+      info.textContent=item.by+' · '+new Date(item.time).toLocaleString('ko-KR')+' · '+(item.size/1048576).toFixed(1)+' MB';
+      label.append(info);
       card.append(label);
-      for(const action of ['열기','파일 저장','삭제']){
-        const b=document.createElement('button');b.textContent=action;
+      function action(text,fn){
+        const b=document.createElement('button');b.textContent=text;
         b.onclick=async()=>{
-          try{
-            if(action==='삭제'){
-              if(!confirm(item.name+' 보관본을 삭제할까요?'))return;
-              await transact('readwrite',(t,a)=>{t.delete(item.id);a.delete(item.id);});await refresh();return;
-            }
-            const file=await transact('readonly',(_,a)=>a.get(item.id));
-            if(!file)throw Error('missing');
-            if(action==='파일 저장')Production.download(file,item.name+'.mgp');
-            else{get('pro').open=true;await window.previewMixer.recall(file);}
-          }catch{fail();}
+          b.disabled=true;
+          try{await fn();}catch{fail();}finally{b.disabled=false;}
         };
         card.append(b);
+        return b;
+      }
+      async function edit(change){
+        await transact('readwrite',(t,a)=>{
+          const req=t.get(item.id);
+          req.onsuccess=()=>{
+            const row=req.result;
+            if(!row||!!row.trashed!==trash)return;
+            if(change)t.put({...row,...change},row.id);
+            else{t.delete(row.id);a.delete(row.id);}
+          };
+        });
+        await refresh();
+      }
+      if(trash){
+        action('복원',async()=>{await edit({trashed:false});view.value='all';render();});
+        action('영구 삭제',()=>{if(confirm(item.name+' 보관본을 영구 삭제할까요? 복원할 수 없습니다.'))return edit(null);});
+      }else{
+        async function read(){
+          const file=await transact('readonly',(_,a)=>a.get(item.id));
+          if(!file)throw Error('missing');
+          return file;
+        }
+        action('열기',async()=>{const file=await read();get('pro').open=true;await window.previewMixer.recall(file);});
+        action('파일 저장',async()=>Production.download(await read(),item.name+'.mgp'));
+        action(item.starred?'★ 즐겨찾기':'☆ 즐겨찾기',()=>edit({starred:!item.starred})).setAttribute('aria-pressed',String(!!item.starred));
+        action('이름 변경',()=>{
+          const name=prompt('보관함에 표시할 이름 (최대 64자)',item.name)?.trim();
+          if(!name||name===item.name)return;
+          if(name.length>64){status('이름은 64자까지 입력하세요.');return;}
+          return edit({name});
+        });
+        action('휴지통으로',()=>edit({trashed:true}));
       }
       get('shelf').append(card);
     }
-    status(all.length?'보관한 작업 '+all.length+'개':'아직 보관한 작업이 없습니다.');
+    const count=items.filter(i=>i.trashed).length;
+    status((visible.length?'표시 중 '+visible.length+'개':q?'검색 결과가 없습니다.':trash?'휴지통이 비었습니다.':view.value==='stars'?'즐겨찾기가 없습니다.':'아직 보관한 작업이 없습니다.')
+      +' · 전체 '+(items.length-count)+'개 · 휴지통 '+count+'개'+(count?' (영구 삭제 전까지 공간 사용)':''));
   }
+  async function refresh(){
+    items=await transact('readonly',t=>t.getAll());
+    render();
+  }
+  query.oninput=view.onchange=order.onchange=render;
+  window.addEventListener('pageshow',e=>{if(e.persisted)refresh().catch(fail);});
   get('keep').onclick=async()=>{
     if(get('pro-session').hidden){status('먼저 음원을 열거나 MIDI를 믹서에 적용하세요.');return;}
     const by=alias.value.trim()||'게스트',title=get('project-name').value.trim();
@@ -99,6 +140,7 @@
         try{await transact('readwrite',(t,a)=>{t.add({id,name:title||name,by,time,size:file.size},id);a.add(file,id);});}
         catch(e){fail();throw e;}
         try{localStorage.setItem('mg-preview-name',alias.value.trim());}catch{}
+        query.value='';view.value='all';order.value='new';
         await refresh();
       });
     }catch{fail();}finally{get('keep').disabled=false;}
