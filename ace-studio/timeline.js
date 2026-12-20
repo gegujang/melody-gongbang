@@ -66,7 +66,26 @@ const StudioTimeline=(()=>{
     const pct=x=>100*x/span+'%';
     const note=s=>el('status').textContent=s;
     const row=()=>get()[active];
-    const update=t=>{time=t;cursor.style.left=pct(t*rate);};
+    const viewport=el('scroll');
+    function update(t){
+      time=t;
+      const progress=clamp(t*rate/span,0,1);
+      // Scroll only the waveform. Keep upcoming audio visible without shifting a drag.
+      if(!drag&&lanes.length){
+        const width=viewport.clientWidth,total=board.clientWidth;
+        if(width>0&&total>width){
+          const x=progress*total,left=viewport.scrollLeft;
+          if(x<left||x>left+width*.6||progress===0){
+            const target=clamp(Math.round(x-width*.6),0,total-width);
+            if(Math.abs(target-left)>=.5)viewport.scrollLeft=target;
+          }
+        }
+      }
+      cursor.style.left='min('+progress*100+'%, calc(100% - 2px))';
+    }
+    if(typeof ResizeObserver!=='undefined'){
+      new ResizeObserver(()=>update(time)).observe(viewport);
+    }
     function syncLevel(){
       if(!row())return;
       el('level').value=row().level;el('db').textContent=row().level+' dB';
@@ -124,10 +143,10 @@ const StudioTimeline=(()=>{
         const frame=e=>Math.round((e.clientX-lane.getBoundingClientRect().left)/lane.getBoundingClientRect().width*span);
         lane.onpointerdown=e=>{
           if(locked()||e.button!==0||drag)return;
-          e.preventDefault();stop();active=i;
+          e.preventDefault();active=i;
           const start=clamp(frame(e),0,r.audio.length);
           drag={start,id:e.pointerId,lane,move:el('move').checked,origin:frame(e),x:e.clientX};
-          lane.setPointerCapture(e.pointerId);
+          stop();lane.setPointerCapture(e.pointerId);
           a=b=drag.move?lead:start;
           if(!drag.move)seek(a/rate);
           selection();note(label);
