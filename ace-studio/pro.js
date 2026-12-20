@@ -330,6 +330,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
   window.proMixer={offer(title,files,parts,seconds,bpm=70){
     piano?.offer(title,parts,seconds,bpm,files.some(f=>f.name==='Vocals'));
     offer={title,files,parts,seconds};
+    $('vocal-band').disabled=!parts.length||!files.some(f=>f.name==='Vocals');
     $('stems').disabled=!files.length;$('band').disabled=!parts.length;
     $('ready').textContent=title+' · 분리 WAV '+files.length+'개 · 새 반주 '+parts.length+'개';
     if(files.length||parts.length){
@@ -342,17 +343,21 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
     const s=offer;
     install(s.title,await decode(s.files));
   },true);
-  $('band').onclick=()=>task(async()=>{
-    const s=offer,next=[],mode=$('mode').value;
+  function loadBand(withVocal){return task(async()=>{
+    const s=offer,mode=$('mode').value;
+    const next=withVocal?await decode([s.files.find(f=>f.name==='Vocals')]):[];
     for(const part of s.parts){
       say(part.name+' 연주 만드는 중…');
       const audio=await Synth.renderAccompFast(toScore(part,s.seconds),{dry:true,synthMode:mode});
       next.push({...defaults(),name:part.name,audio,level:Math.round(20*Math.log10(part.volume/127))-3,
         pan:Math.round((part.pan-64)*100/64),send:Math.round(part.reverb/2)});
     }
-    next.forEach(r=>midiRows.add(r));
-    install(s.title+' 반주',next);
-  },true);
+    next.slice(withVocal?1:0).forEach(r=>midiRows.add(r));
+    install(s.title+(withVocal?' 보컬과 새 반주':' 반주'),next);
+    $('play').scrollIntoView({block:'center'});
+  },true);}
+  $('band').onclick=()=>loadBand(false);
+  $('vocal-band').onclick=()=>loadBand(true);
   $('song').onclick=()=>task(async()=>{
     const t=window.getDawSong?.();if(!t)throw Error('생성 결과에서 곡을 선택하세요.');
     install(t.name,await decode([{name:t.name,data:t.blob}]));
