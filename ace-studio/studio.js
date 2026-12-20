@@ -234,17 +234,38 @@ if(typeof document!=='undefined') (()=>{
   window.addEventListener('pagehide',e=>{if(!e.persisted)tracks.forEach(t=>URL.revokeObjectURL(t.url));});
   refreshResults();
   restoreLibrary();
+  const chain=$('flow-enabled'),frame=$('flow-frame'),loopback=location.origin==='http://127.0.0.1:8765';
+  $('flow-box').hidden=!loopback;
+  chain.checked=false;
+  chain.addEventListener('change',()=>{
+    $('flow-config').hidden=!chain.checked;
+    if(chain.checked&&loopback&&!frame.getAttribute('src'))frame.src='voice.html?pipeline';
+    $('generate').textContent=chain.checked?'작곡부터 마스터링까지 시작':'AI 작곡 시작';
+  });
   $('song').onsubmit=async e=>{e.preventDefault();if(!active||busy||libraryLoading||!available.includes(val('model')))return;let body;try{body=payload(Object.fromEntries(['model','prompt','lyrics','bpm','duration','key','voice','language','format'].map(k=>[k,val(k)]).concat([['thinking',$('thinking').checked]])));}catch(err){status('progress',err.message,true);return;}
     const config=active, name=val('title').trim()||'MelodyGongbang', id=++epoch;busy=true;controller=new AbortController();const signal=controller.signal, startedAt=Date.now();buttons();status('progress','작곡 요청 중…');
-    try{const job=await request(config,'/release_task',body,signal);if(!job?.task_id)throw Error('작업 번호가 없습니다.');const deadline=Date.now()+8100000;let files=[];while(Date.now()<deadline){await pause(2500,signal);const data=await request(config,'/query_result',{task_id_list:[job.task_id]},signal);const row=Array.isArray(data)&&data.find(x=>x.task_id===job.task_id);if(!row)throw Error('작업 상태를 확인할 수 없습니다.');if(Number(row.status)===2)throw Error('서버 생성 실패: '+String(row.error||row.result||'엔진 로그 확인'));if(Number(row.status)===1){files=resultFiles(row.result,body.model);break;}status('progress','생성 중 / 대기 중 · 경과 '+elapsedLabel(Date.now()-startedAt)+' · 작업 '+job.task_id);}
+    let task=null,originalReady=false;chain.disabled=true;
+    try{
+      if(chain.checked){
+        if(!loopback||config.base!==location.origin+'/api')throw Error('일괄 제작은 PC 로컬 ACE-Step 연결만 지원합니다.');
+        if(body.audio_format!=='wav'||val('voice')==='instrumental'||body.audio_duration>360)throw Error('보컬 곡, WAV, 360초 이하를 선택하세요.');
+        if(!frame.contentWindow?.reserveLocalMix)throw Error('보컬 설정 화면이 준비되지 않았습니다. 다시 확인하세요.');
+        task=frame.contentWindow.reserveLocalMix(signal,msg=>status('progress',msg));
+        status('progress','1/5 · 로컬 작곡 중…');
+      }
+      const job=await request(config,'/release_task',body,signal);if(!job?.task_id)throw Error('작업 번호가 없습니다.');const deadline=Date.now()+8100000;let files=[];while(Date.now()<deadline){await pause(2500,signal);const data=await request(config,'/query_result',{task_id_list:[job.task_id]},signal);const row=Array.isArray(data)&&data.find(x=>x.task_id===job.task_id);if(!row)throw Error('작업 상태를 확인할 수 없습니다.');if(Number(row.status)===2)throw Error('서버 생성 실패: '+String(row.error||row.result||'엔진 로그 확인'));if(Number(row.status)===1){files=resultFiles(row.result,body.model);break;}status('progress','생성 중 / 대기 중 · 경과 '+elapsedLabel(Date.now()-startedAt)+' · 작업 '+job.task_id);}
       if(!files.length)throw Error('음원 결과가 없거나 화면 대기(최대 135분)가 초과되었습니다. 엔진 로그를 확인하세요.');
       for(const [i,file] of files.entries()){
         const b=await request(config,file.path,undefined,signal,180000,true);
         if(!b.size)throw Error('빈 오디오 파일입니다.');
         if(id!==epoch||signal.aborted)throw Error('중단');
         await addTrack({id:newTrackId(),name:name+' · '+(i+1),model:file.model,bpm:file.metas.bpm??body.bpm,key:file.metas.keyscale??body.key_scale,blob:b,request:body,createdAt:new Date().toISOString(),elapsedMs:Date.now()-startedAt});
+        if(task&&i===0){
+          originalReady=true;
+          await task.process(new File([b],safeName(name)+'.wav',{type:'audio/wav'}));
+        }
       }
-      status('progress','생성 완료 · '+files.length+'곡 · 소요 '+elapsedLabel(Date.now()-startedAt));
-    }catch(err){if(!signal.aborted)status('progress','생성 실패: '+err.message,true);refreshResults();}finally{controller=null;busy=false;buttons();}};
+      if(!task)status('progress','생성 완료 · '+files.length+'곡 · 소요 '+elapsedLabel(Date.now()-startedAt));
+    }catch(err){if(!signal.aborted)status('progress',(originalReady?'원곡은 생성 결과에 있습니다. ':'생성 실패 · ')+err.message,true);refreshResults();}finally{task?.release();chain.disabled=false;controller=null;busy=false;buttons();}};
   buttons();
 })();
