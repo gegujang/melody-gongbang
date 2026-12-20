@@ -1,8 +1,10 @@
+import build
 from build import payload, files, suffix, shortcut, here, run
 import tempfile,os,subprocess
 from pathlib import Path
 with tempfile.TemporaryDirectory() as d:
     os.chdir(d)
+    build.launcher=build.compile_launcher()[0]
     Path("payload.h").write_text(payload())
     Path('menu').mkdir();Path('desktop').mkdir()
     Path('mock.c').write_text(r'''
@@ -31,7 +33,7 @@ int main(){entry();}
     assert subprocess.run(['./mock'],env={'FULL':'1'}).returncode==1 and not base.exists()
     run('./mock')
     for k,v in files.items():assert (base/k).read_bytes()==v,k
-    assert suffix in (Path('menu')/shortcut).read_text()
+    assert (Path('menu')/shortcut).read_bytes()==build.launcher and suffix.encode('utf-16le') in build.launcher
     assert (Path('desktop')/shortcut).read_bytes()==(Path('menu')/shortcut).read_bytes()
     assert subprocess.run(['./mock']).returncode==2
     print('PASS: cancellation, rollback, extracted payload, start menu, duplicate prevention',len(files))

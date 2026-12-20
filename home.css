@@ -5,6 +5,8 @@ body.mg-front>header,body.mg-front>nav,body.mg-front>main,body.mg-front>footer{d
 #mg-home a,#mg-guide a{color:var(--pine);text-decoration:none;font-weight:700}
 #mg-home a:hover,#mg-guide a:hover{text-decoration:underline;text-underline-offset:4px}
 #mg-home :focus-visible,#mg-guide :focus-visible{outline:3px solid #ca622c;outline-offset:4px}
+.mg-edition{margin-top:16px;color:#36564d;font-size:15px}
+.mg-edition b{display:inline-block;background:#dcf1df;color:#174b3e;padding:4px 12px;border-radius:20px;margin-right:8px}
 .mg-wrap{width:min(1096px,92%);margin:auto;padding:24px 0}
 .mg-top,.mg-top>div,.mg-logo,.mg-heading,.mg-bottom{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
 .mg-heading,.mg-top{justify-content:space-between}

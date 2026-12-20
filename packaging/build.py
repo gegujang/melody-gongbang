@@ -16,11 +16,10 @@ files['ace-studio/pc-release.json']=(root/'ace-studio/pc-release.json').read_byt
 files['OPEN.cmd']=canon((here/'OPEN.cmd').read_bytes()).replace(b'\n',b'\r\n')
 files['README.txt']=b'\xef\xbb\xbf'+(here/'README.md').read_bytes()
 suffix='Preview-'+ver
-shortcut='MelodyGongbang Preview '+ver+'.cmd'
-launcher='@echo off\r\ncall "%LOCALAPPDATA%\\MelodyGongbang\\StudioPC\\'+suffix+'\\OPEN.cmd"\r\n'
+shortcut='MelodyGongbang Preview '+ver+'.exe'
 def wide(path):return 'L'+json.dumps('\\'+path.replace('/','\\'))
 def payload():
-    init=['#define DIR '+wide(suffix),'#define SHORTCUT '+wide(shortcut),'static const char launcher[]='+json.dumps(launcher)+';']
+    init=['#define DIR '+wide(suffix),'#define SHORTCUT '+wide(shortcut),'static const unsigned char launcher[]={'+','.join(map(str,launcher))+'};']
     calls=[];cleanup=[]
     for i,(name,data) in enumerate(files.items()):
         init.append('static const unsigned char data%d[]={%s};'%(i,','.join(map(str,data))))
@@ -28,17 +27,25 @@ def payload():
         cleanup.append('if(join(path,root,%s))DeleteFileW(path);'%wide(name))
     return '\n'.join(init+['static int unpack(void){']+calls+['return 1;}','static void cleanup_files(void){']+cleanup+['}'])
 def run(*args,**kw):return subprocess.run(args,check=True,**kw)
-def build(target):
+def compile_launcher():
     flags=['-O2','-mabi=ms','-mno-red-zone','-fshort-wchar','-fpie','-ffreestanding','-fno-ident','-fno-asynchronous-unwind-tables','-fno-jump-tables','-Wall','-Werror']
-    Path('payload.h').write_text(payload())
-    run('gcc',*flags,'-I.','-c',str(here/'setup.c'),'-o','setup.o')
+    Path('version.h').write_text('#define FOLDER '+wide('MelodyGongbang/StudioPC/'+suffix))
     libs=[]
-    for dll,funcs in {'kernel32':'GetFileAttributesW CreateDirectoryW CreateFileW WriteFile CloseHandle DeleteFileW RemoveDirectoryW ExitProcess','user32':'MessageBoxW','shell32':'SHGetFolderPathW'}.items():
+    for dll,funcs in {'kernel32':'GetFileAttributesW CreateDirectoryW CreateFileW WriteFile CloseHandle DeleteFileW RemoveDirectoryW ExitProcess GetSystemDirectoryW CreateProcessW WaitForSingleObject GetExitCodeProcess','user32':'MessageBoxW','shell32':'SHGetFolderPathW'}.items():
         Path('exports.def').write_text('LIBRARY '+dll+'.dll\nEXPORTS\n'+'\n'.join(funcs.split())+'\n')
         Path('stub.c').write_text(''.join('void '+fn+'(void){}\n' for fn in funcs.split()))
         run('gcc',*flags,'-c','stub.c')
         libs.append(dll+'.lib')
         run('ld','-mi386pep','--dll','--out-implib',libs[-1],'-o','stub.dll','exports.def','stub.o')
+    run('gcc',*flags,'-I.','-c',str(here/'launcher.c'),'-o','launcher.o')
+    run('ld','-mi386pep','--no-insert-timestamp','-e','entry','--subsystem','windows','--nxcompat','--dynamicbase','-s','-o','start.exe','launcher.o',*libs)
+    return Path('start.exe').read_bytes(),flags,libs
+
+def build(target):
+    global launcher
+    launcher,flags,libs=compile_launcher()
+    Path('payload.h').write_text(payload())
+    run('gcc',*flags,'-I.','-c',str(here/'setup.c'),'-o','setup.o')
     link=['ld','-mi386pep','--no-insert-timestamp','-e','entry','--subsystem','windows','--nxcompat','--dynamicbase','-s','-o',str(target),'setup.o',*libs]
     # RT_MANIFEST marks the process as a standard user, even with "Setup" in the name.
     manifest=b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><assemblyIdentity type="win32" name="MelodyGongbang.Preview" version="1.0.0.0" processorArchitecture="amd64"/><trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>'
