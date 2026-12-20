@@ -124,7 +124,7 @@ summary{cursor:pointer}
 <input hidden type="file" id="pro-project-file" accept=".mgp">
 <small>저장한 .mgp 파일에서 오디오와 믹서 설정을 함께 불러옵니다.</small></div>
 <div class="row">
-<button id="pro-band" disabled>새 반주 열기</button><button id="pro-stems" disabled>분리 WAV 열기</button>
+<button id="pro-vocal-band" class="primary" disabled>분리 보컬 + 새 반주 열기</button><button id="pro-band" disabled>새 반주 열기</button><button id="pro-stems" disabled>분리 WAV 열기</button>
 <button id="pro-song">보관함 선택곡 열기</button><button id="pro-add">＋ 내 파일 추가</button>
 <input hidden type="file" id="pro-files" multiple accept="audio/*,.wav,.mp3,.flac">
 </div>
@@ -210,8 +210,8 @@ summary{cursor:pointer}
 <button type="button" id="daw-connect">설치된 분리 모델 조회</button>
 <p>API 키는 현재 창에서만 사용합니다. MDX-NET Main은 보컬과 반주만 분리합니다. 드럼과 베이스에는 4·6트랙 모델이 필요합니다.</p>
 </details>
-<label>새 반주 MIDI · 4/4<select id="daw-band"><option value="rock">락발라드</option><option value="folk">어쿠스틱 포크</option><option value="piano">피아노 발라드</option><option value="none">편곡 생략</option></select></label>
-<small>추정 코드로 반주를 새로 만듭니다. 통합 MIDI와 악기별 MIDI 중 한 쪽만 불러오세요.</small>
+<label>새 반주 MIDI · 4/4<select id="daw-band"><option value="band">락발라드 앙상블 · 추천</option><option value="unplugged">포크 앙상블</option><option value="cinema">시네마틱 발라드</option><option value="rock">락발라드</option><option value="folk">어쿠스틱 포크</option><option value="piano">피아노 발라드</option><option value="none">편곡 생략</option></select></label>
+<small>앙상블은 추정 코드에 스트링과 드럼 필인을 더합니다. 분리 보컬이 있으면 노래가 쉬는 곳을 찾아 기타를 넣습니다. 분리하지 않으면 곡 길이로 간주를 추정합니다. 통합 MIDI와 악기별 MIDI 중 한 쪽만 불러오세요.</small>
 <label>출력 방식<select id="daw-model"><option value="">코드와 MIDI만 · Applio 불필요</option></select></label>
 <label class="check"><input id="daw-consent" type="checkbox">분리할 음원과 모델을 사용할 권한이 있습니다 (WAV 분리 시)</label>
 <button class="primary" id="daw-run" type="button">Cubase 파일 만들기</button>
