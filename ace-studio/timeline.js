@@ -218,13 +218,15 @@ const StudioTimeline=(()=>{
       if(x===lead){note(dir<0?'이미 0초에서 시작합니다.':'6분 길이 제한에 도달했습니다.');return;}
       run('move',x);
     };
-    el('zoom').onchange=()=>{
-      const zoom=Number(el('zoom').value);
+    function setZoom(){
+      const zoom=Number(el('zoom').value)||4;
       board.style.width=zoom*100+'%';
-      el('follow').textContent=(zoom>1?'자동 따라가기 켜짐':'확대 시 자동 따라가기')+' · 2026122009';
       render();
-    };
-    return {update,syncLevel,reset(){ed=editor();active=a=b=0;drag=null;mode();render();}};
+      const delay=Math.ceil(span/rate/(2*zoom));
+      el('follow').textContent=(zoom>1?'자동 따라가기 · '+delay+'초부터 파형 이동':'전체 보기 · 확대하면 자동 이동')+' · 2026122010';
+    }
+    el('zoom').onchange=setZoom;
+    return {update,syncLevel,reset(){ed=editor();active=a=b=0;drag=null;mode();setZoom();}};
   }
   return {mount,editor};
 })();

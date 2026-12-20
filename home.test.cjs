@@ -5,7 +5,7 @@ const html=fs.readFileSync(__dirname+'/index.html','utf8');
 const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(ids.length,new Set(ids).size);
 const tiles=html.split('class="mg-grid">')[1].split('</div>')[0];
-assert.deepEqual([...tiles.matchAll(/href="#(\w+)"/g)].map(m=>m[1]),['compose','score','arrange','voice','mix','songs']);
+assert.deepEqual([...tiles.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['#compose','#score','#arrange','#voice','./preview/?v=2026122010','#player','#songs','./preview/?v=2026122010#install']);
 assert(!route('#constructor').info&&!route('#__proto__').page);
 class El{
  constructor(){this.events={};this.classes=new Set();this.textContent='';this.value='';this.style={};this.classList={toggle:(k,b)=>b?this.classes.add(k):this.classes.delete(k),add:k=>this.classes.add(k),remove:k=>this.classes.delete(k)}}
@@ -35,4 +35,4 @@ for(const name of ['compose','voice','songs']){
  get('mg-guide').close();assert.equal(location.hash,'#home');
 }
 go('songs');go('library');assert.equal(tab,'t1');assert(!get('mg-guide').open);
-console.log('PASS: six tasks, local file picker, tab switching, guide close and saved state');
+console.log('PASS: eight tasks, local file picker, tab switching, guide close and saved state');

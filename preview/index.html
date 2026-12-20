@@ -111,10 +111,10 @@ main[data-room] #song-library{scroll-margin-top:155px}
 :root{--bg:#0b111b;--panel:#141f2e;--border:#2a3a4e;--accent:#75ebcf;--muted:#adbdcd}
 html{scroll-padding-top:20px}
 body{word-break:keep-all;overflow-wrap:anywhere}
-.top{gap:20px;padding-bottom:0;flex-wrap:wrap}
+.top{gap:14px;padding-bottom:0;flex-wrap:wrap}
 .top a{text-decoration:none;color:#eaf1fa;font-weight:650}
 .logo{display:flex;align-items:center;gap:10px;font-size:21px;letter-spacing:-.8px}
-.top nav{display:flex;gap:24px;font-size:14px}
+.top nav{display:flex;flex-wrap:wrap;gap:16px;font-size:14px}
 .top nav a{color:#bacbdf}
 .top nav a:hover{color:var(--accent)}
 .hero{padding:36px 34px;background:linear-gradient(110deg,#182e42,#11353c);border:1px solid #25505a;border-radius:20px;position:relative;overflow:hidden;isolation:isolate}
@@ -139,13 +139,13 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 @media(max-width:530px){#wave{width:80%}.hero .row>*{flex-grow:1}.top{gap:10px}.panel{padding:14px}.top nav{width:100%;justify-content:space-between}}
 </style></head><body><header class="top">
 <a class="logo" href="../"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path stroke="#79ead2" stroke-linecap="round" stroke-width="3.2" d="M3 13v6m6-12v18M15 3v26m6-20v14m6-11v8"/></svg>멜로디공방</a>
-<nav><a href="../#workshop">기존 작업실</a><a href="#locker">내 작업</a><a href="#install">PC 설치</a></nav>
+<nav><a href="../#home">← 홈</a><a href="../#mix">간편 믹스</a><a href="#locker">내 작업</a><a href="#install">PC 설치</a></nav>
 </header>
 <main>
 <section class="hero">
 <div class="eyebrow">MELODY GONGBANG &nbsp; / &nbsp; 공개 시험판</div>
-<h1>내 음악 작업실</h1>
-<p>브라우저에서 편곡하고 PC에서 이어 작업하세요.</p>
+<h1>믹싱·마스터링</h1>
+<p>음원을 열고 재생하세요. 노란 선이 가운데에 오면 파형이 왼쪽으로 움직입니다.</p>
 <div class="row">
 <button class="primary" id="quick-audio">＋ 음원 열기</button><button id="quick-midi">MIDI 열기</button><button id="quick-project">프로젝트 열기</button>
 </div>
@@ -211,14 +211,14 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <input type="range" id="pro-seek" min="0" max="1" value="0" step=".01" aria-label="재생 위치">
 <label class="mg-volume">재생 음량<input id="pro-monitor" type="range" min="0" max="100" value="100"><output id="pro-percent">100%</output><small>듣기에만 적용</small></label></div>
 <section id="tl-panel" hidden aria-label="멀티트랙 파형 편집">
-<h3>파형 편집 <span id="tl-follow">확대 시 자동 따라가기 · 2026122009</span></h3>
+<h3>파형 편집 <span id="tl-follow">자동 따라가기 · 2026122010</span></h3>
 <div class="row"><select id="tl-track" aria-label="편집할 트랙"></select>
 <label class="check"><input type="checkbox" id="tl-move">트랙 이동 모드</label>
-<label>확대<select id="tl-zoom"><option value="1">전체</option><option value="2">2배</option><option value="4">4배</option><option value="8">8배</option></select></label>
+<label>확대<select id="tl-zoom"><option value="1">전체</option><option value="2">2배</option><option value="4" selected>4배</option><option value="8">8배</option></select></label>
 <button id="tl-undo">↶ 실행 취소</button><button id="tl-redo">↷ 다시 실행</button></div>
 <label class="mg-volume">선택 트랙 음량<input id="tl-level" type="range" min="-48" max="6" value="-6"><output id="tl-db"></output><small>믹스에도 적용</small></label>
 <div class="row" id="tl-steps" hidden><button type="button" id="tl-earlier">← 0.1초</button><button type="button" id="tl-later">0.1초 →</button><output id="tl-position"></output><small>파형을 좌우로 끌어 시작 위치를 맞추세요.</small></div>
-<div id="tl-scroll"><div id="tl-board"><div id="tl-cursor"></div><div id="tl-selection"></div></div></div>
+<div id="tl-scroll" tabindex="0" aria-label="파형 시간축"><div id="tl-board"><div id="tl-cursor"></div><div id="tl-selection"></div></div></div>
 <div class="row"><button id="tl-cut">잘라내기</button><button id="tl-copy">복사</button><button id="tl-paste">붙여넣기</button><button id="tl-in">페이드인</button><button id="tl-out">페이드아웃</button></div>
 <p id="tl-status" role="status"></p>
 <small>파형을 클릭하면 재생 위치가 바뀝니다. 잘라내면 선택한 트랙의 뒷부분이 당겨지고, 붙여넣으면 뒤로 밀립니다. 트랙 전체를 옮기려면 이동 모드를 켜고 드래그하세요.</small>
@@ -269,9 +269,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <p>Windows 10·11 x64용 미서명 시험판입니다. 게시자 확인 경고가 표시될 수 있습니다. 설치 전 출처와 파일 해시를 확인하세요.</p>
 <details><summary>설치 요건과 파일 확인</summary>
 <p>편집에는 uv 또는 Python 3 실행기가 필요합니다. AI 작곡에는 uv와 ACE-Step 1.5, 음성 변환에는 Applio가 별도로 필요합니다. 엔진과 모델은 설치 파일에 포함되지 않습니다. Windows 실기 검증은 진행 전입니다.</p>
-<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122009입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
-<code>SHA-256<br>0197a2aaf9744fd7df8004c682d6cf9f6adbbaed7c0d56c08158eef8242765ee</code>
+<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122010입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴의 같은 이름 항목만 삭제하세요.</p>
+<code>SHA-256<br>549f9ea078bc73a79ae0bbfaccfa0a71ed5d8e1d5373fe0f1d8240dd147fa212</code>
 </details>
 </section>
 <footer>공개 시험판 · 회원가입 및 결제 없음 · 본인 소유 또는 사용을 허락받은 음원만 편집하세요. 외부 악기 샘플은 별도 선택 시에만 요청합니다. 음원과 프로젝트는 서버에 업로드하지 않습니다.</footer></main>
-<script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="../ace-studio/production.js"></script><script src="../ace-studio/piano.js"></script><script src="../ace-studio/timeline.js?v=2026122009"></script><script src="../ace-studio/cubase.js"></script><script src="../ace-studio/pro.js"></script><script src="preview.js?v=2026122009"></script></body></html>
+<script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="../ace-studio/production.js"></script><script src="../ace-studio/piano.js"></script><script src="../ace-studio/timeline.js?v=2026122010"></script><script src="../ace-studio/cubase.js"></script><script src="../ace-studio/pro.js?v=2026122010"></script><script src="preview.js?v=2026122010"></script></body></html>

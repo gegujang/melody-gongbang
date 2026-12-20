@@ -369,8 +369,21 @@ if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||do
     }catch(e){say('재생 실패 · '+e.message);}
   };
   document.addEventListener('play',e=>{if(e.target.tagName==='AUDIO'&&transport)pause();},true);
-  $('stop').onclick=()=>pause(true);
-  $('seek').oninput=()=>{const t=Number($('seek').value),resume=!!transport;pause();pos=t;showTime();if(resume)start();};
+  // Follow the rendered master as well as the live mixer transport.
+  const masterPlayer=$('preview');
+  let masterFrame=0;
+  function followMaster(){
+    cancelAnimationFrame(masterFrame);masterFrame=0;
+    if(transport||!masterPlayer.src||!rows.length)return;
+    pos=Math.min(duration(),masterPlayer.currentTime||0);showTime();
+    if(!masterPlayer.paused&&!masterPlayer.ended)masterFrame=requestAnimationFrame(followMaster);
+  }
+  masterPlayer.onplaying=masterPlayer.onseeked=masterPlayer.onpause=masterPlayer.onended=followMaster;
+  $('stop').onclick=()=>{
+    if(masterPlayer.src){masterPlayer.pause();masterPlayer.currentTime=0;}
+    pause(true);
+  };
+  $('seek').oninput=()=>{const t=Number($('seek').value),resume=!!transport;if(masterPlayer.src&&!masterPlayer.paused){masterPlayer.currentTime=t;return;}pause();pos=t;showTime();if(resume)start();};
   function changed(){
     if(!$("zip").hidden)clearFile("zip");
     transport?.update();
