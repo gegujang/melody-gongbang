@@ -56,7 +56,7 @@ function setup(local=true,embedded=false){
  const reserve=()=>flow.window.reserveLocalMix(controller.signal,x=>phases.push(x));
  assert.throws(reserve,/Applio/);
  await el('va-connect').fire('click');el('va-model').value='logs/A/A.pth';await el('va-model').fire('change');
- await el('vs-load').fire('click');assert.throws(reserve,/권한/);
+ assert.equal(el('vs-model').value,'good');assert.throws(reserve,/권한/);
  el('va-consent').checked=true;
  for(const name of ['vg','bg','offset','formant','tone-strength','compress','deess'])el('vm-'+name).value='0';
  assert.throws(reserve,/음량/);el('vm-master').value='-16';
@@ -83,6 +83,7 @@ function setup(local=true,embedded=false){
  assert.match($('va-status').textContent,/변환 완료 · [0-9]+초/);
  const previous=$('vc-file-a').files[0];x.state.changeSource=true;await $('va-run').fire('click');assert.equal($('vc-file-a').files[0],previous);assert.match($('va-status').textContent,/원본 보컬이 변경/);
  const p=setup();p.state.preferred=['logs/ChamMuse/ChamMuse.pth'];await p.get('va-connect').fire('click');assert.equal(p.get('va-model').value,'logs/ChamMuse/ChamMuse.pth');assert.equal(p.get('va-index').value,'');assert.match(p.get('va-status').textContent,/인덱스 없음/);assert(p.get('va-run').disabled);
+ p.state.preferred=['logs/ChamMuse/ChamMuse_200e_17600s.pth'];await p.get('va-connect').fire('click');assert.equal(p.get('va-model').value,p.state.preferred[0]);
  p.state.preferred.push('other/ChamMuse.pth');await p.get('va-connect').fire('click');assert.equal(p.get('va-model').value,'');assert.match(p.get('va-status').textContent,/여러 개/);
  $('va-key').value='changed';await $('va-key').fire('input');assert($('va-run').disabled&&$('vs-run').disabled);
  const y=setup(false);assert(y.get('va-connect').disabled&&y.get('vs-load').disabled&&y.get('va-key').disabled);
