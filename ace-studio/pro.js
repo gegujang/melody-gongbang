@@ -71,6 +71,10 @@ const ProAudio=(()=>{
       check(Number.isInteger(r[k])&&r[k]>=lo&&r[k]<=hi);
       clean[k]=r[k];
     }
+    if(r.lead!==undefined){
+      check(Number.isInteger(r.lead)&&r.lead>=0&&r.lead<(r.audio?.length??r.frames));
+      clean.lead=r.lead;
+    }
     return clean;
   }
   function validate(meta,size){
@@ -123,6 +127,7 @@ const ProAudio=(()=>{
         const data=new Float32Array(await file.slice(offset,offset+4*t.frames).arrayBuffer());
         check(await hash(data)===digest);
         for(let i=0;i<data.length;i++)check(Number.isFinite(data[i]));
+        for(let i=0;i<(t.lead||0);i++)check(data[i]===0);
         audio.copyToChannel(data,c);
         offset+=data.byteLength;
       }
@@ -177,8 +182,16 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
     a.href=URL.createObjectURL(blob);a.download=file;a.hidden=false;
     if(id==='link'){$('preview').src=a.href;$('output').hidden=false;}
   }
+  let timeline;
+  if(typeof StudioTimeline!=='undefined'){
+    timeline=StudioTimeline.mount({
+      get:()=>rows,locked:()=>busy,stop:()=>{pause();$('preview').pause();},
+      seek:t=>{pos=t;showTime();},change:changed
+    });
+    document.getElementById('tl-panel').hidden=false;
+  }
   function showTime(){
-    const t=playingAt();
+    const t=playingAt();timeline?.update(t);
     $('seek').max=duration();$('seek').value=t;
     $('time').textContent=clock(t)+' / '+clock(duration());
   }
@@ -240,7 +253,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
         b.onclick=()=>{
           if(key==='remove'){
             if(!confirm('믹서에서 이 트랙을 뺄까요? 원본 파일은 유지됩니다.'))return;
-            pause(true);rows.splice(index,1);clearFile('zip');draw();showTime();
+            pause(true);rows.splice(index,1);clearFile('zip');draw();timeline?.reset();showTime();
           }else{r[key]=!r[key];b.setAttribute('aria-pressed',String(r[key]));}
           changed();
         };controls.append(b);
@@ -264,7 +277,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
   function install(label,items){
     if(!items.length||items.length>8)throw Error('1~8개 트랙을 선택하세요.');
     if(items.some(t=>t.audio.duration>360.2||!t.audio.length||t.audio.sampleRate!==sr||t.audio.numberOfChannels>2))throw Error('6분 이내 모노 또는 스테레오 파일만 지원합니다.');
-    rows=items;name=label;pos=0;clearFile('link');clearFile('zip');draw();showTime();
+    rows=items;name=label;pos=0;clearFile('link');clearFile('zip');draw();timeline?.reset();showTime();
     say('준비 완료 · 재생하면서 조절하세요. 트랙 길이가 다르면 짧은 트랙 뒤는 무음입니다.');
   }
   async function task(fn,replace=false){
@@ -375,7 +388,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
     }
     entries.push({name:'tracks.json',data:JSON.stringify(rows.map(({audio,...values})=>values),null,2)});
     save('zip',await StudioTracks.zipStore(entries),safe(name)+'_Tracks.zip');
-    say('보정 전 WAV와 믹서 설정 기록을 묶었습니다. 44.1 kHz / 16비트 스테레오');
+    say('편집 트랙 WAV와 믹서 설정 기록을 묶었습니다. 44.1 kHz / 16비트 스테레오');
   });
   window.addEventListener('pagehide',()=>pause());
 })();
