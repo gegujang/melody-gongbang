@@ -18,12 +18,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 8001,8765 -State Listen -ErrorAction SilentlyContinue) { exit 1 }"
-if errorlevel 1 (
-  echo [ERROR] Port 8001 or 8765 is in use. Close the existing ACE-Step API and Studio windows first.
-  pause
-  exit /b 1
-)
+if /I not "%~1"=="--benchmark" goto settings
 echo.
 echo MelodyGongbang - CPU Float32 Studio
 echo [1] Stable profile - keep default CPU thread settings
@@ -58,7 +53,6 @@ echo.
 echo [INFO] CPU Float32 / Turbo / LM disabled / 120 minute generation timeout
 echo [INFO] OMP_NUM_THREADS=%OMP_NUM_THREADS% MKL_NUM_THREADS=%MKL_NUM_THREADS%
 echo [INFO] Existing model files will be reused.
-echo [INFO] Keep both windows open. Wait until the API shows Uvicorn running.
-start "ACE-Step API - CPU Float32" /D "%ENGINE%" cmd /k uv run acestep-api
-uv run --no-project --python 3.11 python "%~dp0local_bridge.py"
-pause
+echo [INFO] Keep the Studio and ACE-Step windows open while working.
+uv run --no-project --python 3.11 python "%~dp0local_bridge.py" --launch-engine
+if errorlevel 1 pause

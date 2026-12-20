@@ -4,7 +4,7 @@ from pathlib import Path
 with tempfile.TemporaryDirectory() as d:
     os.chdir(d)
     Path("payload.h").write_text(payload())
-    Path('menu').mkdir()
+    Path('menu').mkdir();Path('desktop').mkdir()
     Path('mock.c').write_text(r'''
 #include <stdio.h>
 #include <unistd.h>
@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as d:
 static char pathbuf[2048];
 char *s(const W *a){int i=0;for(;a[i];i++)pathbuf[i]=(a[i]==92?47:a[i]);pathbuf[i]=0;return pathbuf;}
 int MessageBoxW(H h,const W *t,const W *l,U n){return getenv("CANCEL")?7:6;}
-int SHGetFolderPathW(H h,int id,H x,U flags,W*d){return join(d,L".",id==2?L"/menu":L"")?0:1;}
+int SHGetFolderPathW(H h,int id,H x,U flags,W*d){return join(d,L".",id==2?L"/menu":id==16?L"/desktop":L"")?0:1;}
 int CreateDirectoryW(const W*p,H h){return mkdir(s(p),0700)==0;}
 U GetFileAttributesW(const W*p){struct stat st;return stat(s(p),&st)?0xffffffff:S_ISDIR(st.st_mode)?16:128;}
 H CreateFileW(const W*p,U a,U b,H h,U d,U e,H k){FILE*f=fopen(s(p),"wbx");return f?(H)f:(H)-1;}
@@ -32,5 +32,6 @@ int main(){entry();}
     run('./mock')
     for k,v in files.items():assert (base/k).read_bytes()==v,k
     assert suffix in (Path('menu')/shortcut).read_text()
+    assert (Path('desktop')/shortcut).read_bytes()==(Path('menu')/shortcut).read_bytes()
     assert subprocess.run(['./mock']).returncode==2
     print('PASS: cancellation, rollback, extracted payload, start menu, duplicate prevention',len(files))

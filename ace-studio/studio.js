@@ -242,7 +242,9 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     if(busy)$('modelState').textContent='';
     guidance();
   }
-  function reset(){active=null;available=[];status('connection','연결 정보가 변경되었습니다. 다시 연결을 확인하세요.');buttons();}
+  let startupEpoch=0;
+  function cancelStartup(){startupEpoch++;$('engine-startup').hidden=true;}
+  function reset(){cancelStartup();active=null;available=[];status('connection','연결 정보가 변경되었습니다. 다시 연결을 확인하세요.');buttons();}
   $('endpoint').addEventListener('input',reset);$('token').addEventListener('input',reset);$('model').addEventListener('change',buttons);
   async function request(config,path,body,signal,timeout=60000,blob=false,raw=false){
     const headers={};if(config.token) headers.Authorization='Bearer '+config.token;if(body!==undefined)headers['Content-Type']='application/json';
@@ -251,8 +253,8 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
   }
   async function refresh(config){const health=await request(config,'/health');const inventory=await request(config,'/v1/models',undefined,undefined,60000,false,true);available=loadedModels(inventory,health);buttons();}
-  $('connect').onclick=async()=>{busy=true;active=null;available=[];buttons();status('connection','연결 확인 중…');try{const config={base:apiBase(val('endpoint')),token:val('token').trim()};await refresh(config);active=config;status('connection','ACE-Step 연결됨 · '+(available.join(', ')||'엔진 연결 성공 · 모델 초기화 필요'));}catch(e){status('connection','연결 실패: '+e.message+'\nACE-Step 서버를 실행하세요. 브라우저가 로컬 연결을 막으면 내 PC 스튜디오를 사용하세요.',true);}finally{busy=false;buttons();}};
-  $('load').onclick=async()=>{const config=active, model=val('model');if(!config||busy)return;busy=true;buttons();status('connection','모델 다운로드/초기화 중: '+model+' (수 분 이상 소요될 수 있습니다)');try{const r=await request(config,'/v1/init',{model,slot:1},undefined,1800000);await refresh(config);if((r?.loaded_model&&r.loaded_model!==model)||!available.includes(model))throw Error('선택한 모델의 로딩을 확인하지 못했습니다.');status('connection','모델 준비 완료: '+model);}catch(e){available=[];status('connection','모델 초기화 실패: '+e.message+'\nVRAM·모델 설치 상태를 확인하고 다시 연결하세요.',true);}finally{busy=false;buttons();}};
+  $('connect').onclick=async()=>{cancelStartup();busy=true;active=null;available=[];buttons();status('connection','연결 확인 중…');try{const config={base:apiBase(val('endpoint')),token:val('token').trim()};await refresh(config);active=config;status('connection','ACE-Step 연결됨 · '+(available.join(', ')||'엔진 연결 성공 · 모델 초기화 필요'));}catch(e){status('connection','연결 실패: '+e.message+'\nACE-Step 서버를 실행하세요. 브라우저가 로컬 연결을 막으면 내 PC 스튜디오를 사용하세요.',true);}finally{busy=false;buttons();}};
+  $('load').onclick=async()=>{const config=active, model=val('model');if(!config||busy)return;cancelStartup();busy=true;buttons();status('connection','모델 다운로드/초기화 중: '+model+' (수 분 이상 소요될 수 있습니다)');try{const r=await request(config,'/v1/init',{model,slot:1},undefined,1800000);await refresh(config);if((r?.loaded_model&&r.loaded_model!==model)||!available.includes(model))throw Error('선택한 모델의 로딩을 확인하지 못했습니다.');status('connection','모델 준비 완료: '+model);}catch(e){available=[];status('connection','모델 초기화 실패: '+e.message+'\nVRAM·모델 설치 상태를 확인하고 다시 연결하세요.',true);}finally{busy=false;buttons();}};
   $('stop').onclick=()=>{if(controller){controller.abort();status('progress','화면 대기만 중단했습니다. 서버에서 이미 시작한 작업은 계속될 수 있습니다.');}};
   function pause(ms,signal){return new Promise((resolve,reject)=>{if(signal.aborted){reject(Error('중단'));return;}const stop=()=>{clearTimeout(t);reject(Error('중단'));};const t=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve();},ms);signal.addEventListener('abort',stop,{once:true});});}
   window.getDawSong=()=>selectedTrack?recordFromTrack(selectedTrack):null;
@@ -754,4 +756,35 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       if(!task)status('progress',(steps?'원곡과 보정본 생성 완료 · ':'생성 완료 · ')+files.length+'곡 · 소요 '+elapsedLabel(Date.now()-startedAt));
     }catch(err){if(!signal.aborted)status('progress',(originalReady?'원곡은 생성 결과에 있습니다. ':'생성 실패 · ')+err.message,true);refreshResults();}finally{task?.release();chain.disabled=false;controller=null;busy=false;buttons();}};
   buttons();
+  async function autoConnect(){
+    if(!onPC||!location.search)return;
+    const mode=new URL(location.origin+'/'+location.search).searchParams.get('engine');
+    if(!mode)return;
+    const id=++startupEpoch;
+    const hint=msg=>{$('engine-startup').hidden=false;status('engine-startup',msg);};
+    if(mode==='editor')return hint('편집 모드 · AI 작곡에는 uv와 ACE-Step 설치가 필요합니다. 음원 편집은 바로 할 수 있어요.');
+    if(mode==='conflict')return hint('8001 포트에서 ACE-Step을 확인하지 못했습니다. 실행 중인 엔진을 확인한 뒤 AI 작곡에서 연결을 확인하세요.');
+    if(mode==='failed')return hint('엔진을 시작하지 못했습니다. 작업실을 다시 실행하거나 편집 기능을 이용하세요.');
+    if(!['starting','online'].includes(mode))return;
+    const config={base:location.origin+'/api',token:''};
+    const current=()=>id===startupEpoch&&!active&&!busy&&val('endpoint')===config.base&&!val('token');
+    hint('AI 작곡 엔진 연결 중… 기다리는 동안 음원을 편집할 수 있어요.');
+    for(let attempt=0;attempt<40&&current();attempt++){
+      try{
+        const health=await request(config,'/health',undefined,undefined,4000);
+        if(!current())return;
+        const models=await request(config,'/v1/models',undefined,undefined,4000,false,true);
+        if(!current())return;
+        available=loadedModels(models,health);active=config;
+        const msg=available.includes(val('model'))?'AI 작곡 준비 완료':'ACE-Step 연결됨 · AI 작곡에서 ‘작곡 준비’를 누르면 모델을 불러옵니다.';
+        hint(msg);status('connection',msg);buttons();return;
+      }catch(e){
+        if(!current())return;
+        if(/HTTP 40[13]/.test(e.message))return hint('연결 설정에서 API 키를 입력하고 엔진 연결을 확인하세요.');
+        if(attempt<39)await new Promise(resolve=>setTimeout(resolve,3000));
+      }
+    }
+    if(current())hint('엔진 응답을 기다리는 중입니다. API 창이 준비되면 AI 작곡에서 ‘작곡 준비’를 누르세요.');
+  }
+  autoConnect();
 })();
