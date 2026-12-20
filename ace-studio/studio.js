@@ -91,6 +91,52 @@ if(typeof document!=='undefined') (()=>{
   function status(id,msg,error=false){$(id).textContent=msg;$(id).dataset.error=String(error);}
   const onPC=location.origin==='http://127.0.0.1:8765';
   $('engine-options').open=!onPC;
+  // These describe the arrangement only. The selected voice is added once by payload().
+  const genres={
+    rock:'Korean pop rock ballad, acoustic guitar, warm piano, bass, drums, emotional electric guitar solo',
+    ballad:'1990s Korean ballad, lyrical grand piano, flowing strings, understated bass, soft drums',
+    folk:'acoustic folk, intimate fingerpicked acoustic guitar, sparse unplugged arrangement',
+    folkRock:'folk rock, strummed acoustic guitar, clean electric guitar fills, melodic bass, live drums',
+    jazz:'jazz pop, brushed drums, upright bass, electric piano, warm tenor saxophone interlude',
+    blues:'blues rock, expressive electric guitar bends, Hammond organ, deep bass, laid-back live drums',
+    city:'city pop, syncopated clean guitar, electric piano, groovy bass, crisp drums, soft synth pads',
+    trot:'Korean trot, lilting two-beat rhythm, accordion, brass accents, melodic electric guitar',
+    shuffle:'shuffle dance pop, swinging percussion, punchy kick, bouncy synth bass, catchy keyboard hooks'
+  };
+  const moods={
+    plain:'',longing:'wistful longing, restrained verses, emotional release in the chorus',
+    warm:'comforting warmth, tender phrasing, gentle harmonic resolution',
+    autumn:'melancholic autumn nostalgia, spacious pauses, bittersweet harmony',
+    romance:'romantic late night atmosphere, intimate phrasing, mellow tones',
+    bright:'playful anticipation, bright rhythmic accents, uplifting refrain',
+    dramatic:'cinematic build, broad dynamics, expansive final chorus'
+  };
+  let generated=$('prompt').defaultValue, backup=null;
+  function suggestion(){
+    return [genres[val('genre')],moods[val('mood')],'natural dynamics','clear mix'].filter(Boolean).join(', ');
+  }
+  function showStyle(review){
+    $('style-review').hidden=!review;
+    $('style-preview').textContent=review?suggestion():'';
+    $('style-note').textContent=review?'직접 쓴 문구를 유지했습니다. 아래 추천 문구를 적용할 수 있습니다.':'장르와 분위기를 고르면 아래 영문이 바뀝니다.';
+    $('style-undo').hidden=backup===null||val('prompt')!==generated;
+  }
+  function applyStyle(){
+    if(val('prompt').trim()&&val('prompt')!==generated)backup=val('prompt');
+    generated=suggestion();
+    $('prompt').value=generated;
+    showStyle(false);
+  }
+  for(const key of ['genre','mood'])$(key).addEventListener('change',()=>{
+    if(val('prompt').trim()&&val('prompt')!==generated)showStyle(true);
+    else applyStyle();
+  });
+  $('style-apply').onclick=applyStyle;
+  $('style-undo').onclick=()=>{
+    if(backup===null||val('prompt')!==generated)return;
+    $('prompt').value=backup;backup=null;showStyle(true);
+  };
+  $('prompt').addEventListener('input',()=>showStyle(!!val('prompt').trim()&&val('prompt')!==generated));
   function guidance(){
     const n=Number(val('new-pitch'));
     $('key-hint').textContent=n?'요청 조성 기준 '+val('key')+' → '+shiftKey(val('key'),n)+' · 반주 포함, 원곡 별도 보관':'보컬 스타일은 생성 요청이며 실제 음역은 달라질 수 있습니다.';
