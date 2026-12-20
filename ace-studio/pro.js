@@ -140,7 +140,8 @@ const ProAudio=(()=>{
 
 if(typeof module!=='undefined')module.exports=ProAudio;
 if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
-  importScripts('dsp.js','mix.js');
+  const root=self.location?.pathname.includes('/ace-studio/')?'../':'';
+  importScripts(root+'dsp.js',root+'mix.js');
   self.onmessage=async({data})=>{
     try{
       let y=data.channels;
@@ -156,7 +157,8 @@ if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
   };
 }
 
-if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=>{
+if(typeof document!=='undefined'&&(location.origin==='http://127.0.0.1:8765'||document.documentElement?.dataset?.edition==='preview'))(()=>{
+  const preview=document.documentElement?.dataset?.edition==='preview';
   const $=id=>document.getElementById('pro-'+id),panel=document.getElementById('pro');
   if(!panel)return;
   panel.hidden=false;
@@ -373,6 +375,18 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
     if(items.length+rows.length>8)throw Error('최대 8트랙입니다.');
     install(rows.length?name:'내 믹스',[...rows,...await decode(items)]);
   });
+  if(preview)window.previewMixer={
+    store:fn=>task(async()=>{
+      if(!rows.length)throw Error('먼저 트랙을 추가하세요.');
+      const file=await ProAudio.pack(name,rows,Number($('target').value),n=>say('작업 보관 중 · '+n));
+      await fn(file,name);
+    }),
+    recall:file=>task(async()=>{
+      const data=await ProAudio.unpack(file,n=>say('트랙 검사 중 · '+n));
+      install(data.title,data.tracks);$('target').value=String(data.target);
+      say('보관한 믹스를 열었습니다.');panel.scrollIntoView();
+    },true)
+  };
   $('project-save').onclick=()=>task(async()=>{
     const file=await ProAudio.pack(name,rows,Number($('target').value),n=>say('프로젝트 묶는 중 · '+n));
     const link=document.createElement('a');
@@ -397,7 +411,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
   $('reset').onclick=()=>{for(const r of rows)Object.assign(r,defaults());draw();changed();};
   async function encode(buffer,target){
     const channels=[0,1].map(c=>buffer.getChannelData(Math.min(buffer.numberOfChannels-1,c)).slice());
-    const worker=new Worker('pro.js');
+    const worker=new Worker(preview?'../ace-studio/pro.js':'pro.js');
     try{
       return await new Promise((resolve,reject)=>{
         worker.onerror=()=>reject(Error('WAV 모듈을 확인하세요.'));
