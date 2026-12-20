@@ -68,6 +68,17 @@ summary{cursor:pointer}
 #tl-cursor{background:#ffcb66;width:2px;z-index:3}
 #tl-selection{background:#7baaff55;box-shadow:inset 1px 0 #abcaff,inset -1px 0 #abcaff}
 #tl-status{color:var(--accent);margin:8px 0}
+#pr-panel{margin:14px 0;background:#101824;border:1px solid var(--border);border-radius:12px;padding:14px}
+#pr-panel .row{margin:10px 0}
+#pr-panel button{font-size:14px;padding:9px 12px}
+#pr-panel input[type=number]{width:92px}
+#pr-panel select{max-width:240px;width:auto}
+#pr-panel label,#pr-panel select{max-width:100%}
+#pr-track{width:200px!important}
+#pr-title{overflow-wrap:anywhere}
+#pr-view{overflow:auto;height:292px;border:1px solid #47617b;border-radius:8px}
+#pr-canvas{display:block;width:100%;min-width:760px;height:2304px;touch-action:none;cursor:crosshair}
+#pr-msg,#pr-selection{color:var(--accent)}
 </style></head><body><header><div><small>MELODY GONGBANG</small><h1>AI 작곡 스튜디오</h1></div><a href="../">기존 작업실</a></header><main>
 
 <details id="engine-options" class="panel" open><summary>연결 설정 · 다른 작곡 엔진 · 개인 보컬 작업실</summary><section><h2>음악 생성 엔진 연결</h2><div class="row"><strong>기본: 로컬 ACE-Step</strong><a class="linkbtn" href="cloud.html">Replicate 클라우드 작곡 (선택·유료)</a></div><p>ACE-Step 1.5 엔진이 실제로 실행 중이어야 작곡할 수 있습니다. 가사와 설정은 연결한 서버에 전송됩니다.</p><div class="grid"><label>API 주소<input id="endpoint" type="url" value="http://127.0.0.1:8001" autocomplete="off"></label><label>API 키 (설정한 경우만)<input id="token" type="password" autocomplete="off"></label></div><div class="row"><button id="connect">엔진 연결 확인</button><a class="linkbtn" href="http://127.0.0.1:8765/" target="_blank" rel="noopener">내 PC 스튜디오 열기</a><a href="https://github.com/gegujang/melody-gongbang/tree/main/ace-studio">Windows 설치 안내</a></div><details><summary>모델 선택 안내</summary><p>Standard Turbo: 일반 PC용. XL Turbo / XL SFT: 고음질, 12GB 이상 VRAM 및 최적화 설정 필요(20GB 이상 권장). 모델 전환 시 처음에는 수 GB를 내려받을 수 있습니다. PC 사양에 맞는 모델을 선택하세요.</p></details></section>
@@ -119,8 +130,33 @@ summary{cursor:pointer}
 </div>
 <small id="pro-ready">새 반주와 분리 WAV는 Cubase 파일 만들기 후 사용할 수 있습니다.</small>
 <details><summary>가상악기 음색 선택</summary>
-<label>새 반주를 열 때<select id="pro-mode"><option value="builtin">내장 악기 · 오프라인</option><option value="auto">FluidR3 GM 샘플 · 외부 다운로드 허용</option></select></label>
+<label>반주 및 MIDI 연주<select id="pro-mode"><option value="builtin">내장 악기 · 오프라인</option><option value="auto">FluidR3 GM 샘플 · 외부 다운로드 허용</option></select></label>
 <small>샘플 선택 시 jsDelivr에서 악기 데이터를 받습니다. 실패 시 내장 음색을 사용합니다. 음원은 전송하지 않습니다.</small></details>
+<details id="pr-panel" hidden>
+<summary>MIDI 피아노롤 · 음표 편집</summary>
+<div class="row"><button id="pr-band" disabled>새 반주 편집</button><button id="pr-open">MIDI 열기</button>
+<input hidden id="pr-file" type="file" accept=".mid,.midi">
+<label>새 곡 BPM <input id="pr-bpm" type="number" min="30" max="300" value="70"></label><button id="pr-new">새 멜로디</button></div>
+<small>새 반주 편집은 Cubase 파일 만들기에서 반주를 만든 후 사용할 수 있습니다. 외부 MIDI는 6분 이내, 최대 8파트입니다.</small>
+<div id="pr-edit" hidden>
+<h3 id="pr-title"></h3>
+<div class="row"><label>파트<select id="pr-track"></select></label><label>연주 음색<select id="pr-voice"></select></label>
+<label>격자<select id="pr-grid"><option value="1">4분음표</option><option value="0.5">8분음표</option><option value="0.25" selected>16분음표</option><option value="0.125">32분음표</option></select></label>
+<button id="pr-align">파트 박자 정렬</button></div>
+<div class="row"><button id="pr-prev">◀ 이전</button><output id="pr-range"></output><button id="pr-next">다음 ▶</button></div>
+<div id="pr-view"><canvas id="pr-canvas" width="1212" height="2304" aria-label="피아노롤 음표 편집"></canvas></div>
+<small>빈칸을 클릭해 추가하고 음표를 드래그해 옮기세요. 오른쪽 끝을 끌면 길이가 바뀝니다. 위아래로 스크롤하면 다른 음역이 보입니다.</small>
+<div class="row"><output id="pr-selection"></output>
+<label>길이(박)<input type="number" min="0.01" step="0.125" value="1" id="pr-length"></label>
+<label>강약<input type="number" min="1" max="127" value="86" id="pr-velocity"></label>
+<button id="pr-delete">음표 삭제</button><button id="pr-undo">실행 취소</button><button id="pr-redo">다시 실행</button></div>
+<div class="row"><select id="pr-mix" aria-label="기존 오디오 처리">
+<option value="keep">기존 오디오 유지</option><option id="pr-vocal" value="vocal" disabled>분리 보컬과 합주</option><option value="only">MIDI 반주만</option>
+</select><button id="pr-apply" class="primary">믹서에 적용</button><button id="pr-save">MIDI 저장</button></div>
+<small>적용 후 아래 재생을 누르세요. 프로젝트에는 연주한 오디오가 저장됩니다. 음표를 다시 편집하려면 MIDI도 따로 저장하세요.</small>
+</div>
+<p role="status" id="pr-msg"></p>
+</details>
 <div id="pro-session" hidden>
 <div class="row"><h3 id="pro-title"></h3><button class="primary" id="pro-project-save">프로젝트 저장</button></div>
 <small>브라우저를 닫기 전에 저장하세요. 녹음과 반주가 포함되므로 파일 크기가 클 수 있습니다.</small>
@@ -198,4 +234,4 @@ summary{cursor:pointer}
 <p id="detail-feedback" role="status"></p>
 </div>
 </aside>
-</div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="timeline.js"></script><script src="pro.js"></script><script src="cubase.js"></script><script src="studio.js"></script></body></html>
+</div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="piano.js"></script><script src="timeline.js"></script><script src="pro.js"></script><script src="cubase.js"></script><script src="studio.js"></script></body></html>

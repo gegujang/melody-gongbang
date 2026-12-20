@@ -55,8 +55,8 @@ const ProAudio=(()=>{
   function toScore(part,duration){
     const score={dur:duration,ev:[],drum:[]};
     for(const n of part.notes){
-      if(part.channel===9)score.drum.push({t:n.on,k:({36:'kick',37:'rim',38:'snare',42:'hat',49:'hat'})[n.pitch]||'hat',v:n.velocity/100});
-      else score.ev.push({inst:part.name.toLowerCase(),p:n.pitch,t:n.on,d:n.off-n.on,v:n.velocity});
+      if(part.channel===9)score.drum.push({t:n.on,k:({35:'kick',36:'kick',37:'rim',38:'snare',39:'snare',40:'snare',42:'hat',49:'hat'})[n.pitch]||'hat',v:n.velocity/100});
+      else score.ev.push({inst:part.inst||part.name.toLowerCase(),p:n.pitch,t:n.on,d:n.off-n.on,v:n.velocity});
     }
     return score;
   }
@@ -297,7 +297,38 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
     }
     return next;
   }
-  window.proMixer={offer(title,files,parts,seconds){
+  const midiRows=new WeakSet();
+  const piano=typeof StudioPiano==='undefined'?null:StudioPiano.mount({
+    busy:()=>busy,
+    async apply(s,title,mode,report){
+      if(busy)return;
+      const vocal=offer?.files.find(f=>f.name==='Vocals');
+      if(mode==='vocal'&&!vocal)throw Error('먼저 보컬을 분리하세요.');
+      const keep=mode==='keep'?rows.filter(r=>!midiRows.has(r)):[];
+      if(keep.length+s.parts.length+Number(mode==='vocal')>8)throw Error('합계 8트랙을 넘습니다. 불필요한 트랙을 제거하세요.');
+      if(rows.length&&!confirm('기존 오디오 '+keep.length+'개를 유지합니다. 이전 MIDI 연주와 파형 편집 기록은 교체됩니다. 계속할까요?'))return;
+      await task(async()=>{
+        try{
+          const next=mode==='vocal'?await decode([vocal]):keep;
+          if(s.parts.some(p=>p.notes.reduce((n,e)=>n+e.off-e.on,0)>7200))
+            throw Error('한 파트에 겹치는 음표가 너무 많습니다. 음표 길이나 수를 줄여 주세요.');
+          const seconds=Math.min(360.05,Math.max(.5,s.seconds));
+          for(const p of s.parts){
+            report(p.name+' 연주 만드는 중…');
+            const audio=await Synth.renderAccompFast(toScore(p,seconds),{dry:true,synthMode:$('mode').value});
+            const r={...defaults(),name:p.name,audio,level:Math.max(-48,Math.round(20*Math.log10(Math.max(1,p.volume)/127))-3),
+              mute:p.volume===0,pan:Math.round((p.pan-64)*100/64),send:Math.min(60,Math.round(p.reverb/2))};
+            midiRows.add(r);next.push(r);
+          }
+          install(title,next);
+          report('믹서 적용 완료 · '+next.length+'트랙 · 아래 재생 버튼을 누르세요.');
+          $('play').scrollIntoView({block:'center'});
+        }catch(e){report(e.message);throw e;}
+      });
+    }
+  });
+  window.proMixer={offer(title,files,parts,seconds,bpm=70){
+    piano?.offer(title,parts,seconds,bpm,files.some(f=>f.name==='Vocals'));
     offer={title,files,parts,seconds};
     $('stems').disabled=!files.length;$('band').disabled=!parts.length;
     $('ready').textContent=title+' · 분리 WAV '+files.length+'개 · 새 반주 '+parts.length+'개';
@@ -319,6 +350,7 @@ if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=
       next.push({...defaults(),name:part.name,audio,level:Math.round(20*Math.log10(part.volume/127))-3,
         pan:Math.round((part.pan-64)*100/64),send:Math.round(part.reverb/2)});
     }
+    next.forEach(r=>midiRows.add(r));
     install(s.title+' 반주',next);
   },true);
   $('song').onclick=()=>task(async()=>{

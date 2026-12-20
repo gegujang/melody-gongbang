@@ -358,7 +358,7 @@ if(typeof document!=='undefined')(()=>{
       deliver(t,entries,summary);
       const style=$('daw-band').value;
       const parts=band.length?CubaseExport.arrange(analysis,style):[];
-      window.proMixer?.offer(t.name,files,parts,analysis.seconds);
+      window.proMixer?.offer(t.name,files,parts,analysis.seconds,analysis.bpm);
       say('완료 · 새 작업이나 새로고침 전에 저장하세요. 510MB 이상은 개별 저장만 지원합니다.');
     }catch(e){
       if(!files.length||signal.aborted)throw e;
