@@ -4,6 +4,8 @@ from pathlib import Path
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+import shutil, subprocess, threading
+PITCH_SLOT = threading.BoundedSemaphore(1)
 import webbrowser
 import json
 import re
@@ -176,6 +178,39 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, OSError, TimeoutError, URLError):
             return self.fail(502, "Replicate unavailable or unexpected response; check dashboard before retrying")
 
+    def transpose(self, origin):
+        # Fixed raw PCM format. Never accept file paths or FFmpeg options.
+        if self.command != 'POST' or origin != 'http://' + HOST:
+            return self.fail(403, 'Local POST required')
+        step = self.headers.get('X-Melody-Step')
+        if step not in ('-2', '-3', '-4', '-5') or self.headers.get_content_type() != 'application/octet-stream':
+            return self.fail(400, 'Invalid pitch request')
+        try:
+            size = int(self.headers.get('Content-Length', 0))
+        except ValueError:
+            return self.fail(400, 'Invalid length')
+        if not 38400 <= size <= 48000 * 8 * 360 or size % 8:
+            return self.fail(413, 'Invalid PCM size')
+        exe = shutil.which('ffmpeg')
+        if not exe or not PITCH_SLOT.acquire(blocking=False):
+            return self.fail(503, 'Use browser pitch engine')
+        try:
+            self.connection.settimeout(30)
+            data = self.rfile.read(size)
+            if len(data) != size:
+                return self.fail(400, 'Incomplete input')
+            effect = f'rubberband=pitch={2**(int(step)/12)}:pitchq=quality:channels=together:transients=mixed'
+            result = subprocess.run([exe, '-nostdin', '-v', 'error', '-f', 'f32le', '-ar', '48000', '-ac', '2',
+                                     '-i', 'pipe:0', '-af', effect, '-f', 'f32le', 'pipe:1'],
+                                    input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=210)
+            if result.returncode or abs(len(result.stdout)-size)>38400:
+                return self.fail(503, 'Use browser pitch engine')
+            return self.send_bytes(200, 'application/octet-stream', result.stdout[:size].ljust(size, b'\0'))
+        except (OSError, subprocess.TimeoutExpired):
+            return self.fail(503, 'Use browser pitch engine')
+        finally:
+            PITCH_SLOT.release()
+
     def handle_request(self):
         if self.headers.get("Host") != HOST:
             return self.fail(403, "Invalid host")
@@ -187,7 +222,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.cloud_request(path, origin)
         if path.path.startswith("/voice-api/"):
             return self.voice_request(path, origin)
-        static_files = {"/": "index.html", "/index.html": "index.html", "/studio.js": "studio.js", "/cloud.html": "cloud.html", "/cloud.js": "cloud.js", "/voice.html": "voice.html", "/voice.js": "voice.js"}
+        if path.path == "/pitch":
+            return self.transpose(origin)
+        static_files = {"/pitch.js": "pitch.js", "/": "index.html", "/index.html": "index.html", "/studio.js": "studio.js", "/cloud.html": "cloud.html", "/cloud.js": "cloud.js", "/voice.html": "voice.html", "/voice.js": "voice.js"}
         if self.command == "GET" and path.path in static_files:
             name = static_files[path.path]
             try:
