@@ -1,0 +1,20 @@
+"""Regenerate the offline classic snapshot in the existing update file list."""
+from pathlib import Path
+import re, gzip, base64, sys
+here=Path(__file__).resolve().parent
+root=Path(sys.argv[1]) if len(sys.argv)>1 else here.parent
+read=lambda name:(root/name).read_text(encoding='utf8')
+doc=read('index.html').replace('<script src="library-link.js"></script>','')
+doc=re.sub(r'<script>window.coi=.*?</script>|<script src="coi-serviceworker.js"></script>|<link [^>]+>', '',doc)
+doc=doc.replace('</head>', '<style>'+read('style.css')+'\nheader a{display:none!important}</style></head>')
+doc=doc.replace('<head>',"""<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.0/build/opensheetmusicdisplay.min.js; style-src 'unsafe-inline'; img-src data: blob:; media-src blob: data:; font-src data:; base-uri 'none'; form-action 'none'">""")
+def inline(code):
+    return '<script>'+code.replace('</script','<\\/script')+'</script>'
+doc=re.sub(r'<script src="([a-z_]+\.js)"></script>',lambda m:inline(read(m[1])),doc)
+doc=doc.replace('</body>',inline((here/'classic-link.js').read_text())+'</body>')
+assert '<script src=' not in doc and 'mg-classic-ready' in doc and 'App.init' in doc
+bridge=here.parent/'ace-studio/local_bridge.py'
+entry='if __name__ == '+bridge.read_text().rsplit('if __name__ == ',1)[1]
+raw=bridge.read_text().split('# Embedded classic snapshot')[0].split('if __name__ == ')[0].rstrip()
+blob=base64.b64encode(gzip.compress(doc.encode(),mtime=0)).decode()
+bridge.write_text(raw+'\n\n# Embedded classic snapshot · regenerate using packaging/classic.py\nCLASSIC = (\n'+''.join('    b"'+blob[i:i+120]+'"\n' for i in range(0,len(blob),120))+')\n\n'+entry)

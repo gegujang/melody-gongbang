@@ -570,7 +570,7 @@ if(typeof document!=='undefined')(()=>{
         if(k==='vocal')vocalPreview.src=u;
       }
       status.textContent='합성 완료 · 포먼트 '+formant+' st · '+({original:'원음',warm:'따뜻한 중저음 EQ',rock:'묵직한 락발라드 EQ'}[tone])+' · '+result.duration.toFixed(1)+'초 · 컴프레서 최대 감쇠 '+result.compressionDb.toFixed(1)+' dB · 치찰음 대역 최대 감쇠 '+result.deessDb.toFixed(1)+' dB · 공통 출력 게인 '+result.attenuationDb.toFixed(1)+' dB'+(mastering.autoBalance?' · 보컬 자동 보정 '+result.balanceDb.toFixed(1)+' dB':'')+(mastering.target!==null||mastering.autoBalance?' · 예상 통합 음량 '+(result.loudnessAfter===null?'측정 불가':result.loudnessAfter.toFixed(1)+' LUFS')+' · 샘플 피크 '+(result.samplePeakDb===null?'무음':result.samplePeakDb.toFixed(1)+' dBFS'):'')+(mastering.target!==null&&result.loudnessAfter!==null&&Math.abs(result.loudnessAfter-mastering.target)>.5?' · 피크/게인 한도로 목표 음량 미달 또는 초과':'')+(Math.abs(a.duration-b.duration)>.25?' · 원본 파일 길이가 다릅니다. 싱크를 확인하세요.':'');
-          return true;
+          return new Blob([result.mix],{type:'audio/wav'});
     }catch(e){if(version===revision)status.textContent='합성 실패: '+e.message;if(signal)throw e;}
     finally{if(ctx)try{await ctx.close();}catch{}busy=false;refresh();}
   }
@@ -844,13 +844,14 @@ if(typeof document!=='undefined')(()=>{
         if(converted.size>100*1024*1024)throw Error('변환 결과가 합성 한도 100MB를 초과했습니다.');
         registerFile('vm-file-vocal',converted);
         state.stage='보컬 믹싱';update('4/5 · '+state.stage);
-        await panel.renderMix(signal,msg=>{
+        const master=await panel.renderMix(signal,msg=>{
           if(msg.includes('마스터링'))state.stage='마스터링';
           update((state.stage==='마스터링'?'5/5':'4/5')+' · '+msg);
         });
         signal.throwIfAborted();
         update('제작 완료 · 완성곡, 보컬, 반주 WAV를 아래에서 저장하세요.');
         panel.scrollIntoView({block:'start'});
+        return master;
       }catch(e){
         const message=signal.aborted?'일괄 처리 중단 · 서버에서 이미 시작한 작업은 계속될 수 있습니다.':state.stage+' 단계 중단 · '+e.message;
         update(message);throw Error(message);

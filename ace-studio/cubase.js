@@ -506,7 +506,7 @@ if(typeof document!=='undefined')(()=>{
         if(!band.length)throw Error('코드를 찾지 못했습니다. 다른 곡으로 시도하세요.');
         const parts=CubaseExport.arrange(analysis,style);
         const offset=vocal?ProAudio.lag(mix,lead):null;
-        job={id:t.id,title:t.name,parts,style,bpm:analysis.bpm,seconds:analysis.seconds,voice:vocal,offset,
+        job={source:t,id:t.id,title:t.name,parts,style,bpm:analysis.bpm,seconds:analysis.seconds,voice:vocal,offset,
           midi:entries.filter(e=>!e.name.startsWith('audio/'))};
         pending=null;retry.hidden=true;
         deliver(t,job.midi,'MIDI 준비 완료');
