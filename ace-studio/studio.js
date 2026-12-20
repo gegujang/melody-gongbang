@@ -137,6 +137,63 @@ if(typeof document!=='undefined') (()=>{
     $('prompt').value=backup;backup=null;showStyle(true);
   };
   $('prompt').addEventListener('input',()=>showStyle(!!val('prompt').trim()&&val('prompt')!==generated));
+  let previousLyrics=null, appliedLyrics='',draftNumber=0;
+  $('ai-write').hidden=!onPC;
+  function previewLyrics(text,info){
+    $('draft-text').value=text;
+    $('draft-box').hidden=false;
+    status('draft-status',info);
+  }
+  $('draft').onclick=()=>{
+    if(!$('draft-box').hidden&&val('draft-text').trim()&&!window.confirm('현재 초안을 새 기본 초안으로 바꿀까요?'))return;
+    const subject=val('theme').trim(), title=val('title').trim();
+    const hook=title||subject.slice(0,16)||'집으로 가는 길';
+    const theme=subject+' '+title;
+    const scenes=[
+      ['막차가 건너는 다리','창에 비친 내 얼굴','유리 위에 손을 얹고','오늘을 배웅하네','어깨에 걸친 하루를','의자에 내려놓고','작은 불빛 하나 따라','천천히 돌아가네','참 오래도 걸렸구나','내 마음이 나를 만나러','한 정거장 더 가면','따뜻한 불이 켜질 거야'],
+      ['눈이 쌓인 정류장에','발자국이 나란해','내가 먼저 밟은 길을','네가 따라오던 밤','장갑 한 짝 나눠 끼고','주머니에 숨긴 손','그날보다 추운 밤은','다시 오지 않았지','가로등에 눈이 내려','우리 걷던 길이 보여','다시 너를 만난다면','조금 천천히 걸을래'],
+      ['낡은 기타를 꺼내니','네 글씨가 보이네','서툰 코드 그 옆자리','웃는 얼굴 하나','문을 닫은 음악실에','저녁 해가 길었지','틀린 박자에 맞춰서','둘이 웃던 그 노래','잘 지내니 나의 친구','아직 이 노랠 기억하니','네가 쉬던 한 마디는','오늘도 비워 두었어']
+    ];
+    const start=/친구|청춘|기타/.test(theme)?2:/눈|겨울|사랑|그리움/.test(theme)?1:0;
+    const lines=scenes[(start+draftNumber++)%scenes.length];
+    const section=(name,words)=>'['+name+']\n'+words.join('\n');
+    const verse=section('Verse 1',lines.slice(0,4)),second=section('Verse 2',lines.slice(4,8));
+    const chorus=section('Chorus',[hook,...lines.slice(8)]);
+    const duration=Number(val('duration'));
+    const parts=duration<=30?[chorus]:duration<=70?[verse,chorus]:[verse,chorus,second,chorus];
+    if(duration>=160)parts.push(section('Bridge',['끝내 하지 못한 말','한 소절에 실어 보내']),chorus);
+    previewLyrics(parts.join('\n\n'),'기본 초안 · 다시 누르면 다른 장면을 보여드립니다.');
+  };
+  $('ai-write').onclick=async()=>{
+    if(!onPC||$('ai-write').disabled)return;
+    const spec={title:val('title').trim(),theme:val('theme').trim(),duration:Number(val('duration')),
+      genre:$('genre').selectedOptions?.[0]?.textContent||'',mood:$('mood').selectedOptions?.[0]?.textContent||''};
+    if(!spec.title&&!spec.theme)return status('draft-status','제목이나 주제를 먼저 입력하세요.',true);
+    $('draft').disabled=$('ai-write').disabled=true;
+    status('draft-status','내 PC에서 작사 중… 기존 가사는 그대로 유지됩니다.');
+    try{
+      const response=await fetch('/lyrics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec),redirect:'error',signal:AbortSignal.timeout(310000)});
+      const data=await response.json();
+      if(!response.ok||!data.lyrics)throw Error(data.error||'로컬 작사 서버를 확인하세요.');
+      if(!$('draft-box').hidden&&val('draft-text').trim()&&!window.confirm('편집 중인 초안을 AI 초안으로 바꿀까요?'))return status('draft-status','기존 초안을 유지했습니다.');
+      previewLyrics(data.lyrics,'AI 초안 · 가사를 확인한 후 적용하세요.');
+    }catch(e){status('draft-status',e.message,true);}
+    finally{$('draft').disabled=$('ai-write').disabled=false;}
+  };
+  $('use-draft').onclick=()=>{
+    const text=val('draft-text').trim();
+    if(!text||text===val('lyrics'))return;
+    if(val('voice')==='instrumental')return status('draft-status','보컬을 선택한 뒤 적용하세요.',true);
+    previousLyrics={text:val('lyrics'),language:val('language')};
+    appliedLyrics=$('lyrics').value=text;
+    $('language').value='ko';$('restore-lyrics').hidden=false;guidance();
+    status('draft-status','한국어 가사 적용 완료 · 필요하면 이전 가사로 복원하세요.');
+  };
+  $('restore-lyrics').onclick=()=>{
+    if(!previousLyrics||(val('lyrics')!==appliedLyrics&&!window.confirm('적용 후 수정한 내용을 이전 가사로 바꿀까요?')))return;
+    $('lyrics').value=previousLyrics.text;$('language').value=previousLyrics.language;
+    previousLyrics=null;$('restore-lyrics').hidden=true;guidance();status('draft-status','이전 가사를 복원했습니다.');
+  };
   function guidance(){
     const n=Number(val('new-pitch'));
     $('key-hint').textContent=n?'요청 조성 기준 '+val('key')+' → '+shiftKey(val('key'),n)+' · 반주 포함, 원곡 별도 보관':'보컬 스타일은 생성 요청이며 실제 음역은 달라질 수 있습니다.';
@@ -198,12 +255,60 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
   $('load').onclick=async()=>{const config=active, model=val('model');if(!config||busy)return;busy=true;buttons();status('connection','모델 다운로드/초기화 중: '+model+' (수 분 이상 소요될 수 있습니다)');try{const r=await request(config,'/v1/init',{model,slot:1},undefined,1800000);await refresh(config);if((r?.loaded_model&&r.loaded_model!==model)||!available.includes(model))throw Error('선택한 모델의 로딩을 확인하지 못했습니다.');status('connection','모델 준비 완료: '+model);}catch(e){available=[];status('connection','모델 초기화 실패: '+e.message+'\nVRAM·모델 설치 상태를 확인하고 다시 연결하세요.',true);}finally{busy=false;buttons();}};
   $('stop').onclick=()=>{if(controller){controller.abort();status('progress','화면 대기만 중단했습니다. 서버에서 이미 시작한 작업은 계속될 수 있습니다.');}};
   function pause(ms,signal){return new Promise((resolve,reject)=>{if(signal.aborted){reject(Error('중단'));return;}const stop=()=>{clearTimeout(t);reject(Error('중단'));};const t=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve();},ms);signal.addEventListener('abort',stop,{once:true});});}
-  function refreshResults(){
-    $('resultCount').textContent=tracks.length+'곡';
-    $('emptyResults').hidden=tracks.length>0;
+  function filterTracks(){
+    const search=val('search-song').trim().normalize().toLowerCase();
+    const album=val('filter-album');
+    let count=0;
+    for(const t of tracks){
+      const match=(!album||t.album===album)&&(!$('stars-only').checked||t.favorite)&&
+        (!search||[t.name,t.album,t.request.lyrics,t.request.prompt].join(' ').normalize().toLowerCase().includes(search));
+      t.article.hidden=!match;
+      if(match)count++;else if(!t.audio.paused)t.audio.pause();
+    }
+    $('resultCount').textContent=(count===tracks.length?'':count+' / ')+tracks.length+'곡';
+    $('emptyResults').hidden=count>0;
+    $('emptyResults').textContent=tracks.length?'조건에 맞는 곡이 없습니다. 검색 초기화를 눌러 보세요.':'아직 생성된 음악이 없습니다.';
+    if(selectedTrack?.article.hidden){
+      selectedTrack.button.setAttribute('aria-pressed','false');selectedTrack.article.classList.toggle('selected',false);
+      selectedTrack=null;$('rekey').disabled=true;
+    }
     $('detailEmpty').hidden=!!selectedTrack;
     $('songDetail').hidden=!selectedTrack;
   }
+  function resetFilters(){
+    $('search-song').value='';$('filter-album').value='';$('stars-only').checked=false;filterTracks();
+  }
+  $('search-song').addEventListener('input',filterTracks);
+  $('filter-album').addEventListener('change',filterTracks);
+  $('stars-only').addEventListener('change',filterTracks);
+  $('clear-search').onclick=resetFilters;
+  function rebuildAlbums(){
+    const select=$('filter-album'),previous=select.value;
+    const names=[...new Set(tracks.map(t=>t.album).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+    select.textContent='';select.add(new Option('모든 앨범',''));
+    for(const name of names)select.add(new Option(name,name));
+    select.value=names.includes(previous)?previous:'';
+  }
+  function labelTrack(t){
+    t.button.textContent=(t.favorite?'★ ':'')+t.name;
+    t.star.textContent=t.favorite?'★ 즐겨찾기 해제':'☆ 즐겨찾기';
+    t.star.setAttribute('aria-pressed',String(t.favorite));
+    t.albumTag.textContent=t.album?'앨범 · '+t.album:'';
+    t.albumTag.hidden=!t.album;
+  }
+  async function organize(t,changes){
+    if(!t||t.removing||t.saving||t.editing||!tracks.includes(t))return;
+    if(!t.saved||!libraryDb)return status('libraryStatus','브라우저에 저장된 곡만 분류할 수 있습니다. 음원을 먼저 내려받으세요.',true);
+    t.editing=true;t.remove.disabled=t.star.disabled=true;
+    try{
+      await songLibraryOperation(libraryDb,'readwrite',store=>store.put({...recordFromTrack(t),...changes}));
+      Object.assign(t,changes);labelTrack(t);rebuildAlbums();filterTracks();
+      status('organize-info','저장 완료 · '+t.name+(t.album?' · '+t.album:''));
+    }catch(e){status('organize-info','변경을 저장할 수 없습니다. 기존 분류를 유지했습니다.',true);}
+    finally{t.editing=false;t.remove.disabled=t.star.disabled=false;}
+  }
+  $('save-album').onclick=()=>organize(selectedTrack,{album:val('album-name').trim().slice(0,60)});
+  function refreshResults(){rebuildAlbums();filterTracks();}
   function updateTrackMeta(track){
     const d=track.duration===null?'요청 '+track.request.audio_duration+'초':elapsedLabel(track.duration*1000);
     const label=track.model+' · '+track.bpm+' BPM · '+track.key+' · '+d+' · '+track.request.audio_format.toUpperCase();
@@ -212,6 +317,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
   }
   function selectTrack(track){
     if(!tracks.includes(track))return;
+    if(selectedTrack!==track)$('album-name').value=track.album;
     selectedTrack=track;
     $('rekey').disabled=busy||libraryLoading;
     $('rekey').textContent=track.request.transpose?'원곡 선택 후 보정 가능':'재작곡 없이 보정본 만들기';
@@ -229,7 +335,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
   }
   async function removeTrack(track){
     let idx=tracks.indexOf(track);
-    if(idx<0||track.saving||track.removing)return;
+    if(idx<0||track.saving||track.removing||track.editing)return;
     if(!window.confirm('이 곡을 브라우저 보관함에서 삭제할까요? 다운로드한 파일은 삭제되지 않습니다.'))return;
     track.removing=true;track.remove.disabled=true;
     try{
@@ -265,10 +371,11 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     track.storage.textContent=state==='saved'?'브라우저에 저장됨':state==='saving'?'보관함에 저장 중…':'현재 창에만 있음 · 다운로드 권장';
     track.storage.dataset.error=String(state==='session');
     track.remove.disabled=track.saving||track.removing;
+    track.star.disabled=track.saving||track.removing;
     refreshLibraryStatus();
   }
   function recordFromTrack(t){
-    return {id:t.id,name:t.name,model:t.model,bpm:t.bpm,key:t.key,request:{...t.request},createdAt:t.createdAt,elapsedMs:t.elapsedMs,blob:t.blob};
+    return {album:t.album,favorite:t.favorite,id:t.id,name:t.name,model:t.model,bpm:t.bpm,key:t.key,request:{...t.request},createdAt:t.createdAt,elapsedMs:t.elapsedMs,blob:t.blob};
   }
   async function persistTrack(track){
     if(!libraryDb){setTrackStorage(track,'session');return;}
@@ -303,9 +410,15 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     save.href=track.url;save.download=safeName(name)+'.'+request.audio_format;save.className='linkbtn track-action';save.textContent=request.audio_format.toUpperCase()+' 저장';
     remove.type='button';remove.className='track-action track-remove';remove.textContent='보관함에서 삭제';remove.setAttribute('aria-label',name+' 보관함에서 삭제');
     remove.addEventListener('click',()=>removeTrack(track));
-    actions.append(save,remove);article.append(button,meta,audio,actions,storage);
+    track.album=typeof record.album==='string'?record.album:'';
+    track.favorite=record.favorite===true;
+    track.albumTag=document.createElement('small');
+    track.star=document.createElement('button');track.star.type='button';track.star.className='track-action';
+    track.star.onclick=()=>organize(track,{favorite:!track.favorite});
+    labelTrack(track);
+    actions.append(save,remove,track.star);article.append(button,meta,audio,actions,storage,track.albumTag);
     tracks.unshift(track);$('results').prepend(article);updateTrackMeta(track);
-    if(!restored)selectTrack(track);
+    if(!restored){resetFilters();selectTrack(track);}
     if(restored)setTrackStorage(track,'saved');
     else return persistTrack(track);
   }
@@ -329,7 +442,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
   $('copyLyrics').addEventListener('click',()=>copyDetail('lyrics'));
   $('saveDetail').addEventListener('click',()=>{
     const t=selectedTrack;if(!t)return;
-    const data={title:t.name,createdAt:t.createdAt,model:t.model,reportedBpm:t.bpm,reportedKey:t.key,
+    const data={title:t.name,album:t.album,favorite:t.favorite,createdAt:t.createdAt,model:t.model,reportedBpm:t.bpm,reportedKey:t.key,
       durationSeconds:t.duration,generationElapsedMs:t.elapsedMs,request:t.request};
     const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download=safeName(t.name)+'.json';document.body.append(a);a.click();a.remove();
