@@ -65,6 +65,16 @@ function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
  boot();await tick();
  assert.equal(elements['engine-options'].open,false);
  assert.equal(elements.prepare.hidden,false);
+ elements.genre.value='folk';elements.mood.value='warm';elements.genre.dispatch('change');
+ assert.equal(elements.prompt.value,vals.prompt);
+ assert.equal(elements['style-review'].hidden,false);
+ elements['style-apply'].onclick();assert.match(elements.prompt.value,/fingerpicked.*comforting/);
+ elements.voice.value='husky';elements.mood.value='autumn';elements.mood.dispatch('change');
+ assert.match(elements.prompt.value,/autumn/);assert.equal(elements.voice.value,'husky');
+ assert.equal(elements.bpm.value,'70');assert.equal(elements.lyrics.value,vals.lyrics);
+ elements['style-undo'].onclick();assert.equal(elements.prompt.value,vals.prompt);
+ elements.voice.value=vals.voice;
+ console.log('PASS: genre, mood, custom draft restore and voice preservation');
  elements.example.onclick();assert.equal(elements.lyrics.value,vals.lyrics);
  elements.lyrics.value='';elements.song.dispatch('input');assert(elements.lyrics.required);
  elements.example.onclick();assert.match(elements.lyrics.value,/Verse/);
