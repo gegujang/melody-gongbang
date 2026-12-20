@@ -8,8 +8,8 @@ const document={documentElement:{dataset:{edition:'preview'}},getElementById:el,
 const window={addEventListener(){}},memory={titles:new Map(),audio:new Map()};
 const indexedDB={open(){
  const conn={close(){},transaction(){
- const tx={objectStore(k){const m=memory[k];return {getAll:()=>({result:[...m.values()]}),add:(v,id)=>m.set(id,v),get:id=>({result:m.get(id)}),delete:id=>m.delete(id)};}};
- queueMicrotask(()=>tx.oncomplete());return tx;}};
+ const tx={objectStore(k){const m=memory[k];return {getAll:()=>({result:[...m.values()]}),add:(v,id)=>m.set(id,v),put:(v,id)=>m.set(id,v),get:id=>{const r={result:m.get(id)};queueMicrotask(()=>r.onsuccess?.());return r;},delete:id=>m.delete(id)};}};
+ queueMicrotask(()=>queueMicrotask(()=>tx.oncomplete()));return tx;}};
  const req={result:conn};queueMicrotask(()=>req.onsuccess());return req;
 }};
 class AudioBuffer{constructor(o){Object.assign(this,o);this.duration=this.length/44100;this.data=new Float32Array(this.length);}getChannelData(){return this.data;}copyToChannel(a){this.data.set(a);}}
@@ -60,7 +60,26 @@ const delay=()=>new Promise(r=>setTimeout(r,20));
  assert.equal(data.tracks[0].level,-9);assert.equal(data.tracks[0].lead,4410);assert.equal(data.tracks.length,1);assert.equal(data.tracks[0].name,'Vocals');
  const card=el('shelf').children.at(-1);
  await card.children[1].onclick();assert.match(el('pro-info').textContent,/보관한 믹스/);
- await card.children[3].onclick();assert.equal(memory.audio.size,0);assert.equal(memory.titles.size,0);
+ const shelf=el('shelf'),viewMix=el('mix-view'),query=el('mix-query');
+ const press=text=>shelf.children[0].children.find(b=>b.textContent===text).onclick();
+ const filter=value=>{viewMix.value=value;viewMix.onchange();};
+ await press('☆ 즐겨찾기');filter('stars');assert.equal(shelf.children.length,1);
+ context.prompt=()=>'우리가 부른 노래';await press('이름 변경');
+ query.value='곡 1';query.oninput();assert.equal(shelf.children.length,0);
+ query.value='노래';query.oninput();assert.equal(shelf.children.length,1);
+ await press('휴지통으로');assert.equal(shelf.children.length,0);assert.equal(memory.audio.size,1);
+ filter('trash');await press('복원');await press('열기');
+ await press('휴지통으로');filter('trash');context.confirm=()=>false;await press('영구 삭제');assert.equal(memory.audio.size,1);
+ context.confirm=()=>true;await press('영구 삭제');assert.equal(memory.audio.size,0);assert.equal(memory.titles.size,0);
+ el('alias').value='아찌';
+ for(const name of ['겨울','가을']){el('project-name').value=name;await el('keep').onclick();}
+ el('mix-order').value='name';el('mix-order').onchange();assert.equal(shelf.children[0].children[0].textContent,'가을');
+ await press('☆ 즐겨찾기');context.prompt=()=>'가을 발라드';await press('이름 변경');
+ vm.runInContext(fs.readFileSync(path.join(root,'preview.js'),'utf8'),context);await delay();
+ filter('stars');assert.equal(shelf.children.length,1);assert.equal(shelf.children[0].children[0].textContent,'가을 발라드');
+ query.value='아찌';query.oninput();assert.equal(shelf.children.length,1);
+ vm.runInContext('Production.download=(file,name)=>{window.saved={file,name}}',context);
+ await press('파일 저장');assert.equal(window.saved.name,'가을 발라드.mgp');assert(window.saved.file.size>0);
  el('pro-session').hidden=true;
  await el('wave-demo').onclick();
  assert.equal(el('tl-zoom').value,'8',el('alert').textContent);
