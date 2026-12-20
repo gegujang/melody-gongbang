@@ -93,6 +93,9 @@ summary{cursor:pointer}
 <summary>전문 믹싱 작업실 <small>멀티트랙 · 마스터 WAV</small></summary>
 <p>아래 생성 결과에서 Cubase 파일을 만든 뒤 여기서 새 반주나 분리 WAV를 여세요. PC 파일을 직접 추가할 수도 있습니다.</p>
 <fieldset id="pro-controls">
+<div class="row"><button id="pro-project-open">프로젝트 열기</button>
+<input hidden type="file" id="pro-project-file" accept=".mgp">
+<small>저장한 .mgp 파일에서 오디오와 믹서 설정을 함께 불러옵니다.</small></div>
 <div class="row">
 <button id="pro-band" disabled>새 반주 열기</button><button id="pro-stems" disabled>분리 WAV 열기</button>
 <button id="pro-song">보관함 선택곡 열기</button><button id="pro-add">＋ 내 파일 추가</button>
@@ -103,7 +106,8 @@ summary{cursor:pointer}
 <label>새 반주를 열 때<select id="pro-mode"><option value="builtin">내장 악기 · 오프라인</option><option value="auto">FluidR3 GM 샘플 · 외부 다운로드 허용</option></select></label>
 <small>샘플 선택 시 jsDelivr에서 악기 데이터를 받습니다. 실패 시 내장 음색을 사용합니다. 음원은 전송하지 않습니다.</small></details>
 <div id="pro-session" hidden>
-<h3 id="pro-title"></h3>
+<div class="row"><h3 id="pro-title"></h3><button class="primary" id="pro-project-save">프로젝트 저장</button></div>
+<small>브라우저를 닫기 전에 저장하세요. 녹음과 반주가 포함되므로 파일 크기가 클 수 있습니다.</small>
 <div class="pro-transport">
 <div class="row"><button id="pro-play" class="primary">▶ 재생</button><button id="pro-stop">처음으로</button>
 <output id="pro-time"></output><meter id="pro-meter" min="0" max="1" high=".88" optimum=".35" aria-label="출력 레벨"></meter></div>
