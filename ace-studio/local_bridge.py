@@ -211,6 +211,47 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             PITCH_SLOT.release()
 
+    def write_lyrics(self, origin):
+        if self.command != 'POST' or origin != 'http://' + HOST or self.headers.get_content_type() != 'application/json':
+            return self.fail(403, 'Local JSON request required')
+        try:
+            size = int(self.headers.get('Content-Length', 0))
+            if not 0 < size <= 8192:
+                raise ValueError()
+            self.connection.settimeout(20)
+            spec = json.loads(self.rfile.read(size))
+            if not isinstance(spec, dict) or set(spec) != {'title','theme','genre','mood','duration'}:
+                raise ValueError()
+            for key, limit in [('title',120),('theme',300),('genre',40),('mood',40)]:
+                if not isinstance(spec[key],str) or len(spec[key]) > limit:
+                    raise ValueError()
+            duration = spec['duration']
+            if type(duration) is not int or not 10 <= duration <= 600 or not (spec['theme']+spec['title']).strip():
+                raise ValueError()
+        except (ValueError, TypeError, OSError):
+            return self.fail(400, '제목 또는 주제와 곡 길이를 확인하세요.')
+        form = ('[Chorus] 4줄' if duration <= 30 else '[Verse]와 [Chorus] 각 4줄' if duration <= 70 else
+                '[Verse 1] [Chorus] [Verse 2] [Chorus] 각 4줄' if duration < 160 else
+                '[Verse 1] [Pre-Chorus] [Chorus] [Verse 2] [Chorus] [Bridge] [Chorus] 각 4줄')
+        body = {'model':'qwen2.5:7b', 'stream':False, 'keep_alive':0,
+                'options':{'num_predict':1200, 'temperature':0.85, 'num_gpu':0},
+                'system':'한국어 작사가로서 주어진 소재를 구체적인 장면으로 표현해 새 노랫말만 쓴다. 한 줄은 부르기 좋은 짧은 호흡으로, 후렴은 기억하기 좋은 같은 문장을 반복한다. 제목, 설명, 마크다운은 생략하고 아래 구성의 영문 대괄호 표제와 한국어 가사만 출력한다. '+form,
+                'prompt':json.dumps(spec,ensure_ascii=False)}
+        req = Request('http://127.0.0.1:11434/api/generate',data=json.dumps(body).encode(),headers={'Content-Type':'application/json'})
+        try:
+            with VOICE_OPENER.open(req,timeout=300) as response:
+                result=json.loads(response.read(128*1024))
+            if not isinstance(result,dict) or result.get('done') is not True or result.get('done_reason')=='length':
+                raise ValueError()
+            lyrics=result.get('response')
+            if not isinstance(lyrics,str) or len(lyrics)>12000 or not re.search('[가-힣]',lyrics):
+                raise ValueError()
+            return self.send_bytes(200,'application/json',json.dumps({'lyrics':lyrics.strip()}).encode())
+        except HTTPError as e:
+            return self.fail(502,'Ollama 모델을 확인하세요. PowerShell에서 ollama pull qwen2.5:7b 를 실행하세요.' if e.code==404 else 'Ollama 실행 상태와 모델을 확인하세요.')
+        except (OSError,ValueError):
+            return self.fail(502,'로컬 AI 응답을 받지 못했습니다. Ollama를 확인하거나 기본 초안을 사용하세요.')
+
     def handle_request(self):
         if self.headers.get("Host") != HOST:
             return self.fail(403, "Invalid host")
@@ -222,6 +263,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.cloud_request(path, origin)
         if path.path.startswith("/voice-api/"):
             return self.voice_request(path, origin)
+        if path.path == "/lyrics":
+            return self.write_lyrics(origin)
         if path.path == "/pitch":
             return self.transpose(origin)
         static_files = {"/pitch.js": "pitch.js", "/": "index.html", "/index.html": "index.html", "/studio.js": "studio.js", "/cloud.html": "cloud.html", "/cloud.js": "cloud.js", "/voice.html": "voice.html", "/voice.js": "voice.js"}

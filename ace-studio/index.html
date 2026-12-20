@@ -49,8 +49,24 @@ summary{cursor:pointer}
 </div>
 <div class="row"><h2 style="margin:0">새 음악 만들기</h2><button type="button" id="example">시험 가사 넣기</button></div>
 <div class="grid" style="margin-top:10px">
-<div><label>가사 <small id="lyric-tip"></small><textarea id="lyrics" rows="8" maxlength="12000" placeholder="[Verse]\n가사를 입력하세요\n[Chorus]..."></textarea></label></div>
-<div><label>곡 제목 (선택)<input id="title" maxlength="120" placeholder="새로운 노래"></label><label>음악 스타일 / 악기<textarea id="prompt" rows="4" maxlength="4000" required placeholder="예: Korean rock ballad, acoustic guitar, warm piano, restrained drums, emotional electric guitar solo">Korean pop rock ballad, acoustic guitar, warm piano, bass, drums, emotional electric guitar solo, natural dynamics, clear mix</textarea></label></div></div>
+<div><details id="writer"><summary>가사 초안 만들기 · 한국어</summary>
+<label>주제 또는 장면<input id="theme" maxlength="300" placeholder="예) 겨울 막차에서 문득 생각난 옛 친구"></label>
+<div class="row"><button type="button" id="draft">기본 초안</button><button type="button" id="ai-write" hidden>내 PC AI 작사</button></div>
+<small>기본 초안은 제목과 곡 길이에 맞춰 준비된 문장을 조합합니다. 자유 주제 작사는 PC에서 Ollama와 qwen2.5:7b가 필요합니다.</small>
+<p id="draft-status" role="status"></p>
+<div id="draft-box" hidden><label>초안 미리보기 · 수정 가능<textarea id="draft-text" maxlength="12000" rows="7"></textarea></label>
+<button type="button" id="use-draft">가사에 적용</button></div>
+<button type="button" id="restore-lyrics" hidden>이전 가사 복원</button></details>
+<label>가사 <small id="lyric-tip"></small><textarea id="lyrics" rows="8" maxlength="12000" placeholder="[Verse]\n가사를 입력하세요\n[Chorus]..."></textarea></label></div>
+<div><label>곡 제목 (선택)<input id="title" maxlength="120" placeholder="새로운 노래"></label><div class="grid" style="margin:8px 0">
+<label>장르<select id="genre">
+<option value="rock">락발라드</option><option value="ballad">정통 발라드</option><option value="folk">어쿠스틱 포크</option><option value="folkRock">포크록</option><option value="jazz">재즈 팝</option><option value="blues">블루스 록</option><option value="city">시티 팝</option><option value="trot">트로트</option><option value="shuffle">셔플 댄스</option>
+</select></label>
+<label>분위기<select id="mood"><option value="plain">기본</option><option value="longing">애절한 그리움</option><option value="warm">따뜻한 위로</option><option value="autumn">쓸쓸한 가을</option><option value="romance">낭만적인 밤</option><option value="bright">경쾌한 설렘</option><option value="dramatic">웅장한 감동</option></select></label></div>
+<small id="style-note" role="status">장르와 분위기를 고르면 아래 영문이 바뀝니다.</small>
+<div id="style-review" hidden><p id="style-preview"></p><button type="button" id="style-apply">추천 문구 적용</button></div>
+<button type="button" id="style-undo" hidden>직접 쓴 문구 복원</button>
+<label>음악 스타일 / 악기<textarea id="prompt" rows="4" maxlength="4000" required placeholder="예: Korean rock ballad, acoustic guitar, warm piano, restrained drums, emotional electric guitar solo">Korean pop rock ballad, acoustic guitar, warm piano, bass, drums, emotional electric guitar solo, natural dynamics, clear mix</textarea></label></div></div>
 <div class="settings"><label>보컬<select id="voice"><option value="male">남성 중저음</option><option value="husky">굵은 허스키 바리톤</option><option value="softbar">담백한 저음 남성</option><option value="female">여성</option><option value="duet">남녀 듀엣</option><option value="instrumental">연주곡 / MR 생성</option></select></label><label>길이 (초)<input id="duration" type="number" min="10" max="600" value="220" required></label><div class="row"><button type="button" id="short">30초 시험</button><button type="button" id="full">3분 40초</button></div></div>
 <div class="row"><label>작곡 후 곡 전체 음높이<select id="new-pitch"><option value="0">원키 유지</option><option value="-3">아찌 중저음 (−3)</option><option value="-2">−2반음</option><option value="-4">−4반음</option><option value="-5">−5반음</option></select></label><small id="key-hint"></small></div>
 <details id="options"><summary>세부 설정 · <span id="choice"></span></summary>
@@ -63,7 +79,12 @@ summary{cursor:pointer}
 <div class="result-list">
 <div class="results-heading"><h2>생성 결과</h2><small id="resultCount">0곡</small></div>
 <div class="row"><label>선택한 원곡 음높이<select id="existing-pitch"><option value="-3">아찌 중저음 (−3)</option><option value="-2">−2반음</option><option value="-4">−4반음</option><option value="-5">−5반음</option></select></label><button type="button" id="rekey" disabled>재작곡 없이 보정본 만들기</button></div>
-<p id="pitch-status" role="status"></p><p id="resultsHelp">원곡 제목을 누른 뒤 보정본을 만드세요. 반주도 함께 조절되며 원곡과 보정본은 각각 재생하고 저장할 수 있습니다.</p>
+<p id="pitch-status" role="status"></p><div class="settings">
+<label>곡 검색<input id="search-song" type="search" placeholder="제목 · 가사 · 프롬프트 · 앨범"></label>
+<label>앨범<select id="filter-album"><option value="">모든 앨범</option></select></label>
+<div class="row"><label class="check"><input type="checkbox" id="stars-only">즐겨찾기만</label><button type="button" id="clear-search">검색 초기화</button></div></div>
+<small id="organize-info" role="status"></small>
+<p id="resultsHelp">원곡 제목을 누른 뒤 보정본을 만드세요. 반주도 함께 조절되며 원곡과 보정본은 각각 재생하고 저장할 수 있습니다.</p>
 <p id="emptyResults">아직 생성된 음악이 없습니다.</p>
 <div id="results"></div>
 <p id="libraryStatus" class="library-status" role="status">이 브라우저의 곡 보관함을 불러오는 중…</p><small>음원과 곡 정보는 현재 브라우저에 저장됩니다. 브라우저 데이터 삭제 시 함께 지워질 수 있으니 중요한 곡은 다운로드해 보관하세요.</small>
@@ -71,7 +92,7 @@ summary{cursor:pointer}
 <aside class="song-detail" aria-label="선택한 곡 정보">
 <div id="detailEmpty" class="detail-empty"><h3>곡 정보</h3><p>생성 결과에서 곡을 선택하세요.</p></div>
 <div id="songDetail" hidden>
-<p class="detail-kicker">선택한 곡</p><h3 id="detailTitle"></h3><p id="detailMeta" class="detail-info"></p>
+<p class="detail-kicker">선택한 곡</p><h3 id="detailTitle"></h3><div class="row"><label>앨범 이름<input id="album-name" maxlength="60" placeholder="비워 두면 분류 해제"></label><button id="save-album" type="button">앨범 저장</button></div><p id="detailMeta" class="detail-info"></p>
 <button type="button" class="track-action" id="saveDetail">곡 정보 저장 (JSON)</button>
 <div class="detail-section"><div class="detail-head"><h4>음악 프롬프트</h4><button type="button" class="track-action" id="copyPrompt">복사</button></div><pre id="detailPrompt" class="detail-content"></pre></div>
 <div class="detail-section"><div class="detail-head"><h4>가사</h4><button type="button" class="track-action" id="copyLyrics">복사</button></div><pre id="detailLyrics" class="detail-content detail-lyrics"></pre></div>

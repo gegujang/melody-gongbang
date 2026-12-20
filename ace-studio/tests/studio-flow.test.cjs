@@ -24,7 +24,11 @@ Object.entries(vals).forEach(([k,v])=>elements[k].value=v);elements.thinking.che
 const body=new El('body');
 const response=(obj)=>({ok:true,json:async()=>obj});
 class FakeURL extends URL{static createObjectURL(b){const u='blob:fake/'+(++blobSeq);blobs.set(u,b);return u;}static revokeObjectURL(u){blobs.delete(u)}}
-const context={document:{getElementById:k=>elements[k],querySelector:()=>new El('a'),createElement:t=>new El(t),body},window:{addEventListener(){},confirm:()=>true},location:{hostname:'127.0.0.1',port:'8765',origin:'http://127.0.0.1:8765'},Option:class{},URL:FakeURL,AbortController,Blob,File:require('node:buffer').File,navigator:{clipboard:{writeText:async t=>{clipboard=t}}},setTimeout:(fn,ms)=>{if(ms===2500)queueMicrotask(fn);return 1;},clearTimeout(){},fetch:async (url,opts)=>{
+const context={document:{getElementById:k=>elements[k],querySelector:()=>new El('a'),createElement:t=>new El(t),body},window:{addEventListener(){},confirm:()=>true},location:{hostname:'127.0.0.1',port:'8765',origin:'http://127.0.0.1:8765'},Option:class{},URL:FakeURL,AbortController,AbortSignal,Blob,File:require('node:buffer').File,navigator:{clipboard:{writeText:async t=>{clipboard=t}}},setTimeout:(fn,ms)=>{if(ms===2500)queueMicrotask(fn);return 1;},clearTimeout(){},fetch:async (url,opts)=>{
+ if(url==='/lyrics'){
+   const spec=JSON.parse(opts.body);assert.equal(spec.theme,'겨울 기차');assert(!('token' in spec));
+   return response({lyrics:'[Chorus]\n그날의 겨울'});
+ }
  const p=new URL(url).pathname;
  if(p.endsWith('/health'))return response({code:200,data:{models_initialized:true,loaded_model:'acestep-v15-turbo'}});
  if(p.endsWith('/v1/models'))return response({object:'list',data:[]});
@@ -65,6 +69,22 @@ function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
  boot();await tick();
  assert.equal(elements['engine-options'].open,false);
  assert.equal(elements.prepare.hidden,false);
+ elements.genre.value='folk';elements.mood.value='warm';elements.genre.dispatch('change');
+ assert.equal(elements.prompt.value,vals.prompt);
+ assert.equal(elements['style-review'].hidden,false);
+ elements['style-apply'].onclick();assert.match(elements.prompt.value,/fingerpicked.*comforting/);
+ elements.voice.value='husky';elements.mood.value='autumn';elements.mood.dispatch('change');
+ assert.match(elements.prompt.value,/autumn/);assert.equal(elements.voice.value,'husky');
+ assert.equal(elements.bpm.value,'70');assert.equal(elements.lyrics.value,vals.lyrics);
+ elements['style-undo'].onclick();assert.equal(elements.prompt.value,vals.prompt);
+ elements.voice.value=vals.voice;
+ console.log('PASS: genre, mood, custom draft restore and voice preservation');
+ elements.theme.value='겨울 기차';elements.draft.onclick();
+ assert.match(elements['draft-text'].value,/Verse 2/);assert.equal(elements.lyrics.value,vals.lyrics);
+ await elements['ai-write'].onclick();assert.equal(elements.lyrics.value,vals.lyrics);
+ elements['use-draft'].onclick();assert.match(elements.lyrics.value,/그날의 겨울/);
+ elements['restore-lyrics'].onclick();assert.equal(elements.lyrics.value,vals.lyrics);
+ console.log('PASS: offline and AI draft review, apply, undo');
  elements.example.onclick();assert.equal(elements.lyrics.value,vals.lyrics);
  elements.lyrics.value='';elements.song.dispatch('input');assert(elements.lyrics.required);
  elements.example.onclick();assert.match(elements.lyrics.value,/Verse/);
@@ -86,6 +106,18 @@ function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
  old.children[0].click();assert.equal(elements.detailLyrics.textContent,vals.lyrics);
  const newer=elements.results.children.find(a=>a.children[0].textContent.startsWith('두번째 곡'));
  newer.children[2].dispatch('play');assert.equal(elements.detailLyrics.textContent,'두번째 가사');
+ elements['album-name'].value='겨울 앨범';await elements['save-album'].onclick();
+ await newer.children[3].children[2].onclick();
+ elements['stars-only'].checked=true;elements['stars-only'].dispatch('change');
+ assert(old.hidden&&!newer.hidden);
+ elements['search-song'].value='없는 가사';elements['search-song'].dispatch('input');assert(newer.hidden);
+ elements['clear-search'].onclick();assert(!newer.hidden&&!old.hidden);
+ elements['filter-album'].value='겨울 앨범';elements['filter-album'].dispatch('change');assert(old.hidden&&!newer.hidden);
+ assert([...database.values()].some(t=>t.album==='겨울 앨범'&&t.favorite));
+ elements['clear-search'].onclick();newer.children[0].click();
+ failWrites=true;elements['album-name'].value='저장 실패';await elements['save-album'].onclick();failWrites=false;
+ assert.equal(newer.children[5].textContent,'앨범 · 겨울 앨범');
+ console.log('PASS: favorites, album, search, rollback on quota error');
  elements.saveDetail.click();const detail=JSON.parse(await lastDownload.text());assert.equal(detail.request.lyrics,'두번째 가사');
  newer.children[3].children[1].click();await tick();assert.equal(database.size,1);assert.equal(elements.resultCount.textContent,'1곡');
  boot();await tick();assert.equal(elements.resultCount.textContent,'1곡');assert.equal(elements.detailLyrics.textContent,vals.lyrics);
