@@ -11,15 +11,13 @@
   };
   const guide={
     help:['처음 사용 안내','하고 싶은 일을 고르면 준비물과 순서를 볼 수 있어요.'],
-    compose:['AI 작곡','PC 작업실에서 AI 작곡을 누르고 가사와 장르를 입력하세요. 로컬 작곡에는 ACE-Step 1.5 엔진과 모델이 별도로 필요합니다.'],
-    voice:['목소리 대체','PC 작업실에서 곡을 선택하고 목소리 대체를 누르세요. Applio와 본인 또는 사용 허락을 받은 음성 모델이 필요합니다.'],
-    songs:['내 음악 작업실','저장한 노래는 웹 보관함에서, 여러 트랙을 편집한 작업은 믹스 프로젝트에서 열 수 있어요.']
   };
+  const entries={compose:'AI 작곡',voice:'목소리 대체',songs:'내 음악'};
   function route(hash){
     const key=hash.replace(/^#/,'')||'home';
     const page=Object.hasOwn(pages,key)?pages[key]:null;
     const info=Object.hasOwn(guide,key)?guide[key]:null;
-    return {key,page,info};
+    return {key,page,info,entry:Object.hasOwn(entries,key)?entries[key]:null};
   }
   if(typeof module!=='undefined')module.exports={route};
   if(typeof document==='undefined')return;
@@ -40,18 +38,27 @@
   let selected=false;
   const workTitle='멜로디공방 · 음악 작업실',title=document.title;
   function show(){
-    const {page,info,key}=route(location.hash);
+    const {page,info,key,entry}=route(location.hash);
     document.body.classList.toggle('mg-front',!page);
     document.body.classList.toggle('mg-work',!!page);
     home.hidden=!!page;
-    document.title=page?workTitle:title;
+    document.title=entry?entry+' | 멜로디공방':page?workTitle:title;
+    $('mg-welcome').hidden=!!entry;
+    $('mg-entry').hidden=!entry;
+    for(const name of Object.keys(entries))$('mg-'+name).hidden=name!==key;
+    $('mg-setup').open=false;
+    $('mg-setup').hidden=key==='songs';
+    $('mg-engine').hidden=key!=='compose';
+    $('mg-training').hidden=key!=='voice';
     if(dialog.open&&!info)dialog.close();
-    if(info){
+    if(entry){
+      $('mg-entry-title').textContent=entry;
+      window.scrollTo(0,0);
+      $('mg-entry-title').focus({preventScroll:true});
+    }else if(info){
       $('mg-dialog-title').textContent=info[0];
       $('mg-desc').textContent=info[1];
       $('mg-start').hidden=key!=='help';
-      $('mg-pc').hidden=key==='songs'||key==='help';$('mg-links').hidden=key!=='songs';
-      $('mg-other').hidden=key!=='compose';
       if(!dialog.open)dialog.showModal();
       dialog.scrollTop=0;
     }else if(page){
@@ -73,7 +80,7 @@
     }
   }
   dialog.addEventListener('close',()=>{
-    if(route(location.hash).info)history.replaceState(null,'','#home');
+    if(!dialog.open&&route(location.hash).info)history.replaceState(null,'','#home');
   });
   dialog.addEventListener('click',e=>{
     if(e.target===dialog){

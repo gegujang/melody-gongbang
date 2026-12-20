@@ -72,3 +72,17 @@ body.mg-work #firstUse:not(.mg-help){display:none!important}
 #mg-start li{margin:6px 0;line-height:1.55;font-size:15px}
 #mg-start li::marker{color:#116353;font-weight:bold}
 #mg-start .mg-go{margin-bottom:16px;padding:10px}
+#mg-entry[hidden],#mg-entry [hidden],#mg-welcome[hidden]{display:none!important}
+#mg-entry{margin-bottom:28px}
+#mg-entry .mg-hero{margin-bottom:12px;min-height:0;padding-block:26px}
+#mg-home #mg-entry :is(.mg-back,.mg-local){color:#dcf3e6;font-size:15px}
+#mg-home #mg-entry .mg-action{display:inline-block;background:#c8f3a8;color:#123c32;border-radius:12px;padding:14px 20px;margin-top:18px;font-size:17px}
+#mg-home #mg-entry .mg-action:hover{background:#e1ffc8}
+#mg-entry .mg-choices{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}
+#mg-home #mg-entry .mg-choices a{margin:0;flex:1 1 240px}
+#mg-home #mg-entry .mg-choices a:last-child{background:#effaf6}
+#mg-entry .mg-action span{display:block;font-size:14px;font-weight:400}
+#mg-entry small{display:block;margin-top:12px}
+#mg-setup{border:1px solid #dbe2d8;border-radius:14px;background:white;padding:14px 20px}
+#mg-setup summary{cursor:pointer;font-weight:700}
+#mg-home #mg-setup p{color:#425953;margin:12px 0 4px}
