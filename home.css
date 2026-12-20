@@ -75,7 +75,7 @@ body.mg-work #firstUse:not(.mg-help){display:none!important}
 #mg-entry[hidden],#mg-entry [hidden],#mg-welcome[hidden]{display:none!important}
 #mg-entry{margin-bottom:28px}
 #mg-entry .mg-hero{margin-bottom:12px;min-height:0;padding-block:26px}
-#mg-home #mg-entry :is(.mg-back,.mg-local){color:#dcf3e6;font-size:15px}
+#mg-home #mg-entry .mg-back{color:#dcf3e6;font-size:15px}
 #mg-home #mg-entry .mg-action{display:inline-block;background:#c8f3a8;color:#123c32;border-radius:12px;padding:14px 20px;margin-top:18px;font-size:17px}
 #mg-home #mg-entry .mg-action:hover{background:#e1ffc8}
 #mg-entry .mg-choices{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}
@@ -86,3 +86,4 @@ body.mg-work #firstUse:not(.mg-help){display:none!important}
 #mg-setup{border:1px solid #dbe2d8;border-radius:14px;background:white;padding:14px 20px}
 #mg-setup summary{cursor:pointer;font-weight:700}
 #mg-home #mg-setup p{color:#425953;margin:12px 0 4px}
+#mg-entry .mg-steps{display:inline-block;color:#c8f3a8;font-weight:700;font-size:clamp(16px,2vw,21px);margin-top:18px;border-top:1px solid #ffffff40;padding-top:14px}

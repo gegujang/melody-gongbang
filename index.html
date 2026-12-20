@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Music&family=Noto+Sans+KR:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="home.css?v=2026122103">
+<link rel="stylesheet" href="home.css?v=2026122104">
 </head><body>
 <!-- home-start -->
 <script>document.body.classList.add('mg-front')</script>
@@ -30,14 +30,15 @@
         <div>
           <a class="mg-back" href="#home">← 홈으로</a>
           <h1 tabindex="-1" id="mg-entry-title"></h1>
-          <div id="mg-compose" hidden>
-            <p>바탕화면에서 <strong>MelodyGongbang</strong>을 실행하세요.<br>PC 작업실에서 <strong>AI 작곡</strong>을 누르고 가사와 장르를 입력하세요.</p>
-            <a class="mg-action" href="http://127.0.0.1:8765/">실행 중인 PC 작업실 열기 →</a>
-          </div>
-          <div id="mg-voice" hidden>
-            <p><strong>Applio</strong>와 <strong>MelodyGongbang</strong>을 실행하세요.<br>PC 작업실에서 <strong>내 곡</strong>이나 <strong>곡 불러오기</strong>로 노래를 고른 뒤 <strong>목소리 대체</strong>를 누르세요.</p>
-            <a class="mg-action" href="http://127.0.0.1:8765/">PC 작업실에서 곡 고르기 →</a>
-            <small>사용 권한이 있는 곡과 본인 또는 허락받은 가창자의 음성 모델을 사용하세요.</small>
+          <div id="mg-launch">
+            <p>바탕화면의 <strong>MelodyGongbang</strong> 아이콘을 두 번 클릭하세요.<br>작업실이 브라우저에서 자동으로 열립니다. 이미 열려 있다면 그 창으로 이동하세요.</p>
+            <div id="mg-compose">
+              <div class="mg-steps">AI 작곡 → 가사와 장르 입력 → AI 작곡 시작</div>
+            </div>
+            <div id="mg-voice">
+              <div class="mg-steps">내 곡 또는 곡 불러오기 → 목소리 대체 → 선택곡으로 시작</div>
+              <small>Applio를 실행하고 사용 권한이 있는 곡과 본인 또는 허락받은 가창자의 음성 모델을 선택하세요.</small>
+            </div>
           </div>
           <div id="mg-songs" hidden>
             <p>이 브라우저에서 저장한 작업을 이어서 시작하세요.</p>
@@ -45,16 +46,16 @@
               <a class="mg-action" href="#library">저장한 노래 찾기 <span>제목 · 가사 · 프롬프트 검색 →</span></a>
               <a class="mg-action" href="./preview/?v=2026122102#locker">믹스 프로젝트 열기 <span>트랙 편집 · 즐겨찾기 · 휴지통 →</span></a>
             </div>
-            <a class="mg-local" href="http://127.0.0.1:8765/">PC 설치판에서 만든 곡은 실행 중인 PC 작업실의 ‘내 곡’에서 열기 →</a>
+            <small>PC에서 만든 곡은 바탕화면의 MelodyGongbang을 실행한 뒤 ‘내 곡’에서 찾으세요.</small>
           </div>
         </div>
       </div>
       <details id="mg-setup">
-        <summary>처음 설치하거나 PC 작업실이 열리지 않을 때</summary>
-        <p>연결이 거부되면 Windows 시작 메뉴에서 MelodyGongbang을 실행하고 작업실이 열릴 때까지 기다리세요.</p>
+        <summary>바탕화면에 아이콘이 없거나 작업실이 열리지 않나요?</summary>
+        <p>Windows 키를 누르고 <strong>MelodyGongbang</strong>을 검색해 실행하세요. 검은 실행 창은 작업하는 동안 열어 두세요. 검색 결과가 없으면 아래 설치 안내를 확인하세요.</p>
         <a href="./preview/?v=2026122102#install">Windows 설치 안내 →</a>
         <div id="mg-engine"><p>내 PC에서 작곡하려면 ACE-Step 1.5와 모델이 필요합니다.</p><a href="./ace-studio/">고급 설정 · 작곡 엔진 직접 연결 →</a></div>
-        <div id="mg-training"><p>목소리를 바꾸려면 Applio와 학습된 음성 모델이 필요합니다.</p><a href="http://127.0.0.1:8765/voice.html">실행 중인 PC 작업실에서 녹음 · 모델 학습 열기 →</a></div>
+        <div id="mg-training"><p>목소리를 바꾸려면 Applio와 학습된 음성 모델이 필요합니다.</p><p>모델을 만들려면 PC 작업실에서 곡을 선택한 뒤 ‘목소리 대체 → 녹음 · 모델 학습’을 누르세요.</p></div>
       </details>
     </section>
     <div class="mg-hero" id="mg-welcome">
@@ -480,5 +481,5 @@
 <script src="studio_recovery.js"></script>
 <script src="app.js"></script>
 <!-- home-start --><script src="library-link.js?v=2026122102"></script><!-- home-end -->
-<!-- home-start --><script src="home.js?v=2026122103"></script><!-- home-end -->
+<!-- home-start --><script src="home.js?v=2026122104"></script><!-- home-end -->
 </body></html>

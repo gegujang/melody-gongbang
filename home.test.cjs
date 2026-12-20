@@ -36,13 +36,13 @@ for(const name of entries){
  go(name);assert(!get('mg-guide').open);assert.equal(location.hash,'#'+name);
  assert(get('mg-welcome').hidden&&!get('mg-entry').hidden&&get('mg-entry-title').focused);
  for(const other of entries)assert.equal(get('mg-'+other).hidden,name!==other);
- assert.equal(get('mg-setup').hidden,name==='songs');assert(!get('mg-setup').open);
+ assert.equal(get('mg-launch').hidden,name==='songs');assert(!get('mg-setup').open);
  assert.equal(get('mg-engine').hidden,name!=='compose');assert.equal(get('mg-training').hidden,name!=='voice');
  get('mg-setup').open=true;
 }
 go('home');assert(!get('mg-welcome').hidden&&get('mg-entry').hidden);
 const entryHtml=html.split('id="mg-entry"')[1].split('</section>')[0];
-assert(!entryHtml.includes('target="_blank"'));
+assert(!entryHtml.includes('target="_blank"'));assert(!entryHtml.includes('127.0.0.1'));assert(entryHtml.includes('자동으로 열립니다'));
 assert(entryHtml.includes('href="#library"')&&entryHtml.includes('#locker'));
 go('help');assert(get('mg-guide').open);assert(!get('mg-start').hidden);
 get('mg-guide').close();assert.equal(location.hash,'#home');
