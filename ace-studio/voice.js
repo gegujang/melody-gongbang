@@ -85,6 +85,41 @@ if(typeof document!=='undefined')(()=>{
     busy=false;buttons();status(done+'개 준비 완료'+(errors.length?' / 실패: '+errors.join(' / '):''),errors.length>0);
   });
   window.addEventListener('pagehide',()=>{stopStream();takes.forEach(t=>URL.revokeObjectURL(t.url));});
+  if(location.origin==='http://127.0.0.1:8765'&&$('training-local')){
+    $('training-local').hidden=false;
+    let polling=0;
+    async function check(){
+      clearTimeout(polling);
+      const res=await fetch('/training',{headers:{'X-MG-Train':'1'}});
+      const result=await res.json();
+      $('training-status').textContent=result.message||result.error;
+      $('train-start').disabled=!!result.running;
+      if(result.running)polling=setTimeout(()=>check().catch(()=>{$('training-status').textContent='연결 확인 후 상태를 다시 조회하세요.';}),5000);
+    }
+    $('train-check').onclick=()=>check().catch(e=>{$('training-status').textContent=e.message;});
+    $('train-start').onclick=async()=>{
+      const name=$('train-name').value.trim(),mode=$('train-mode').value;
+      try{
+        if(!$('consent').checked||!$('train-rights').checked||!takes.length)throw Error('사용 권한을 확인하고 녹음하거나 WAV를 추가하세요.');
+        if(!/^[A-Za-z][A-Za-z0-9_-]{2,39}$/.test(name))throw Error('영문으로 시작하는 모델명 3~40자를 입력하세요.');
+        if(!confirm('현재 녹음 전체를 PC에 저장합니다. '+(mode==='train'?'호환 엔진이 있으면 GPU 학습도 시작합니다.':'데이터 폴더를 만듭니다.')+' 계속할까요?'))return;
+        $('train-start').disabled=true;
+        const list=takes.slice(),rate=40000,n=list.reduce((s,t)=>s+Math.ceil(t.duration*rate),0);
+        if(n<rate*10||n>rate*1800)throw Error('전체 10초~30분을 선택하세요.');
+        const x=new Float32Array(n);let at=0;
+        for(const t of list){
+          const c=new OfflineAudioContext(1,1,rate);
+          const b=await c.decodeAudioData(await t.blob.arrayBuffer());
+          const samples=b.getChannelData(0).subarray(0,n-at);x.set(samples,at);at+=samples.length;
+        }
+        const wav=encodeMonoWav(x.subarray(0,at),rate);
+        if(wav.rms<.003)throw Error('녹음 음량이 너무 작습니다.');
+        const r=await fetch('/training',{method:'POST',headers:{'Content-Type':'audio/wav','X-MG-Train':'1','X-MG-Mode':mode,'X-MG-Rights':'yes','X-MG-Model':name,'X-MG-Epochs':$('train-epochs').value},body:wav.buffer});
+        if(!r.ok)throw Error((await r.json()).error);
+        await check();
+      }catch(e){$('training-status').textContent=e.message;$('train-start').disabled=false;}
+    };
+  }
   updateSummary();buttons();
 })();
 
