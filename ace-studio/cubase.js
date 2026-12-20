@@ -355,10 +355,14 @@ if(typeof document!=='undefined')(()=>{
       if(files.reduce((s,f)=>s+f.data.size,0)<510*1024*1024){
         const data=await StudioTracks.zipStore(entries);signal.throwIfAborted();entries.unshift({name:'Cubase.zip',data});
       }
-      deliver(t,entries,summary);say('완료 · 새 작업이나 새로고침 전에 저장하세요. 510MB 이상은 개별 저장만 지원합니다.');
+      deliver(t,entries,summary);
+      const style=$('daw-band').value;
+      const parts=band.length?CubaseExport.arrange(analysis,style):[];
+      window.proMixer?.offer(t.name,files,parts,analysis.seconds);
+      say('완료 · 새 작업이나 새로고침 전에 저장하세요. 510MB 이상은 개별 저장만 지원합니다.');
     }catch(e){
       if(!files.length||signal.aborted)throw e;
-      deliver(t,entries,'부분 완료');say('개별 파일을 먼저 저장하세요. '+e.message);
+      deliver(t,entries,'부분 완료');window.proMixer?.offer(t.name,files,[],buf.duration);say('개별 파일을 먼저 저장하세요. '+e.message);
     }
   });
 })();

@@ -1,0 +1,290 @@
+'use strict';
+const ProAudio=(()=>{
+  const sr=44100;
+  const defaults=()=>({level:-6,pan:0,low:0,mid:0,high:0,compress:0,send:0,mute:false,solo:false});
+  function audible(rows,item){return !item.mute&&(!rows.some(r=>r.solo)||item.solo);}
+  function impulse(ctx){
+    const b=ctx.createBuffer(2,Math.round(ctx.sampleRate*1.45),ctx.sampleRate);
+    let seed=4285;
+    for(let c=0;c<2;c++){
+      const x=b.getChannelData(c);
+      for(let i=Math.round(ctx.sampleRate*.021);i<x.length;i++){
+        seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+        x[i]=(seed/2147483648-1)*(1-i/x.length)**3;
+      }
+    }
+    return b;
+  }
+  function graph(ctx,rows,destination,offset,live){
+    const bus=ctx.createGain(),verb=ctx.createConvolver();
+    verb.buffer=impulse(ctx);verb.connect(bus);bus.connect(destination);
+    const strips=rows.map(row=>{
+      const src=ctx.createBufferSource();src.buffer=row.audio;
+      let tail=src;
+      function link(node){tail.connect(node);tail=node;return node;}
+      function eq(type,hz){
+        const node=link(ctx.createBiquadFilter());node.type=type;node.frequency.value=hz;
+        return node.gain;
+      }
+      const low=eq('lowshelf',150),mid=eq('peaking',1500),high=eq('highshelf',7500);
+      const comp=link(ctx.createDynamicsCompressor());comp.threshold.value=-22;comp.knee.value=10;
+      comp.attack.value=.012;comp.release.value=.21;
+      const gain=link(ctx.createGain()),pan=link(ctx.createStereoPanner());
+      pan.connect(bus);
+      const send=ctx.createGain();pan.connect(send);send.connect(verb);
+      return {src,row,low,mid,high,comp,gain,pan,send};
+    });
+    function update(initial=false){
+      const set=(p,x)=>{if(initial||!live)p.value=x;else p.setTargetAtTime(x,ctx.currentTime,.012);};
+      for(const s of strips){
+        const r=s.row;
+        set(s.low,r.low);set(s.mid,r.mid);set(s.high,r.high);
+        set(s.comp.ratio,1+r.compress*.05);
+        set(s.gain.gain,audible(rows,r)?10**(r.level/20):0);
+        set(s.pan.pan,r.pan/100);set(s.send.gain,r.send/100);
+      }
+    }
+    update(true);
+    const start=live?ctx.currentTime+.045:0;
+    for(const {src,row} of strips)if(offset<row.audio.duration)src.start(start,offset);
+    return {start,update,stop(){
+      for(const {src} of strips){try{src.stop();}catch{}src.disconnect();}
+      verb.disconnect();bus.disconnect();
+    }};
+  }
+  function toScore(part,duration){
+    const score={dur:duration,ev:[],drum:[]};
+    for(const n of part.notes){
+      if(part.channel===9)score.drum.push({t:n.on,k:({36:'kick',37:'rim',38:'snare',42:'hat',49:'hat'})[n.pitch]||'hat',v:n.velocity/100});
+      else score.ev.push({inst:part.name.toLowerCase(),p:n.pitch,t:n.on,d:n.off-n.on,v:n.velocity});
+    }
+    return score;
+  }
+  return {sr,defaults,audible,graph,toScore};
+})();
+
+if(typeof module!=='undefined')module.exports=ProAudio;
+if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope){
+  importScripts('dsp.js','mix.js');
+  self.onmessage=async({data})=>{
+    try{
+      let y=data.channels;
+      if(data.target){
+        if(!Number.isFinite(Mix.lufs(y)))throw Error('측정 가능한 소리가 없습니다. 솔로와 음소거를 확인하세요.');
+        y=await Mix.normalizeLimit(y,data.target,-1,p=>self.postMessage({progress:Math.round(100*p)}));
+      }else{
+        const peak=Mix.samplePeakDb(y);
+        if(peak>0)throw Error('원본 트랙의 피크가 0 dBFS를 넘습니다. 원본 레벨을 확인하세요.');
+      }
+      self.postMessage({blob:Mix.wavBlob(y),lufs:data.target?Mix.lufs(y):0,peak:data.target?Mix.truePeakDb(y):0});
+    }catch(e){self.postMessage({error:e.message});}
+  };
+}
+
+if(typeof document!=='undefined'&&location.origin==='http://127.0.0.1:8765')(()=>{
+  const $=id=>document.getElementById('pro-'+id),panel=document.getElementById('pro');
+  if(!panel)return;
+  panel.hidden=false;
+  const {sr,defaults,audible,graph,toScore}=ProAudio;
+  const say=text=>{$('info').textContent=text;};
+  const safe=s=>s.replace(/[^가-힣a-z0-9_-]/gi,'_').slice(0,70)||'Studio';
+  const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
+  let rows=[],name='',offer=null,busy=false,ctx,meter,transport=null,pos=0,raf=0;
+  const length=()=>Math.max(0,...rows.map(r=>r.audio.length));
+  const duration=()=>length()/sr;
+  const playingAt=()=>transport?Math.min(duration(),pos+Math.max(0,ctx.currentTime-transport.start)):pos;
+  const samples=new Float32Array(2048);
+  function clearFile(id){
+    const a=$(id);
+    if(a.hasAttribute('href'))URL.revokeObjectURL(a.href);
+    a.removeAttribute('href');a.hidden=true;
+    if(id==='link'){
+      $('preview').pause();$('preview').removeAttribute('src');$('preview').load();$('output').hidden=true;
+    }
+  }
+  function save(id,blob,file){
+    clearFile(id);const a=$(id);
+    a.href=URL.createObjectURL(blob);a.download=file;a.hidden=false;
+    if(id==='link'){$('preview').src=a.href;$('output').hidden=false;}
+  }
+  function showTime(){
+    const t=playingAt();
+    $('seek').max=duration();$('seek').value=t;
+    $('time').textContent=clock(t)+' / '+clock(duration());
+  }
+  function pause(reset=false){
+    if(transport){
+      pos=playingAt();transport.stop();transport=null;
+      cancelAnimationFrame(raf);$('meter').value=0;
+    }
+    if(reset)pos=0;
+    $('play').textContent='▶ 재생';showTime();
+  }
+  function tick(){
+    if(!transport)return;
+    if(playingAt()>=duration()){pause(true);return;}
+    meter.getFloatTimeDomainData(samples);
+    let peak=0;for(const x of samples)peak=Math.max(peak,Math.abs(x));
+    $('meter').value=peak;
+    showTime();raf=requestAnimationFrame(tick);
+  }
+  function start(){
+    if(pos>=duration())pos=0;
+    transport=graph(ctx,rows,meter,pos,true);$('play').textContent='Ⅱ 일시정지';tick();
+  }
+  $('play').onclick=async()=>{
+    if(transport){pause();return;}
+    if(busy||!rows.length)return;
+    try{
+      if(!ctx){
+        ctx=new AudioContext({sampleRate:sr});meter=ctx.createAnalyser();
+        const safety=ctx.createDynamicsCompressor();safety.threshold.value=-3;safety.ratio.value=16;safety.knee.value=1;
+        meter.connect(safety);safety.connect(ctx.destination);
+      }
+      await ctx.resume();
+      if(transport||busy||!rows.length)return;
+      for(const a of document.querySelectorAll('audio'))a.pause();
+      start();
+    }catch(e){say('재생 실패 · '+e.message);}
+  };
+  document.addEventListener('play',e=>{if(e.target.tagName==='AUDIO'&&transport)pause();},true);
+  $('stop').onclick=()=>pause(true);
+  $('seek').oninput=()=>{const t=Number($('seek').value),resume=!!transport;pause();pos=t;showTime();if(resume)start();};
+  function changed(){
+    if(!$("zip").hidden)clearFile("zip");
+    transport?.update();
+    if(!$('output').hidden){clearFile('link');say('설정이 바뀌었습니다. 마스터를 다시 만들어 주세요.');}
+  }
+  $('target').onchange=changed;
+  function draw(){
+    $('session').hidden=!rows.length;
+    $('title').textContent=name+' · '+rows.length+'트랙';
+    const holder=$('strips');holder.replaceChildren();
+    rows.forEach((r,index)=>{
+      const el=document.createElement('section');el.className='pro-strip';
+      const title=document.createElement('strong');title.textContent=(index+1)+' · '+r.name;el.append(title);
+      const controls=document.createElement('div');controls.className='row';el.append(controls);
+      for(const [key,label] of [['mute','음소거'],['solo','솔로'],['remove','제거']]){
+        const b=document.createElement('button');b.textContent=label;b.type='button';
+        if(key!=='remove')b.setAttribute('aria-pressed',String(r[key]));
+        b.onclick=()=>{
+          if(key==='remove'){
+            if(!confirm('믹서에서 이 트랙을 뺄까요? 원본 파일은 유지됩니다.'))return;
+            pause(true);rows.splice(index,1);clearFile('zip');draw();showTime();
+          }else{r[key]=!r[key];b.setAttribute('aria-pressed',String(r[key]));}
+          changed();
+        };controls.append(b);
+      }
+      function slider(parent,key,label,min,max,unit){
+        const l=document.createElement('label'),input=document.createElement('input'),o=document.createElement('output');
+        l.textContent=label;input.type='range';input.min=min;input.max=max;input.value=r[key];
+        input.setAttribute('aria-label',r.name+' '+label);
+        const paint=()=>{o.textContent=key==='pan'?(r.pan===0?'중앙':(r.pan<0?'L ':'R ')+Math.abs(r.pan)):r[key]+unit;};
+        input.oninput=()=>{r[key]=Number(input.value);paint();changed();};
+        paint();l.append(o,input);parent.append(l);
+      }
+      slider(el,'level','음량',-48,6,' dB');slider(el,'pan','팬',-100,100,'');
+      const more=document.createElement('details'),caption=document.createElement('summary');
+      caption.textContent='EQ · 컴프레서 · 리버브';more.append(caption);el.append(more);
+      for(const [key,label] of [['low','저음 150 Hz'],['mid','중음 1.5 kHz'],['high','고음 7.5 kHz']])slider(more,key,label,-12,12,' dB');
+      slider(more,'compress','컴프레서',0,100,'%');slider(more,'send','리버브',0,60,'%');
+      holder.append(el);
+    });
+  }
+  function install(label,items){
+    if(!items.length||items.length>8)throw Error('1~8개 트랙을 선택하세요.');
+    if(items.some(t=>t.audio.duration>360.2||!t.audio.length||t.audio.sampleRate!==sr||t.audio.numberOfChannels>2))throw Error('6분 이내 모노 또는 스테레오 파일만 지원합니다.');
+    rows=items;name=label;pos=0;clearFile('link');clearFile('zip');draw();showTime();
+    say('준비 완료 · 재생하면서 조절하세요. 트랙 길이가 다르면 짧은 트랙 뒤는 무음입니다.');
+  }
+  async function task(fn,replace=false){
+    if(busy||replace&&rows.length&&!confirm('현재 믹서를 교체할까요? 필요한 결과는 먼저 저장하세요.'))return;
+    busy=true;pause();$('controls').disabled=true;
+    try{await fn();}catch(e){say('작업 중단 · '+e.message);}
+    finally{busy=false;$('controls').disabled=false;}
+  }
+  async function decode(items){
+    const next=[];
+    for(const f of items){
+      if(f.data.size>160*1024*1024)throw Error('파일당 160MB 이하만 지원합니다.');
+      say(f.name+' 읽는 중…');
+      const audio=await DSP.decodeFile(f.data,sr);
+      if(audio.duration>360.2)throw Error('최대 길이는 6분입니다.');
+      next.push({...defaults(),name:f.name,audio});
+    }
+    return next;
+  }
+  window.proMixer={offer(title,files,parts,seconds){
+    offer={title,files,parts,seconds};
+    $('stems').disabled=!files.length;$('band').disabled=!parts.length;
+    $('ready').textContent=title+' · 분리 WAV '+files.length+'개 · 새 반주 '+parts.length+'개';
+    if(files.length||parts.length){
+      const jump=document.createElement('button');jump.textContent='전문 믹싱 작업실로 이동';
+      jump.onclick=()=>{panel.open=true;panel.scrollIntoView({block:'start'});};
+      document.getElementById('daw-out').append(jump);
+    }
+  }};
+  $('stems').onclick=()=>task(async()=>{
+    const s=offer;
+    install(s.title,await decode(s.files));
+  },true);
+  $('band').onclick=()=>task(async()=>{
+    const s=offer,next=[],mode=$('mode').value;
+    for(const part of s.parts){
+      say(part.name+' 연주 만드는 중…');
+      const audio=await Synth.renderAccompFast(toScore(part,s.seconds),{dry:true,synthMode:mode});
+      next.push({...defaults(),name:part.name,audio,level:Math.round(20*Math.log10(part.volume/127))-3,
+        pan:Math.round((part.pan-64)*100/64),send:Math.round(part.reverb/2)});
+    }
+    install(s.title+' 반주',next);
+  },true);
+  $('song').onclick=()=>task(async()=>{
+    const t=window.getDawSong?.();if(!t)throw Error('생성 결과에서 곡을 선택하세요.');
+    install(t.name,await decode([{name:t.name,data:t.blob}]));
+  },true);
+  $('add').onclick=()=>$('files').click();
+  $('files').onchange=()=>task(async()=>{
+    const items=Array.from($('files').files,data=>({name:data.name,data}));$('files').value='';
+    if(!items.length)return;
+    if(items.length+rows.length>8)throw Error('최대 8트랙입니다.');
+    install(rows.length?name:'내 믹스',[...rows,...await decode(items)]);
+  });
+  $('reset').onclick=()=>{for(const r of rows)Object.assign(r,defaults());draw();changed();};
+  async function encode(buffer,target){
+    const channels=[0,1].map(c=>buffer.getChannelData(Math.min(buffer.numberOfChannels-1,c)).slice());
+    const worker=new Worker('pro.js');
+    try{
+      return await new Promise((resolve,reject)=>{
+        worker.onerror=()=>reject(Error('WAV 모듈을 확인하세요.'));
+        worker.onmessage=({data})=>{
+          if(data.error)reject(Error(data.error));
+          else if(data.blob)resolve(data);
+          else say('마스터 음량 조정 '+data.progress+'%');
+        };
+        worker.postMessage({channels,target},channels.map(a=>a.buffer));
+      });
+    }finally{worker.terminate();}
+  }
+  $('export').onclick=()=>task(async()=>{
+    if(!rows.some(t=>audible(rows,t)))throw Error('들을 수 있는 트랙을 하나 이상 선택하세요.');
+    say('믹싱 중…');
+    const offline=new OfflineAudioContext(2,length(),sr);
+    graph(offline,rows,offline.destination,0,false);
+    const file=await encode(await offline.startRendering(),Number($('target').value));
+    save('link',file.blob,safe(name)+'_Master.wav');
+    say('마스터 완료 · '+file.lufs.toFixed(1)+' LUFS · 추정 피크 '+file.peak.toFixed(1)+' dBTP · 44.1 kHz / 16비트 스테레오');
+  });
+  $('dry').onclick=()=>task(async()=>{
+    if(rows.reduce((n,r)=>n+4*r.audio.length,0)>510*1024*1024)throw Error('ZIP 한도 510MB를 넘었습니다. 트랙을 줄이세요.');
+    const entries=[];
+    for(const [i,r] of rows.entries()){
+      say('보정 전 WAV 저장 중 · '+r.name);
+      const data=(await encode(r.audio,null)).blob;
+      entries.push({name:(i+1)+'_'+r.name.replace(/[^A-Za-z0-9_-]/g,'_').slice(0,60)+'.wav',data});
+    }
+    entries.push({name:'tracks.json',data:JSON.stringify(rows.map(({audio,...values})=>values),null,2)});
+    save('zip',await StudioTracks.zipStore(entries),safe(name)+'_Tracks.zip');
+    say('보정 전 WAV와 믹서 설정 기록을 묶었습니다. 44.1 kHz / 16비트 스테레오');
+  });
+  window.addEventListener('pagehide',()=>pause());
+})();
