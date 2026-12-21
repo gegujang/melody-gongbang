@@ -31,6 +31,26 @@ module.exports=async browser=>{
     return r.fulfill({response});
   });
   try{
+    await p.goto(base+'help/');
+    await p.setViewportSize({width:360,height:780});
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    const sent=[];
+    const watch=req=>sent.push(req.url());
+    p.on('request',watch);
+    await p.fill('#question','목소리가 너무 가늘어요');
+    await p.press('#question','Enter');
+    assert.match(await p.textContent('#answer'),/허스키/);
+    await p.locator('#choices button').first().click();
+    assert.match(await p.textContent('#answer'),/휴지통/);
+    await p.fill('#question','문의 <img src=x>');
+    await p.click('#ask');assert(await p.isVisible('#contact'));
+    assert(await p.isHidden('#next'));
+    await p.click('#reset');
+    assert.equal(await p.inputValue('#question'),'');
+    assert(await p.isHidden('#contact'));
+    p.off('request',watch);assert.deepEqual(sent,[]);
+    console.log('PASS Korean inquiry, local reply, FAQ, unknown input, clear, no network');
+    await p.setViewportSize({width:1200,height:850});
     await p.goto(base+'ace-studio/voice.html');
     const rate=44100,wav=Buffer.alloc(44+rate*4);
     wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
