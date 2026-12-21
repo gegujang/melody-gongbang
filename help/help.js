@@ -67,3 +67,38 @@ if(typeof document!=='undefined'){
  }
  window.addEventListener('pagehide',reset);
 }
+
+if(typeof document!=='undefined'){
+ const byId=id=>document.getElementById(id);
+ const fields=['kind','platform','area','message'].map(byId);
+ const summary=byId('summary'),notice=byId('notice'),draft=byId('draft');
+ function invalidate(){
+   draft.hidden=true;summary.value='';notice.textContent='';
+ }
+ function discard(){
+   invalidate();fields.slice(0,3).forEach(f=>f.selectedIndex=0);byId('message').value='';
+ }
+ fields.forEach(f=>f.addEventListener('input',invalidate));
+ byId('discard').onclick=discard;
+ window.addEventListener('pagehide',discard);
+ byId('prepare').onclick=()=>{
+   invalidate();
+   const [kind,platform,area,text]=fields.map(f=>f.value.trim());
+   if(!text){notice.textContent='상황이나 의견을 먼저 적어주세요.';return;}
+   if(/(?:bearer\s|api[_ -]?key|sk-|r8_|ghp_|@|[A-Z]:[\\/]|https?:\/\/|01[016789][- ]?\d{3,4}[- ]?\d{4}|[a-z0-9_-]{32,})/i.test(text)){
+     notice.textContent='개인정보나 인증 정보가 포함됐을 수 있습니다. 주소, 키, 연락처 등을 지우고 다시 확인하세요.';return;
+   }
+   summary.value='['+kind+'] '+platform+' · '+area+'\n\n'+text;
+   draft.hidden=false;summary.focus();notice.textContent='아직 전송되지 않았습니다. 개인정보가 없는지 확인하세요.';
+ };
+ byId('copy').onclick=async()=>{
+   if(!summary.value||draft.hidden)return;
+   const value=summary.value;
+   try{
+     await navigator.clipboard.writeText(value);
+     if(value===summary.value)notice.textContent='복사했습니다. 메일 앱에서 붙여넣고 확인 후 보내세요.';
+   }catch{
+     if(value===summary.value){summary.select();notice.textContent='선택된 내용을 직접 복사해 주세요.';}
+   }
+ };
+}

@@ -32,5 +32,5 @@ body:has(#mg-home:not([hidden]))>header,body:has(#mg-home:not([hidden]))>footer{
 #mg-home[hidden],#workspace[hidden]{display:none!important}
 """
 doc=doc.replace('</head>',start+'<style id="landing-css">'+css+'</style>'+end+'</head>',1)
-doc=doc.replace('<body>','<body>'+start+top.replace('id="mg-home"','id="mg-home" hidden')+hero+'</div></div>'+end,1)
+doc=doc.replace('<body>','<body>'+start+top.replace('id="mg-home"','id="mg-home" hidden')+hero+'<div class="mg-bottom"><a target="_blank" rel="noopener" href="https://gegujang.github.io/melody-gongbang/help/">문의 자동응답</a><a target="_blank" rel="noopener" href="https://gegujang.github.io/melody-gongbang/help/#report">오류 신고</a><a target="_blank" rel="noopener" href="https://gegujang.github.io/melody-gongbang/legal/">이용약관·개인정보 처리 안내</a></div></div></div>'+end,1)
 pc.write_text(doc)

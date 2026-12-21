@@ -5,7 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<title>문의 자동응답 | 멜로디공방</title>
+<title>문의 자동응답과 오류 신고 | 멜로디공방</title>
+<meta name="description" content="멜로디공방 설치, AI 작곡, 보컬 변환, 악보와 MIDI 저장 방법을 찾아보고 오류 신고와 개선 의견을 작성하세요.">
+<link rel="canonical" href="https://gegujang.github.io/melody-gongbang/help/">
+<meta property="og:url" content="https://gegujang.github.io/melody-gongbang/help/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="문의 자동응답과 오류 신고 | 멜로디공방">
+<meta property="og:description" content="멜로디공방 설치, AI 작곡, 보컬 변환, 악보와 MIDI 저장 방법을 찾아보고 오류 신고와 개선 의견을 작성하세요.">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "ContactPage", "name": "문의 자동응답과 오류 신고 | 멜로디공방", "url": "https://gegujang.github.io/melody-gongbang/help/", "description": "멜로디공방 설치, AI 작곡, 보컬 변환, 악보와 MIDI 저장 방법을 찾아보고 오류 신고와 개선 의견을 작성하세요."}</script>
 <link rel="stylesheet" href="help.css">
 <script src="help.js" defer></script>
 </head>
@@ -13,7 +20,7 @@
 <header><a href="https://melodygongbang.com/">♫ 멜로디공방</a><a href="../">작업실로 돌아가기 →</a></header>
 <main>
 <h1>무엇이 궁금하세요?</h1>
-<p>질문을 입력하거나 자주 묻는 질문을 눌러 보세요.</p>
+<p>질문을 입력하거나 자주 묻는 질문을 눌러 보세요. <a href="#report">오류 신고·개선 의견 ↓</a></p>
 <section>
 <label for="question">질문</label>
 <textarea id="question" rows="3" maxlength="500" autocomplete="off" spellcheck="false" aria-describedby="hint" placeholder="예) 내 목소리로 노래를 바꾸려면 어떻게 하나요?"></textarea>
@@ -30,5 +37,28 @@
 <h2>자주 묻는 질문</h2>
 <div id="choices"></div>
 <noscript>자동응답을 이용하려면 자바스크립트를 켜 주세요. <a href="../guide/">사용법 보기</a></noscript>
+<section id="report" aria-labelledby="report-title">
+<h2 id="report-title">오류 신고 · 개선 의견</h2>
+<p>신고 내용을 작성하고 직접 확인한 후 메일로 보내세요. 질문란의 내용은 가져오지 않습니다.</p>
+<label for="kind">문의 유형</label>
+<select id="kind"><option>오류 신고</option><option>개선 의견</option></select>
+<label for="platform">사용 환경</label>
+<select id="platform"><option>웹 작업실</option><option>Windows 설치판</option><option>모바일 웹</option></select>
+<label for="area">작업 단계</label>
+<select id="area"><option>설치·연결</option><option>AI 작곡</option><option>자동 편곡·MIDI</option><option>목소리 대체</option><option>믹싱·마스터링</option><option>악보·반주</option><option>내 음악</option><option>기타</option></select>
+<label for="message">어떤 일이 있었나요?</label>
+<textarea id="message" rows="4" maxlength="500" autocomplete="off" spellcheck="false" placeholder="어떤 버튼을 눌렀는지, 기대한 결과와 실제 결과를 적어주세요."></textarea>
+<small>연락처, 파일 경로, API 키, 가사, 원본 음성은 넣지 마세요. 프로그램 로그도 그대로 붙여넣지 마세요.</small>
+<div class="actions"><button id="discard" type="button">초기화</button><button id="prepare" type="button">내용 확인</button></div>
+<p id="notice" role="status"></p>
+<div id="draft" hidden>
+<label for="summary">전달할 내용</label>
+<textarea id="summary" readonly rows="7"></textarea>
+<p>내용을 복사하고 메일 앱에 붙여넣어 주세요. 직접 보내기 전까지 접수되지 않습니다.</p>
+<button id="copy" type="button">내용 복사</button>
+<a href="mailto:biosea333@naver.com?subject=MelodyGongbang%20Beta" id="email">메일 앱 열기 ↗</a>
+<p>수신자 biosea333@naver.com</p>
+</div>
+</section>
 <footer><a href="../guide/">전체 사용법</a> · <a href="../legal/">이용약관·개인정보 처리 안내</a></footer>
 </main></body></html>

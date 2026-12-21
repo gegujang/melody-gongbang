@@ -29,3 +29,6 @@ assert.equal(C.sections(continuous).solo,null);
 assert(!C.arrange(continuous,'band').some(p=>p.inst==='eguitar'));
 assert.deepEqual(C.arrange({...song,changes:[]},'band'),[]);
 console.log('PASS: three arrangements, vocal gaps, timing, solo omission, MIDI export and repeatability');
+const rock=C.arrange(song,'rock');
+assert(rock[2].notes.some(n=>n.velocity===66&&Math.abs(n.on%3-2.625)<.01));
+assert(rock[3].notes.some(n=>n.pitch===47)&&rock[3].notes.some(n=>n.pitch===45));

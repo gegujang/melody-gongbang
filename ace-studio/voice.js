@@ -260,7 +260,7 @@ if(typeof document!=='undefined')(()=>{
 
 // Warp a smooth spectral envelope, leaving the harmonic bins and phases in place.
 // 50% overlapped sine windows have complementary squared weights, including at edges.
-function shiftFormants(channels,rate,semitones){
+function shiftFormants(channels,rate,semitones,protect=false){
   if(![44100,48000].includes(rate)||!Number.isFinite(semitones)||Math.abs(semitones)>3)throw Error('포먼트 설정 오류');
   if(!semitones)return channels;
   const N=2048,H=N/2,ratio=2**(semitones/12);
@@ -302,11 +302,21 @@ function shiftFormants(channels,rate,semitones){
       for(let i=lo;i<end;i++)re[i]=(Number.isFinite(input[start+i])?input[start+i]:0)*win[i];
       fft(-1);
       for(let k=0;k<=H;k++)env[k]=re[k]*re[k]+im[k]*im[k];
+      // Preserve unvoiced consonants in treble-dominant frames, without retiming.
+      let amount=1;
+      if(protect){
+        let total=0,high=0;
+        for(let k=1;k<=H;k++){
+          total+=env[k];
+          if(k*rate>=3600*N)high+=env[k];
+        }
+        amount=1-.85*Math.max(0,Math.min(1,(high/(total+1e-12)-.22)/.48));
+      }
       smooth(env,temp);for(let k=0;k<=H;k++)temp[k]=Math.log(temp[k]+1e-7);smooth(temp,env);
       for(let k=1;k<H;k++){
         const hz=k*rate/N;if(hz>=8000)break;
         const p=k/ratio,j=Math.floor(p),moved=env[j]+(p-j)*(env[j+1]-env[j]);
-        const weight=Math.min(1,hz/300,(8000-hz)/2800);
+        const weight=amount*Math.min(1,hz/300,(8000-hz)/2800);
         const gain=1+weight*(Math.min(2.5,Math.max(.4,Math.exp((moved-env[k])*0.5)))-1);
         re[k]*=gain;im[k]*=gain;re[N-k]*=gain;im[N-k]*=gain;
       }
@@ -318,7 +328,7 @@ function shiftFormants(channels,rate,semitones){
 }
 function renderVoiceMix({vocal,backing,rate,formant,tone,strength,compression,deess,params,mastering},progress){
   progress('보컬 포먼트·음색 보정');
-  const shifted=shiftFormants(vocal,rate,formant);
+  const shifted=shiftFormants(vocal,rate,formant,tone==='husky');
   const dynamics=dynamicsVoiceTracks(toneVoiceTracks(shifted,rate,tone,strength),rate,compression,deess);
   progress('반주 믹싱·마스터링');
   const result=mixVoiceTracks(dynamics.channels,backing,rate,...params,mastering);
@@ -336,7 +346,7 @@ function renderAsync(data,signal,progress){
   if(signal?.aborted)throw Error('중단');
   if(typeof Worker==='undefined')return Promise.resolve(renderVoiceMix(data,progress));
   return new Promise((resolve,reject)=>{
-    const worker=new Worker('voice.js?v=2026122109');
+    const worker=new Worker('voice.js?v=2026122201');
     const finish=(err,result)=>{worker.terminate();signal?.removeEventListener('abort',cancel);err?reject(err):resolve(result);};
     const cancel=()=>finish(Error('렌더링 중단'));
     signal?.addEventListener('abort',cancel,{once:true});

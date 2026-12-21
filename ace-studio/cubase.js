@@ -246,7 +246,8 @@ const CubaseExport=(()=>{
     const rock=style==='rock',folk=style==='folk';
     const first=harmonic[0].on,last=harmonic.at(-1).off;
     let previous=[55,60,64];
-    for(const c of harmonic){
+    for(const [chordIndex,c] of harmonic.entries()){
+      const nextChord=harmonic[chordIndex+1];
       const root=c.root,third=c.q==='m'?3:4;
       const chord=[root,root+third,root+7].map(n=>n%12);
       const pitches=Array.from({length:24},(_,i)=>i+49).filter(n=>chord.includes(n%12));
@@ -285,13 +286,25 @@ const CubaseExport=(()=>{
         }
         if(!intro&&(anchor||(rock&&strong&&beat===6))){
           const fifth=low+(low>35?-5:7);
-          add(2,!change&&beat===4&&bar%2===1?fifth:low,72,beat===6?1.7:Math.min(3.7,4-beat%4));
+          const pickup=rock&&strong&&beat===6&&!change&&nextChord&&nextChord.root!==root&&
+            Math.abs(c.off-nextChord.on)<.001&&Math.abs(c.off-at-2*step)<.01;
+          const main=!change&&beat===4&&bar%2===1?fifth:low;
+          add(2,main,72,beat===6?(pickup ? .84:1.7):Math.min(3.7,4-beat%4));
+          if(pickup){
+            const target=28+(nextChord.root+8)%12;
+            const tones=[low+third,low+third-12,low+7,low-5].filter(n=>n>=28&&n<=43);
+            tones.sort((x,y)=>Math.abs(x-target)-Math.abs(y-target));
+            add(2,tones[0],57,.84,step);
+          }
         }
         if(!intro&&!end){
           if(rock||beat%2===0)add(3,42,beat%2===0?48:34,.22);
           if(beat===0||beat===4||(rock&&strong&&beat===3))add(3,36,rock?82:59,.32);
           if(beat===2||beat===6)add(3,rock?38:37,rock?74:50,.28);
           if(strong&&rock&&beat===0&&bar%4===0)add(3,49,65,.75);
+          if(strong&&rock&&beat===7&&bar%4===3&&c.off-at>=step-.001){
+            add(3,47,57,.31);add(3,45,65,.32,.5*step);
+          }
         }
       }
     }

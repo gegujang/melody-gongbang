@@ -48,6 +48,15 @@ module.exports=async browser=>{
     await p.click('#reset');
     assert.equal(await p.inputValue('#question'),'');
     assert(await p.isHidden('#contact'));
+    await p.fill('#message','API key 12345');
+    await p.click('#prepare');assert(await p.isHidden('#draft'));
+    await p.selectOption('#area',{label:'믹싱·마스터링'});
+    await p.fill('#message','재생 중에 파형이 멈췄어요');
+    await p.click('#prepare');assert(await p.isVisible('#draft'));
+    assert.match(await p.inputValue('#summary'),/믹싱·마스터링/);
+    assert(!(await p.getAttribute('#email','href')).includes('body='));
+    await p.fill('#message','수정');assert(await p.isHidden('#draft'));
+    await p.click('#discard');assert.equal(await p.inputValue('#message'),'');
     p.off('request',watch);assert.deepEqual(sent,[]);
     console.log('PASS Korean inquiry, local reply, FAQ, unknown input, clear, no network');
     await p.setViewportSize({width:1200,height:850});
@@ -75,6 +84,8 @@ module.exports=async browser=>{
     for(const path of ['deployment/home.html','']){
       await p.goto(base+path);
       assert.equal(await p.locator('.mg-grid a').count(),8);
+      await p.click('.mg-first summary');assert(await p.locator('.mg-first p').first().isVisible());
+      assert.equal(await p.locator('a[href$="help/#report"]').count(),1);
       for(const width of [360,390,768,1200]){
         await p.setViewportSize({width,height:850});
         assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),path+width);

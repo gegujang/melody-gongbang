@@ -5,7 +5,7 @@ from xml.etree import ElementTree
 import json,re
 base='https://gegujang.github.io/melody-gongbang/'
 urls=[e.text for e in ElementTree.parse('sitemap.xml').iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
-assert urls==[base,base+'preview/',base+'guide/']
+assert urls==[base,base+'preview/',base+'guide/',base+'help/']
 titles=set()
 for url in urls:
     html=(Path(url[len(base):])/'index.html').read_text(encoding='utf8')

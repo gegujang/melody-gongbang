@@ -5,7 +5,7 @@ const html=fs.readFileSync(__dirname+'/index.html','utf8');
 const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(ids.length,new Set(ids).size);
 const tiles=html.split('class="mg-grid">')[1].split('</div>')[0];
-assert.deepEqual([...tiles.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['#compose','#score','#arrange','#voice','./preview/?v=2026122109','#player','#songs','./preview/?v=2026122109#install']);
+assert.deepEqual([...tiles.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),['#compose','#score','#arrange','#voice','./preview/?v=2026122201','#player','#songs','./preview/?v=2026122201#install']);
 assert(!route('#constructor').info&&!route('#__proto__').page);
 class El{
  constructor(){this.events={};this.classes=new Set();this.textContent='';this.value='';this.style={};this.classList={toggle:(k,b)=>b?this.classes.add(k):this.classes.delete(k),add:k=>this.classes.add(k),remove:k=>this.classes.delete(k)}}
