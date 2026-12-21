@@ -34,3 +34,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 #shelf small{display:block;font-weight:400;margin-top:5px}
 #shelf [aria-pressed=true]{color:#ffd37a}
 @media(max-width:760px){#shelf strong{flex-basis:100%}#locker label{flex:auto;min-width:0}}
+
+#recent-mix:not([hidden]){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:16px;background:#132f34;border:1px solid #2e5b5c;border-radius:12px}
+#recent-mix>div{flex:1 1 210px;min-width:0}
+#recent-mix strong{display:block;margin:5px 0;overflow-wrap:anywhere;font-size:18px}
+#recent-mix small:first-child{color:var(--accent)}

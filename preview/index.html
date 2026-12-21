@@ -157,6 +157,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 #shelf small{display:block;font-weight:400;margin-top:5px}
 #shelf [aria-pressed=true]{color:#ffd37a}
 @media(max-width:760px){#shelf strong{flex-basis:100%}#locker label{flex:auto;min-width:0}}
+
+#recent-mix:not([hidden]){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:16px;background:#132f34;border:1px solid #2e5b5c;border-radius:12px}
+#recent-mix>div{flex:1 1 210px;min-width:0}
+#recent-mix strong{display:block;margin:5px 0;overflow-wrap:anywhere;font-size:18px}
+#recent-mix small:first-child{color:var(--accent)}
 </style></head><body><header class="top">
 <a class="logo" href="../"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path stroke="#79ead2" stroke-linecap="round" stroke-width="3.2" d="M3 13v6m6-12v18M15 3v26m6-20v14m6-11v8"/></svg>멜로디공방</a>
 <nav><a href="../#home">← 홈</a><a href="../#mix">간편 믹스</a><a href="#locker">내 작업</a><a href="#install">PC 설치</a></nav>
@@ -274,6 +279,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <section class="panel" id="locker">
 <div class="eyebrow">MY WORK</div>
 <h2>내 작업</h2>
+<div id="recent-mix" hidden>
+ <div><small>최근 저장한 믹스</small><strong id="recent-name"></strong><small id="recent-date"></small></div>
+ <button class="primary" type="button" id="resume-mix">이어서 편집</button>
+</div>
 <p>보관할 때마다 새 사본이 이 브라우저에 저장됩니다. 공유 PC에서는 파일로 내려받으세요.</p>
 <div class="row"><label>작업자 별명<input id="alias" maxlength="32" placeholder="예) 아찌"></label><label>작업 이름<input id="project-name" maxlength="64" placeholder="곡 제목"></label>
 <button id="keep">현재 믹스 보관</button><button id="forget">별명 지우기</button></div>
@@ -307,4 +316,4 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 </details>
 </section>
 <footer>공개 시험판 · 회원가입 및 결제 없음 · 본인 소유 또는 사용을 허락받은 음원만 편집하세요. 외부 악기 샘플은 별도 선택 시에만 요청합니다. 음원과 프로젝트는 서버에 업로드하지 않습니다.</footer></main>
-<script src="../dsp.js?v=2026122107"></script><script src="../studio_tracks.js?v=2026122107"></script><script src="../synth.js?v=2026122107"></script><script src="../score.js?v=2026122107"></script><script src="../ace-studio/production.js?v=2026122107"></script><script src="../ace-studio/piano.js?v=2026122107"></script><script src="../ace-studio/timeline.js?v=2026122107"></script><script src="../ace-studio/cubase.js?v=2026122107"></script><script src="../ace-studio/pro.js?v=2026122107"></script><script src="preview.js?v=2026122107"></script></body></html>
+<script src="../dsp.js?v=2026122107"></script><script src="../studio_tracks.js?v=2026122107"></script><script src="../synth.js?v=2026122107"></script><script src="../score.js?v=2026122107"></script><script src="../ace-studio/production.js?v=2026122107"></script><script src="../ace-studio/piano.js?v=2026122107"></script><script src="../ace-studio/timeline.js?v=2026122107"></script><script src="../ace-studio/cubase.js?v=2026122107"></script><script src="../ace-studio/pro.js?v=2026122107"></script><script src="preview.js?v=2026122107.1"></script></body></html>
