@@ -121,6 +121,14 @@ main[data-room=home] .hub-tabs button{min-height:66px;font-weight:700}
 #pc-exit{font-size:13px;color:#ffd2bb}
 #studio-home{margin-left:auto;margin-right:12px}
 @media(max-width:970px){.hub-tabs{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:600px){
+button:not([hidden]),select,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),summary{min-height:44px}
+select,textarea,input:not([type=range]){font-size:16px;max-width:100%;box-sizing:border-box}
+button,summary{touch-action:manipulation;white-space:normal;overflow-wrap:anywhere}
+.vc-grid{grid-template-columns:minmax(0,1fr)}
+.vc-grid>*,.panel label{min-width:0}
+audio{max-width:100%}
+}
 :root{--bg:#0b111b;--panel:#141f2e;--border:#2a3a4e;--accent:#75ebcf;--muted:#adbdcd}
 html{scroll-padding-top:20px}
 body{word-break:keep-all;overflow-wrap:anywhere}
@@ -236,7 +244,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <input type="range" id="pro-seek" min="0" max="1" value="0" step=".01" aria-label="재생 위치">
 <label class="mg-volume">재생 음량<input id="pro-monitor" type="range" min="0" max="100" value="100"><output id="pro-percent">100%</output><small>듣기에만 적용</small></label></div>
 <section id="tl-panel" hidden aria-label="멀티트랙 파형 편집">
-<h3>파형 편집 <span id="tl-follow">자동 따라가기 · 2026122107</span></h3>
+<h3>파형 편집 <span id="tl-follow">자동 따라가기 · 2026122108</span></h3>
 <div class="row"><select id="tl-track" aria-label="편집할 트랙"></select>
 <label class="check"><input type="checkbox" id="tl-move">트랙 이동 모드</label>
 <label>확대<select id="tl-zoom"><option value="1">전체</option><option value="2">2배</option><option value="4" selected>4배</option><option value="8">8배</option></select></label>
@@ -299,8 +307,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <details><summary>음원과 개인정보 · 베타 사용 범위</summary><p>웹 믹스와 보관함은 현재 브라우저에 저장됩니다. 브라우저 데이터를 지우거나 기기를 바꾸기 전에 프로젝트(.mgp)와 MIDI를 각각 파일로 저장하세요. PC 보관함은 따로 관리됩니다.</p><p>외부 작곡 서버를 선택하면 가사와 설정이 해당 서버로 전송되고 비용이 발생할 수 있습니다. 본인 또는 허락받은 가창자의 음성과 음원만 사용하세요. 유료 배포 전에는 모델과 음원의 이용 조건을 각각 확인하세요.</p></details>
 <div class="eyebrow">WINDOWS · x64</div>
 <h2>PC에서 AI 작곡과 보컬 변환까지</h2>
-<p>이전 버전을 사용 중이면 먼저 작업을 저장하고 ‘작업실 종료’를 누르세요. 설치할 때 바탕화면 실행 아이콘을 선택하거나 시작 메뉴에서 <strong>MelodyGongbang Preview 2026122107</strong>을 여세요. 기존 ACE-Step과 uv가 있으면 CPU 모드로 자동 연결됩니다.</p>
-<div class="row"><a class="linkbtn primary" href="./MelodyGongbang_Setup_x64.exe?v=2026122107" download>Windows 설치 파일 받기 ↓</a></div>
+<p>이전 버전을 사용 중이면 먼저 작업을 저장하고 ‘작업실 종료’를 누르세요. 설치할 때 바탕화면 실행 아이콘을 선택하거나 시작 메뉴에서 <strong>MelodyGongbang Preview 2026122108</strong>을 여세요. 기존 ACE-Step과 uv가 있으면 CPU 모드로 자동 연결됩니다.</p>
+<div class="row"><a class="linkbtn primary" href="./MelodyGongbang_Setup_x64.exe?v=2026122108" download>Windows 설치 파일 받기 ↓</a></div>
 <p>이미 설치했다면 바탕화면의 MelodyGongbang을 두 번 클릭하세요. PC 작업실이 자동으로 열립니다. 검은 창 없이 실행됩니다. 탭만 닫으면 서버가 남으므로 작업을 저장한 뒤 ‘작업실 종료’를 누르세요.</p>
 <p>Windows 10·11 x64용 미서명 시험판입니다. 게시자 확인 경고가 표시될 수 있습니다. 설치 전 출처와 파일 해시를 확인하세요.</p>
 <p>설치판 홈의 ‘업데이트 확인’을 누르면 공개된 버전 번호만 비교합니다. 새 설치판은 직접 설치하며, 작업 중에 프로그램을 교체하지 않습니다.</p>
@@ -309,11 +317,13 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 <li>프로그램을 열고 자동으로 뜨는 작업실에서 연결 상태를 확인하세요. 웹과 같은 첫 화면에서 원하는 메뉴를 누르세요. 열리지 않으면 설치 폴더의 OPEN.cmd로 오류를 확인하세요.</li>
 <li>‘AI 작곡’을 선택하세요. ‘작곡 준비’ 버튼이 보이면 눌러 모델을 불러오세요. 처음에는 수 GB를 내려받을 수 있습니다.</li></ol>
 <p>엔진이 없으면 편집 모드로 열립니다. 음원 편집만 하려면 이 페이지 상단의 ‘＋ 음원 열기’도 사용할 수 있습니다.</p></details>
+<details><summary>음원과 목소리 사용 권한</summary>
+<p>본인 또는 허락받은 가창자의 녹음만 사용하세요. 모델과 반주의 배포·수익화 조건을 각각 확인하세요. ChamMuse와 MDX-NET Main의 상업 이용 권한은 확인되지 않았습니다. <a href="https://github.com/gegujang/melody-gongbang/blob/main/deployment/RIGHTS.md">모델별 확인 사항</a></p></details>
 <details><summary>설치 요건과 파일 확인</summary>
 <p>편집에는 uv 또는 Python 3 실행기가 필요합니다. AI 작곡에는 uv와 ACE-Step 1.5, 음성 변환에는 Applio가 별도로 필요합니다. 엔진과 모델은 설치 파일에 포함되지 않습니다. Windows 실기 검증은 진행 전입니다.</p>
-<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122107입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴 항목, 같은 버전의 바탕화면 아이콘을 삭제하세요.</p>
-<code>SHA-256<br>fac471c7a90cedc206b5c7a7d56670ce40bf5ce8c46820b1dba3cf7e777c8675</code>
+<p>설치 위치는 사용자 폴더 아래 AppData → Local → MelodyGongbang → StudioPC → Preview-2026122108입니다. 제거할 때는 프로그램을 종료하고 해당 버전 폴더와 시작 메뉴 항목, 같은 버전의 바탕화면 아이콘을 삭제하세요.</p>
+<code>SHA-256<br>79a5491d073d95371084d420eed11990803a819863be379c6aedca7e90de9fd9</code>
 </details>
 </section>
 <footer>공개 시험판 · 회원가입 및 결제 없음 · 본인 소유 또는 사용을 허락받은 음원만 편집하세요. 외부 악기 샘플은 별도 선택 시에만 요청합니다. 음원과 프로젝트는 서버에 업로드하지 않습니다.</footer></main>
-<script src="../dsp.js?v=2026122107"></script><script src="../studio_tracks.js?v=2026122107"></script><script src="../synth.js?v=2026122107"></script><script src="../score.js?v=2026122107"></script><script src="../ace-studio/production.js?v=2026122107"></script><script src="../ace-studio/piano.js?v=2026122107"></script><script src="../ace-studio/timeline.js?v=2026122107"></script><script src="../ace-studio/cubase.js?v=2026122107"></script><script src="../ace-studio/pro.js?v=2026122107"></script><script src="preview.js?v=2026122107.1"></script></body></html>
+<script src="../dsp.js?v=2026122108"></script><script src="../studio_tracks.js?v=2026122108"></script><script src="../synth.js?v=2026122108"></script><script src="../score.js?v=2026122108"></script><script src="../ace-studio/production.js?v=2026122108"></script><script src="../ace-studio/piano.js?v=2026122108"></script><script src="../ace-studio/timeline.js?v=2026122108"></script><script src="../ace-studio/cubase.js?v=2026122108"></script><script src="../ace-studio/pro.js?v=2026122108"></script><script src="preview.js?v=2026122108.1"></script></body></html>

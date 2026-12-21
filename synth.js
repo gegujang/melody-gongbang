@@ -337,14 +337,28 @@ const Synth = (() => {
             break;
           case 'rockballad': {
             const full = section === 'chorus' || section === 'interlude' || section === 'normal';
-            if (on('piano')) { add('piano', qq, 0.5, v[beat % v.length] + 12, 74); add('piano', qq + 0.5, 0.48, v[(beat + 1) % v.length] + 12, 65); }
+            if (on('piano')) {
+              const next = voice(chordAt(qq + 0.5 * beatQ),55);
+              const accent = isBarStart || half || changed;
+              add('piano', qq, 0.47, v[beat % v.length] + 12, accent ? 78 : 65);
+              if (full || accent || section==='build')
+                add('piano', qq + 0.5, 0.45, next[(beat + 1) % next.length] + 12, full ? 62 : 54);
+            }
             if (on('bass')) { add('bass', qq, full ? 0.45 : 0.92, bassP, 98); if (full) add('bass', qq + 0.5, 0.43, beat % 2 ? fifth : bassP, 83); }
             if (on('eguitar')) {
               if (full) { add('eguitar', qq, 0.48, bassP + 24, 91); add('eguitar', qq + 0.02, 0.45, fifth + 24, 85); }
               else if (isBarStart || half || changed) v.forEach((p, i) => add('eguitar', qq + i * 0.02, 1.5, p + 12, 57));
             }
             if (on('strings') && (isBarStart || changed)) v.forEach(p => add('strings', qq, barBeats - beat, p + 12, full ? 62 : 49));
-            if (on('guitar')) v.forEach((p, i) => add('guitar', qq + i * 0.025, 0.84, p + 12, 61));
+            if (on('guitar')) {
+              // Leave room for the verse. Answer the backbeat with a light upstroke.
+              const accent = isBarStart || half || changed;
+              const answer = full && beat % 2 === 1 && qq + beatQ * 0.5 < end;
+              if (accent || full) v.forEach((p, i) =>
+                add('guitar', qq + i * 0.022, answer ? 0.36 : 0.84, p + 12, accent ? 69 : 54));
+              if (answer) voice(chordAt(qq + beatQ * 0.5),55).slice(-3).reverse().forEach((p,i) =>
+                add('guitar', qq + 0.5 + i * 0.018, 0.32, p + 12, 45, false));
+            }
             break;
           }
           case 'trot':
@@ -715,4 +729,5 @@ const Synth = (() => {
   }
   return { INSTR, STYLES, arrange, sustainLoop, renderAccomp, renderAccompFast, clickBuffer, renderGuideVoice, record, micSupport, loadInstrument };
 })();
+
 

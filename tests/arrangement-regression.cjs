@@ -88,3 +88,12 @@ assert.equal(synth.sustainLoop('strings',{builtin:false},mockBuf,1,6),null);
 const loop=synth.sustainLoop('strings',{builtin:true},mockBuf,1,6);
 assert.ok(loop.start>0&&loop.end<mockBuf.duration*mockBuf.sampleRate&&loop.fade>0&&loop.end-loop.start>loop.fade*2);
 assert.equal(synth.sustainLoop('guitar',{builtin:true},mockBuf,1,6),null);
+
+const dynamics=synth.arrange({...sc,lengthQ:8,meter:4,beatType:4,measureStarts:[0,4],
+ sections:[{q4:0,label:'Verse'},{q4:4,label:'Chorus'}],chords:[{q4:0,root:0,q:'maj'}]},
+ {style:'rockballad',countInBars:0,inst:{piano:true,guitar:true}});
+for(const name of ['piano','guitar']){
+ const notes=dynamics.ev.filter(e=>e.inst===name);
+ const verse=notes.filter(e=>e.t<4*dynamics.spq-0.01);
+ assert(verse.length>0 && verse.length<notes.length/2);
+}

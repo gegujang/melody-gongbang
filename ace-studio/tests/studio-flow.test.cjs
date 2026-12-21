@@ -3,6 +3,7 @@ const fs=require('fs'),vm=require('vm');
 const js=fs.readFileSync(__dirname+'/../studio.js','utf8');
 const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 const elements={}, blobs=new Map();
+let interrupted=false;
 let blobSeq=0,job=0,lastDownload,clipboard;
 class El{
  constructor(tag='div'){this.tagName=tag;this.children=[];this.events={};this.dataset={};this.attrs={};this.value='';this.hidden=false;this.paused=true;this.className='';this.textContent='';this.classList={toggle:(k,b)=>{this[k]=b}};}
@@ -33,6 +34,7 @@ const context={document:{getElementById:k=>elements[k],querySelector:()=>new El(
  if(p.endsWith('/health'))return response({code:200,data:{models_initialized:true,loaded_model:'acestep-v15-turbo'}});
  if(p.endsWith('/v1/models'))return response({object:'list',data:[]});
  if(p.endsWith('/release_task'))return response({code:200,data:{task_id:'job'+(++job)}});
+ if(p.endsWith('/query_result')&&!interrupted){interrupted=true;throw new TypeError('network');}
  if(p.endsWith('/query_result'))return response({code:200,data:[{task_id:JSON.parse(opts.body).task_id_list[0],status:1,result:[{file:'/v1/audio?path=abc',dit_model:'acestep-v15-turbo',metas:{bpm:70,keyscale:'G Major'}}]}]});
  if(p.endsWith('/v1/audio'))return {ok:true,blob:async()=>new Blob(['test'])};
  throw Error('unexpected request '+url);
@@ -132,7 +134,7 @@ function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
  await elements.connect.onclick();failWrites=true;
  await elements.song.onsubmit({preventDefault(){}});
  assert.equal(database.size,1);assert.equal(elements.resultCount.textContent,'2곡');assert.match(elements.libraryStatus.textContent,/1곡 미저장/);
- const before=job;elements['flow-enabled'].checked=true;
+ assert(interrupted);const before=job;elements['flow-enabled'].checked=true;
  elements['flow-frame'].contentWindow={reserveLocalMix(){throw Error('missing models');}};
  await elements.song.onsubmit({preventDefault(){}});assert.equal(job,before);
  let handed=false,released=false;
