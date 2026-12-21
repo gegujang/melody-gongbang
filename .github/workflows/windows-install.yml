@@ -5,6 +5,8 @@ on:
       - 'preview/MelodyGongbang_Setup_x64.exe'
       - 'packaging/windows_ci.py'
       - 'packaging/check-signature.ps1'
+      - 'packaging/sign-candidate.ps1'
+      - 'packaging/test-signing.ps1'
       - '.github/workflows/windows-install.yml'
 permissions:
   contents: read
@@ -20,5 +22,6 @@ jobs:
         with:
           python-version: '3.11'
       - run: ./packaging/check-signature.ps1 -Preview
+      - run: ./packaging/test-signing.ps1
       - run: python -X utf8 packaging/windows_ci.py
       - run: python -X utf8 ace-studio/tests/test_install.py
