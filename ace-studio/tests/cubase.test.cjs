@@ -50,3 +50,9 @@ assert.throws(()=>C.manifest(m,'task',stems,a.map(x=>({...x,url:a[0].url}))));
  assert((await StudioTracks.zipStore(C.guides(r,'test','test'))).size>250);
  console.log('PASS: 2/4/6 stem mapping, invalid paths, C/G chord guide, A4, MIDI, ZIP');
 })().catch(e=>{console.error(e);process.exitCode=1});
+{
+ const part=notes=>[{name:'Piano',notes}];
+ const note=(on,off,velocity)=>({on,off,pitch:60,velocity});
+ assert.deepEqual(C.midi(70,part([note(.5,1.5,80),note(0,1,90),note(0,.2,140)]),2),
+                  C.midi(70,part([note(0,.5,127),note(.5,1.5,80)]),2));
+}

@@ -22,10 +22,25 @@ const CubaseExport=(()=>{
     parts.forEach(({name,notes,channel,program,pan,volume,reverb},index)=>{
       const ch=channel??index;
       const text=encode(name),events=[[0,255,3,...vlq(text.length),...text]];
+      const byPitch=new Map();
       for(const {on,off,pitch,velocity=76} of notes){
         if(!Number.isFinite(on+off+pitch)||pitch<0||pitch>127||off<=on||on>=duration)continue;
         const a=ticks(Math.max(0,on)),b=ticks(Math.min(duration,off));
-        if(b>a)events.push([a,144+ch,Math.round(pitch),velocity],[b,128+ch,Math.round(pitch),0]);
+        if(b<=a)continue;
+        const key=Math.round(pitch);
+        if(!byPitch.has(key))byPitch.set(key,[]);
+        byPitch.get(key).push({a,b,v:Number.isFinite(velocity)?Math.max(1,Math.min(127,Math.round(velocity))):76});
+      }
+      // Finish an earlier note before retriggering the same key in a DAW.
+      for(const [key,group] of byPitch){
+        group.sort((x,y)=>x.a-y.a);
+        for(let i=0;i<group.length;i++){
+          const note=group[i];
+          while(group[i+1]?.a===note.a){
+            const other=group[++i];note.v=Math.max(note.v,other.v);note.b=Math.max(note.b,other.b);
+          }
+          events.push([note.a,144+ch,key,note.v],[Math.min(note.b,group[i+1]?.a??note.b),128+ch,key,0]);
+        }
       }
       // Track name precedes time-zero notes.
       const first=events.shift();events.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const setup=[];
