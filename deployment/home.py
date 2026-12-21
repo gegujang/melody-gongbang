@@ -16,5 +16,5 @@ page="""<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="v
 <link rel="canonical" href="https://melodygongbang.com/">
 <meta name="description" content="노래 파일로 악보와 반주를 만들고 AI 작곡, 보컬 변환, 믹싱과 마스터링을 시작하세요.">
 <style>*{box-sizing:border-box}body{margin:0}#mg-home #mg-open{display:inline-block;color:#123c32}
-"""+css+'</style></head><body>'+home+'<div class="mg-bottom"><a href="https://gegujang.github.io/melody-gongbang/help/">문의 자동응답</a> <a href="https://gegujang.github.io/melody-gongbang/legal/">이용약관·개인정보 처리 안내</a>저장한 곡을 계속 사용할 수 있도록 편집기는 기존 작업실 주소에서 열립니다.</div></div></div></body></html>'
+"""+css+'</style></head><body>'+home+'<div class="mg-bottom"><a href="https://gegujang.github.io/melody-gongbang/help/">문의 자동응답</a> <a href="https://gegujang.github.io/melody-gongbang/help/#report">오류 신고</a> <a href="https://gegujang.github.io/melody-gongbang/legal/">이용약관·개인정보 처리 안내</a>저장한 곡을 계속 사용할 수 있도록 편집기는 기존 작업실 주소에서 열립니다.</div></div></div></body></html>'
 (root/'deployment/home.html').write_text(page+'\n')

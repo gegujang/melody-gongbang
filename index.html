@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Music&family=Noto+Sans+KR:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="home.css?v=2026122109">
+<link rel="stylesheet" href="home.css?v=2026122201">
 </head><body>
 <!-- home-start -->
 <script>document.body.classList.add('mg-front')</script>
@@ -33,7 +33,7 @@
           <p id="mg-check" role="status"></p>
           <div id="mg-launch">
             <button type="button" id="mg-retry">PC 작업실 연결하기</button>
-            <a class="mg-back" href="./preview/?v=2026122109#install">Windows 설치 안내 →</a>
+            <a class="mg-back" href="./preview/?v=2026122201#install">Windows 설치 안내 →</a>
             <p>바탕화면의 <strong>MelodyGongbang</strong> 아이콘을 두 번 클릭하세요.<br>작업실이 브라우저에서 자동으로 열립니다. 이미 열려 있다면 그 창으로 이동하세요.</p>
             <div id="mg-compose">
               <div class="mg-steps">AI 작곡 → 가사와 장르 입력 → AI 작곡 시작</div>
@@ -47,7 +47,7 @@
             <p>이 브라우저에서 저장한 작업을 이어서 시작하세요.</p>
             <div class="mg-choices">
               <a class="mg-action" href="#library">저장한 노래 찾기 <span>제목 · 가사 · 프롬프트 검색 →</span></a>
-              <a class="mg-action" href="./preview/?v=2026122109#locker">믹스 프로젝트 열기 <span>트랙 편집 · 즐겨찾기 · 휴지통 →</span></a>
+              <a class="mg-action" href="./preview/?v=2026122201#locker">믹스 프로젝트 열기 <span>트랙 편집 · 즐겨찾기 · 휴지통 →</span></a>
             </div>
             <a href="#songs" id="mg-local-songs" class="mg-back">PC에 저장한 내 음악 열기 →</a><small>PC 보관함은 설치판을 실행한 뒤 이용하세요.</small>
           </div>
@@ -56,7 +56,7 @@
       <details id="mg-setup">
         <summary>바탕화면에 아이콘이 없거나 작업실이 열리지 않나요?</summary>
         <p>Windows 키를 누르고 <strong>MelodyGongbang</strong>을 검색해 실행하세요. 새 설치판은 검은 창 없이 실행됩니다. 작업을 마치면 ‘작업실 종료’를 누르세요. 검색 결과가 없으면 아래 설치 안내를 확인하세요.</p>
-        <a href="./preview/?v=2026122109#install">Windows 설치 안내 →</a>
+        <a href="./preview/?v=2026122201#install">Windows 설치 안내 →</a>
         <div id="mg-engine"><p>내 PC에서 작곡하려면 ACE-Step 1.5와 모델이 필요합니다.</p><a href="./ace-studio/">고급 설정 · 작곡 엔진 직접 연결 →</a></div>
         <div id="mg-training"><p>목소리를 바꾸려면 Applio와 학습된 음성 모델이 필요합니다.</p><p>모델을 만들려면 PC 작업실에서 곡을 선택한 뒤 ‘목소리 대체 → 녹음 · 모델 학습’을 누르세요.</p></div>
       </details>
@@ -84,33 +84,39 @@
         </g>
       </svg>
     </div>
+    <details class="mg-first"><summary>처음이세요? 원하는 결과로 시작하기</summary>
+      <p><b>내 노래를 악보로</b>　악보 만들기 → 파일 선택 → 악보 저장</p>
+      <p><b>가사로 새 노래 만들기</b>　PC 작업실 → AI 작곡 → 가사와 스타일 입력</p>
+      <p><b>내 목소리로 부르기</b>　PC와 Applio 실행 → 목소리 대체 → 보컬과 반주 합성</p>
+      <p><b>큐베이스에서 편곡하기</b>　자동 편곡 → 악기별 MIDI 저장 → Cubase에서 열기</p>
+    </details>
     <div class="mg-heading"><h2 tabindex="-1" id="mg-tasks">어떤 작업을 할까요?</h2><a href="#help">처음 사용 안내 →</a></div>
     <div class="mg-grid">
       <a href="#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small>PC 엔진 필요</small></a>
       <a href="#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><span>노래에서 멜로디와 코드 찾기</span><small>웹에서 바로</small></a>
       <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡</strong><span>악보나 MIDI로 악기 반주 만들기</span><small>웹에서 바로</small></a>
       <a href="#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small>PC · Applio 필요</small></a>
-      <a href="./preview/?v=2026122109"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>파형 편집 · 트랙 이동 · 음량 조절</span><small>웹에서 바로</small></a>
+      <a href="./preview/?v=2026122201"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>파형 편집 · 트랙 이동 · 음량 조절</span><small>웹에서 바로</small></a>
       <a href="#player"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><strong>반주기</strong><span>키와 빠르기를 맞춰 노래 연습</span><small>웹에서 바로</small></a>
       <a href="#songs"><svg viewBox="0 0 24 24"><path d="M3 6V4h7l3 3h8v13H3zM3 10h18"/></svg><strong>내 음악</strong><span>저장한 곡이나 편집 프로젝트 열기</span><small>이 브라우저</small></a>
-      <a href="./preview/?v=2026122109#install"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><strong>PC 버전 설치</strong><span>설치 파일과 실행 방법 확인</span><small>Windows</small></a>
+      <a href="./preview/?v=2026122201#install"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><strong>PC 버전 설치</strong><span>설치 파일과 실행 방법 확인</span><small>Windows</small></a>
     </div>
-    <div class="mg-bottom"><a href="./help/">문의 자동응답</a> <a href="./legal/">이용약관·개인정보 처리 안내</a><a href="./guide/">전체 사용법</a><a href="#mix">간편 믹스</a><span>멜로디공방 · 공개 시험판</span><a href="./original/">이전 버전</a></div>
+    <div class="mg-bottom"><a href="./help/">문의 자동응답</a> <a href="./help/#report">오류 신고</a> <a href="./legal/">이용약관·개인정보 처리 안내</a><a href="./guide/">전체 사용법</a><a href="#mix">간편 믹스</a><span>멜로디공방 · 공개 시험판</span><a href="./original/">이전 버전</a></div>
   </div>
 </div>
 <dialog id="mg-guide" aria-labelledby="mg-dialog-title">
   <form method="dialog"><button aria-label="닫기">×</button></form>
   <h2 id="mg-dialog-title"></h2><p id="mg-desc"></p>
 <section id="mg-start" hidden>
-  <a class="mg-demo" href="./preview/?v=2026122109#wave-demo"><b>음원 없이 파형 편집 체험하기 →</b><br>‘예제로 파형 따라가기 체험’을 누르고 재생하세요.</a>
+  <a class="mg-demo" href="./preview/?v=2026122201#wave-demo"><b>음원 없이 파형 편집 체험하기 →</b><br>‘예제로 파형 따라가기 체험’을 누르고 재생하세요.</a>
   <details name="mg-intro"><summary>노래로 악보 만들기</summary><ol><li>MP3·WAV 등 노래 파일을 준비하세요.</li><li>‘노래 파일’을 선택하고 ‘악보 만들기’를 누르세요. 처음에는 AI 모델을 내려받습니다.</li><li>음표와 코드를 확인한 뒤 ‘MusicXML 저장’을 누르세요.</li></ol><a class="mg-go" href="#score">악보 만들기 열기</a></details>
-  <details name="mg-intro"><summary>보컬과 반주 믹싱하기</summary><ol><li>같은 곡의 보컬과 반주 파일을 준비하세요. 완성곡 한 파일도 열 수 있어요.</li><li>‘＋ 음원 열기’로 파일을 고르고 ‘재생’을 누르세요. 노란 선이 가운데에 오면 파형이 움직입니다.</li><li>‘선택 트랙 음량’을 맞추고 ‘마스터 WAV 만들기’ 후 ‘WAV 저장’을 누르세요. 다시 편집하려면 프로젝트도 저장하세요.</li></ol><a class="mg-go" href="./preview/?v=2026122109">믹싱·마스터링 열기</a></details>
+  <details name="mg-intro"><summary>보컬과 반주 믹싱하기</summary><ol><li>같은 곡의 보컬과 반주 파일을 준비하세요. 완성곡 한 파일도 열 수 있어요.</li><li>‘＋ 음원 열기’로 파일을 고르고 ‘재생’을 누르세요. 노란 선이 가운데에 오면 파형이 움직입니다.</li><li>‘선택 트랙 음량’을 맞추고 ‘마스터 WAV 만들기’ 후 ‘WAV 저장’을 누르세요. 다시 편집하려면 프로젝트도 저장하세요.</li></ol><a class="mg-go" href="./preview/?v=2026122201">믹싱·마스터링 열기</a></details>
   <details name="mg-intro"><summary>악보로 반주 만들기</summary><ol><li>MusicXML·MXL·MIDI 파일을 준비하세요.</li><li>‘악보 파일 고르기’에서 파일을 열고 스타일과 빠르기를 정하세요.</li><li>‘반주 만들기’를 누르고 ‘반주 듣기’로 확인하세요.</li></ol><a class="mg-go" href="#arrange">자동 편곡 열기</a></details>
   <details name="mg-intro"><summary>반주에 맞춰 노래하기</summary><ol><li>노래나 반주(MR) 파일을 준비하세요.</li><li>‘노래 / MR 파일 고르기’에서 선택하고 ‘분석하고 반주기 열기’를 누르세요.</li><li>키와 빠르기를 맞춰 연습하고 필요하면 바뀐 반주를 WAV로 저장하세요.</li></ol><a class="mg-go" href="#player">반주기 열기</a></details>
   <details name="mg-intro"><summary>가사로 AI 작곡하기</summary><ol><li>PC 작업실과 ACE-Step 엔진을 실행하세요. 처음이라면 PC 설치 안내부터 확인하세요.</li><li>PC 작업실에서 ‘AI 작곡’을 누르고 가사와 원하는 장르를 입력하세요.</li><li>작곡을 시작한 뒤 결과를 듣고 원하는 곡을 WAV로 저장하세요.</li></ol><a class="mg-go" href="#compose">AI 작곡으로 이동</a></details>
   <details name="mg-intro"><summary>내 목소리로 바꾸기</summary><ol><li>본인 또는 허락받은 가창자의 음성 모델과 사용 권한이 있는 곡을 준비하세요.</li><li>Applio와 PC 작업실을 실행하고 곡을 선택한 뒤 ‘목소리 대체’를 누르세요.</li><li>모델을 선택하고 보컬을 변환한 뒤 반주와 함께 들어 보세요.</li></ol><a class="mg-go" href="#voice">목소리 대체로 이동</a></details>
   <details name="mg-intro"><summary>저장한 곡 다시 열기</summary><ol><li>저장할 때 사용한 기기와 브라우저를 열어 주세요.</li><li>보관한 노래는 웹 보관함에서, 믹스는 저장한 믹스 프로젝트에서 선택하세요.</li><li>PC 설치판에서 만든 곡은 PC 작업실의 ‘내 곡’에서 찾으세요.</li></ol><a class="mg-go" href="#songs">내 음악 열기</a></details>
-  <details name="mg-intro"><summary>Windows에 설치하기</summary><ol><li>Windows 10·11 64비트 PC에서 설치 요건을 확인하세요. 편집에는 uv 또는 Python 3 실행기가 필요합니다.</li><li>‘Windows 설치 파일 받기’를 누르세요. 미서명 시험판이므로 설치 전 파일 출처와 해시를 확인하세요.</li><li>설치 후 시작 메뉴에서 ‘MelodyGongbang Preview’를 여세요. ACE-Step과 Applio는 별도 설치입니다.</li></ol><a class="mg-go" href="./preview/?v=2026122109#install">PC 설치 안내 열기</a></details>
+  <details name="mg-intro"><summary>Windows에 설치하기</summary><ol><li>Windows 10·11 64비트 PC에서 설치 요건을 확인하세요. 편집에는 uv 또는 Python 3 실행기가 필요합니다.</li><li>‘Windows 설치 파일 받기’를 누르세요. 미서명 시험판이므로 설치 전 파일 출처와 해시를 확인하세요.</li><li>설치 후 시작 메뉴에서 ‘MelodyGongbang Preview’를 여세요. ACE-Step과 Applio는 별도 설치입니다.</li></ol><a class="mg-go" href="./preview/?v=2026122201#install">PC 설치 안내 열기</a></details>
 </section>
 </dialog>
 
@@ -118,7 +124,7 @@
 <!-- home-end -->
 
 <noscript>음악 작업실을 사용하려면 브라우저에서 자바스크립트를 켜세요.</noscript>
-<header><!-- home-return --><a id="mg-return" href="#home">← 홈</a><!-- /home-return --><h1>🎼 멜로디공방 <small style="font-size:.55em;opacity:.85">작업실</small></h1><span class="sub">노래 파일로 악보·반주·믹스를 만드는 작업실</span><a class="btn" href="./preview/?v=2026122109#install" style="text-decoration:none;font-size:.88rem;padding:7px 12px;background:#83f4d5;color:#12312d;border-color:#83f4d5">PC 설치</a><a class="btn" href="./original/" style="text-decoration:none;font-size:.85rem;padding:6px 10px" title="당초 모델(v1) 열기">📁 당초 모델(v1)</a><a class="btn" href="./ace-studio/" style="text-decoration:none;font-size:.85rem;padding:6px 10px">AI 작곡 · ACE-Step</a><a class="btn" href="./ace-studio/voice.html" style="text-decoration:none;font-size:.85rem;padding:6px 10px;color:#fff;background:#0f766e;border-color:#0f766e" title="개인 목소리 학습 및 보컬 대체 안내">개인 AI 보컬 · 목소리 대체</a><span class="env" id="envBadge">확인 중…</span></header>
+<header><!-- home-return --><a id="mg-return" href="#home">← 홈</a><!-- /home-return --><h1>🎼 멜로디공방 <small style="font-size:.55em;opacity:.85">작업실</small></h1><span class="sub">노래 파일로 악보·반주·믹스를 만드는 작업실</span><a class="btn" href="./preview/?v=2026122201#install" style="text-decoration:none;font-size:.88rem;padding:7px 12px;background:#83f4d5;color:#12312d;border-color:#83f4d5">PC 설치</a><a class="btn" href="./original/" style="text-decoration:none;font-size:.85rem;padding:6px 10px" title="당초 모델(v1) 열기">📁 당초 모델(v1)</a><a class="btn" href="./ace-studio/" style="text-decoration:none;font-size:.85rem;padding:6px 10px">AI 작곡 · ACE-Step</a><a class="btn" href="./ace-studio/voice.html" style="text-decoration:none;font-size:.85rem;padding:6px 10px;color:#fff;background:#0f766e;border-color:#0f766e" title="개인 목소리 학습 및 보컬 대체 안내">개인 AI 보컬 · 목소리 대체</a><span class="env" id="envBadge">확인 중…</span></header>
 <nav id="tabs">
   <button data-tab="t1" class="on">① 노래 → 악보</button>
   <button data-tab="t2">② 간편 믹스</button>
@@ -209,7 +215,7 @@
 <!-- ② 간편 믹스 -->
 <section class="tab" id="t2">
   <h2>② 간편 믹스</h2>
-  <!-- home-start --><p><a href="preview/?v=2026122109" target="_blank" rel="noopener">멀티트랙 파형 편집 열기 ↗</a> · 재생 중 음량 조절과 트랙 이동은 새 창에서 음원을 열어 사용하세요.</p><!-- home-end -->
+  <!-- home-start --><p><a href="preview/?v=2026122201" target="_blank" rel="noopener">멀티트랙 파형 편집 열기 ↗</a> · 재생 중 음량 조절과 트랙 이동은 새 창에서 음원을 열어 사용하세요.</p><!-- home-end -->
   <p class="lead">보컬과 반주(MR)를 섞고 음량을 맞춰요. 기본값: 보컬 +3 dB · 반주 −2 dB · −15 LUFS · 트루피크 −1 dBTP (클리핑 없음).</p>
   <div class="row">
     <label class="drop field" id="d2a"><input type="file" id="f2a" accept="audio/*,.mp3,.wav"><b>🎤 보컬 파일</b><span class="fname" id="f2an"></span></label>
@@ -478,12 +484,12 @@
 <script src="score.js"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
-<script src="synth.js?v=2026122109"></script>
+<script src="synth.js?v=2026122201"></script>
 <script src="sep.js"></script>
 <script src="annie_editor.js"></script>
 <script src="studio_tracks.js"></script>
 <script src="studio_recovery.js"></script>
 <script src="app.js"></script>
 <!-- home-start --><script src="library-link.js?v=2026122102"></script><!-- home-end -->
-<!-- home-start --><script src="home.js?v=2026122109"></script><!-- home-end -->
+<!-- home-start --><script src="home.js?v=2026122201"></script><!-- home-end -->
 </body></html>

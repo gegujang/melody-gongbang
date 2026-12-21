@@ -24,3 +24,10 @@ span{font-size:13px;color:#0b6559;background:#d9f6eb;padding:4px 9px;border-radi
 #contact{margin:14px 0 0}
 footer{margin:26px 0 45px}
 @media(max-width:520px){#choices button{width:100%}.actions button{flex:1}#ask{flex:2;padding-inline:10px}}
+#report h2{margin-top:0}
+select{display:block;width:100%;font:inherit;min-height:46px;border:1px solid #91aaa3;border-radius:10px;background:white;padding:8px;margin:6px 0 14px}
+#report label{font-size:16px}
+#prepare,#copy{background:#07645c;color:white;font-weight:700}
+#draft{background:#edf7f3;padding:14px;border-radius:12px}
+#email{display:inline-block;padding:12px}
+#notice{margin:10px 0;color:#15554c}

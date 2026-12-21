@@ -34,6 +34,10 @@ body.mg-front>header,body.mg-front>nav,body.mg-front>main,body.mg-front>footer{d
 .mg-grid :is([href="#compose"],[href="#voice"]) svg{background:#fff1de;color:#994922}
 .mg-bottom{border-top:1px solid #dce2d9;padding-top:18px;font-size:14px;color:#4a6058}
 .mg-bottom span{margin-right:auto}
+#mg-home .mg-first{border:1px solid #cbded5;border-radius:14px;padding:0 18px;background:#fff;color:#244941;line-height:1.65;word-break:keep-all}
+#mg-home .mg-first summary{padding:14px 0;font-size:16px;font-weight:700;color:#145249;cursor:pointer}
+#mg-home .mg-first p{margin:0 0 14px;font-size:15px}
+#mg-home .mg-first b{display:inline-block}
 #mg-guide{border:none;border-radius:22px;padding:30px;max-width:min(460px,92vw);background:white}
 #mg-guide::backdrop{background:#0e251fc2}
 #mg-guide form{float:right}

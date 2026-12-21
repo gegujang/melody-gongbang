@@ -39,3 +39,10 @@ self.onmessage({data:{vocal:[new Float32Array(22050)],backing:[new Float32Array(
 assert.equal(messages.at(-1).transfer.length,3);
 assert.equal(messages.at(-1).data.result.duration,.5);
 console.log('PASS: worker export of complete mix and two WAV stems');
+for(const rate of [44100,48000]){
+ const hiss=Float32Array.from({length:rate},(_,i)=>.12*Math.sin(i*2*Math.PI*4700/rate));
+ const error=x=>x.reduce((sum,y,i)=>sum+(y-hiss[i])**2,0);
+ const raw=error(shiftFormants([hiss],rate,-.8)[0]);
+ const soft=error(shiftFormants([hiss],rate,-.8,true)[0]);
+ assert(raw>0&&soft<.1*raw);
+}

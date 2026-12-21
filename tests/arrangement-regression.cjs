@@ -97,3 +97,9 @@ for(const name of ['piano','guitar']){
  const verse=notes.filter(e=>e.t<4*dynamics.spq-0.01);
  assert(verse.length>0 && verse.length<notes.length/2);
 }
+const sync=synth.arrange({...sc,lengthQ:4,meter:4,beatType:4,measureStarts:[0],
+ sections:[],chords:[{q4:0,root:0,q:''},{q4:1.5,root:7,q:''}]},
+ {style:'rockballad',inst:{strings:true},countInBars:0});
+const cut=1.5*sync.spq;
+assert(sync.ev.some(n=>Math.abs(n.t-cut)<1e-7));
+assert(sync.ev.every(n=>n.t>=cut-1e-7||n.t+n.d<=cut+1e-7));

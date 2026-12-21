@@ -349,7 +349,14 @@ const Synth = (() => {
               if (full) { add('eguitar', qq, 0.48, bassP + 24, 91); add('eguitar', qq + 0.02, 0.45, fifth + 24, 85); }
               else if (isBarStart || half || changed) v.forEach((p, i) => add('eguitar', qq + i * 0.02, 1.5, p + 12, 57));
             }
-            if (on('strings') && (isBarStart || changed)) v.forEach(p => add('strings', qq, barBeats - beat, p + 12, full ? 62 : 49));
+            if (on('strings') && isBarStart) {
+              // Rearticulate at the actual change, even between two beats.
+              const cuts=[qq,...new Set(chords.filter(x=>x.q4>qq && x.q4<end).map(x=>x.q4)),end];
+              for(let i=0;i+1<cuts.length;i++){
+                const at=cuts[i],limit=cuts[i+1];
+                voice(chordAt(at),55).forEach(p=>emit('strings',at,limit-at,p+12,(full?62:49)*gain,false,limit));
+              }
+            }
             if (on('guitar')) {
               // Leave room for the verse. Answer the backbeat with a light upstroke.
               const accent = isBarStart || half || changed;
