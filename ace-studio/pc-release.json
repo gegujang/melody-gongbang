@@ -1,12 +1,12 @@
 {
-  "version": 2026122105,
+  "version": 2026122106,
   "files": {
     "dsp.js": "4c9a2559887d4c245c21ea8a3953c7f44008a7da7a628d4dd1920bcd918da962",
     "mix.js": "d6618e658cd1abce0ea65542032bb6c5f1519e5a77debea5d67ef916061276c7",
     "studio_tracks.js": "46308e7ffa012652b10c7173372e13ef53390e26e8c9cb2613ef3e984da78fcc",
     "synth.js": "f8fb5686e588b951bc66c93fdf371fada2607faabdc30af5b667c6c11c2fb801",
     "score.js": "901730e2d3392b0a87b5aa23de57b21566d310edcd449a561ab7d0e05924b768",
-    "ace-studio/index.html": "6858ea4201cd19785c06f1461e580889008aba1052fb5d9c2bbee71e32f585e8",
+    "ace-studio/index.html": "2e8e44e1a0f3ba2bb5914568f21306ec7dfe1f576477e63ce2aa6c50d5cf231f",
     "ace-studio/voice.html": "6958bbf5b38196d402c2e387b71bf822538aa46b483a8e4aed00e9aceaf7bc22",
     "ace-studio/cloud.html": "af7b9db0b2aa573a5e47a3c02a180805c5308f0e45ceb2d2ea213090e58d5c1d",
     "ace-studio/piano.js": "5e861501233b7687b2ec6124e1bd0607a4dd94e7c600a6e76600982a36319953",
@@ -14,14 +14,14 @@
     "ace-studio/production.js": "784c5e58915d48450409ad3027c271c4949df0c60f538b036c0431eeb7292441",
     "ace-studio/pro.js": "6360c4454675ac49dd0b800e35e966a1079fd7471a6424ca39c4371293634c2e",
     "ace-studio/cubase.js": "eec619ac324136905ffb3cb8b7f4127a70e9fa5f1099239018a0bfb41f831597",
-    "ace-studio/studio.js": "7f44ff91c657c017388be36402f0848933d32bdfc937c2bd616eacdc6203b181",
+    "ace-studio/studio.js": "12bc7b2d28f5d6b3fcfa7e52c5028c7678f09a4c9ec82fd4f7b1a21adc59e72e",
     "ace-studio/voice.js": "ca5ebdeda740f583cd6618a194f8232324dab5b503c51bc5feae6630ed4a2b64",
     "ace-studio/cloud.js": "b824ef25cc1764d02c2393bd4e43f694887aa95620960aad15d5ebaaa169ed8d",
     "ace-studio/pitch.js": "861d793f4e6b300f53dee489d24c666e93969df6fd7f5f81c42edbadd772f921",
-    "ace-studio/local_bridge.py": "bbbfe73b8bb4acac55ce61ad1b995f0faa8bc7f1d5876675b7a240161a7e9816",
+    "ace-studio/local_bridge.py": "4d749473bc3f3a19d1a9b74a9ffa8c5a4d97456b8e2348eeaa15216445fcc5be",
     "ace-studio/training.py": "58868727709b6cbcf7a59af6c9885edcf4981f13bca6f5e543aceb75da663c0d",
     "ace-studio/start-windows.bat": "463c56edb5b892bee92786d72d6b2b9b3ac31b2111a2b5bd80dfd3b9bf1adaaf",
-    "ace-studio/start-windows-cpu.bat": "726d0de454b082912bb9c7b58560b4b1a539099171b35edfe1dc03b77ed9c6c7",
+    "ace-studio/start-windows-cpu.bat": "340480bec7204ce7c12fb98e5335b6ef74cd43a7f7952c4d75db6fc602fb065e",
     "ace-studio/start-voice-engine.bat": "eaa334e27b10cfdbe9fcde55cfa06d444871984b0e992bb5bf5250047a2d8377",
     "ace-studio/pc_install.py": "9b0375ecc8bf48a39b690a90cc3afe9910b6bf8237ff58898c7609d623be4bce"
   }

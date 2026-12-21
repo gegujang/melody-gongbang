@@ -21,8 +21,17 @@ with patch.object(m,'engine_state',return_value='free'),patch.object(m,'os') as 
     os.name='nt'
     assert m.prepare_engine(False)=='editor'
     assert m.prepare_engine(True)=='starting'
-    assert pop.call_args.args[0]==['uv.exe','run','acestep-api']
+    assert pop.call_args.args[0]==['uv.exe','run','acestep-api','--host','127.0.0.1','--port','8001']
     assert pop.call_args.kwargs['creationflags']==134217728
+    # Reuse a slow starter. A genuine collision gets a new loopback port.
+    with patch.object(m.time,'sleep'),patch.object(m,'engine_state',side_effect=['conflict','online']):
+        assert m.prepare_engine(True)=='online' and pop.call_count==1
+    with patch.object(m.time,'sleep'),patch.object(m,'engine_state',return_value='conflict'):
+        assert m.prepare_engine(True)=='starting'
+        assert m.engine_port!=8001 and pop.call_args.args[0][-1]==str(m.engine_port)
+        assert pop.call_args.kwargs['env']['ACESTEP_API_PORT']==str(m.engine_port)
+        assert m.UPSTREAM=='http://127.0.0.1:'+str(m.engine_port)
+    m.set_port(8001)
     m.owned_engine=None
     pop.side_effect=OSError('mock')
     assert m.prepare_engine(True)=='failed'
@@ -32,13 +41,13 @@ with patch.object(m,'StudioServer',side_effect=OSError),patch.object(m,'own_stud
     browser.assert_not_called();eng.assert_not_called()
     own.return_value=True
     assert m.run_studio(True)==0
-    browser.assert_called_once_with('http://127.0.0.1:8765/?engine=online')
+    browser.assert_called_once_with('http://127.0.0.1:8765/')
 for mode in ['online','conflict']:
     with patch.object(m,'StudioServer') as server,patch.object(m,'engine_state',return_value=mode),patch.object(m.subprocess,'Popen') as pop,patch.object(m.webbrowser,'open') as browser:
         assert m.run_studio(True)==0
         pop.assert_not_called()
         server.return_value.server_close.assert_called_once()
-        browser.assert_called_once_with('http://127.0.0.1:8765/?engine='+mode)
+        browser.assert_called_once_with('http://127.0.0.1:8765/')
 bat=(m.ROOT/'start-windows-cpu.bat').read_text()
 for setting in ['ACESTEP_DEVICE=cpu','ACESTEP_DTYPE=float32','ACESTEP_INIT_LLM=false','ACESTEP_GENERATION_TIMEOUT=7200','ACESTEP_CONFIG_PATH=acestep-v15-turbo']:
     assert setting in bat
@@ -61,6 +70,11 @@ with m.StudioServer(('127.0.0.1',0),m.Handler) as srv:
     assert request('GET','/studio-ready',site)==(200,site,b'MelodyGongbang/1')
     assert request('GET','/studio-ready','https://other.invalid')[0]==403
     assert request('GET','/api/health',site)[0]==403
+    assert request('GET','/studio-state',site,{'X-Melody-State':'1'})[0]==403
+    assert request('GET','/studio-state','http://'+m.HOST,{'X-Melody-State':'1'})[0]==200
+    with patch.object(m,'engine_state',return_value='conflict'),patch.object(m.VOICE_OPENER,'open') as relay:
+        assert request('GET','/api/v1/models','http://'+m.HOST)[0]==503
+        relay.assert_not_called()
     assert request('POST','/studio-exit',site,{'X-Melody-Exit':'1'})[0]==403
     assert request('POST','/studio-exit','http://'+m.HOST)[0]==403
     assert request('POST','/studio-exit','http://'+m.HOST,{'X-Melody-Exit':'1'})[0]==200

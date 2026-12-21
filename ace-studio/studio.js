@@ -805,11 +805,26 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     }catch(err){if(!signal.aborted)status('progress',(originalReady?'원곡은 생성 결과에 있습니다. ':'생성 실패 · ')+err.message,true);refreshResults();}finally{task?.release();chain.disabled=false;controller=null;busy=false;buttons();}};
   buttons();
   async function autoConnect(){
-    if(!onPC||!location.search)return;
-    const mode=new URL(location.origin+'/'+location.search).searchParams.get('engine');
-    if(!mode)return;
+    if(!onPC)return;
     const id=++startupEpoch;
-    const hint=msg=>{$('engine-startup').hidden=false;status('engine-startup',msg);};
+    let mode=location.search?new URL(location.origin+'/'+location.search).searchParams.get('engine'):null;
+    let port=8001;
+    if(!mode||mode==='conflict'||mode==='starting'){
+      try{
+        const res=await fetch('/studio-state',{headers:{'X-Melody-State':'1'},cache:'no-store',redirect:'error'});
+        if(res.ok){
+          const state=await res.json();
+          if(state.mode){mode=state.mode;port=state.port;}
+        }
+      }catch{}
+    }
+    if(id!==startupEpoch||!mode)return;
+    if(typeof history!=='undefined'&&location.search)history.replaceState(null,'','/'+location.hash);
+    const hint=msg=>{
+      const label=(port!==8001?'자동 연결 포트 '+port+' · ':'')+msg;
+      $('engine-startup').hidden=false;status('engine-startup',label);
+      $('pc-state').textContent=label;
+    };
     if(mode==='editor')return hint('편집 모드 · AI 작곡에는 uv와 ACE-Step 설치가 필요합니다. 음원 편집은 바로 할 수 있어요.');
     if(mode==='conflict')return hint('8001 포트에서 ACE-Step을 확인하지 못했습니다. 실행 중인 엔진을 확인한 뒤 AI 작곡에서 연결을 확인하세요.');
     if(mode==='failed')return hint('엔진을 시작하지 못했습니다. 작업실을 다시 실행하거나 편집 기능을 이용하세요.');
@@ -832,7 +847,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
         if(attempt<39)await new Promise(resolve=>setTimeout(resolve,3000));
       }
     }
-    if(current())hint('엔진 응답을 기다리는 중입니다. API 창이 준비되면 AI 작곡에서 ‘작곡 준비’를 누르세요.');
+    if(current())hint('엔진 응답을 기다리는 중입니다. 잠시 후 AI 작곡에서 ‘작곡 준비’를 누르세요. 계속 실패하면 설치 폴더의 OPEN.cmd로 실행 상태를 확인하세요.');
   }
   autoConnect();
 })();

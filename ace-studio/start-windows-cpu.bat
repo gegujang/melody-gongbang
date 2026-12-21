@@ -55,4 +55,5 @@ echo [INFO] OMP_NUM_THREADS=%OMP_NUM_THREADS% MKL_NUM_THREADS=%MKL_NUM_THREADS%
 echo [INFO] Existing model files will be reused.
 echo [INFO] Keep the Studio and ACE-Step windows open while working.
 uv run --no-project --python 3.11 python "%~dp0local_bridge.py" --launch-engine
+if defined MG_DESKTOP exit /b %errorlevel%
 if errorlevel 1 pause

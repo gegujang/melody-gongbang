@@ -66,6 +66,7 @@ function resetElements(){
 }
 function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
 (async()=>{
+ resetElements();vm.runInNewContext(js,{...context,indexedDB,fetch:async(url,opt)=>url==='/studio-state'?{ok:true,json:async()=>({mode:'starting',port:53123})}:context.fetch(url,opt)});await tick();assert.match(elements['pc-state'].textContent,/53123/);
  resetElements();vm.runInNewContext(js,{...context,indexedDB,location:{...context.location,search:'?engine=starting'}});
  await tick();assert.match(elements['engine-startup'].textContent,/준비 완료/);
  assert(elements.prepare.hidden);assert.equal(job,0);

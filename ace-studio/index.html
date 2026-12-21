@@ -159,7 +159,7 @@ body:has(#mg-home:not([hidden]))>header,body:has(#mg-home:not([hidden]))>footer{
   <div class="mg-wrap">
     <div class="mg-top">
       <a href="#home" class="mg-logo"><svg aria-hidden="true" viewBox="0 0 40 40"><rect width="40" height="40" rx="13" fill="#116353"/><path d="M8 18v5m6-12v19m6-15v11m6-17v20m6-13v7" stroke="#c4f6cc" stroke-width="3" stroke-linecap="round"/></svg>멜로디공방</a>
-      <button id="welcome-exit" class="mg-link">작업실 종료</button></div><aside class="mg-edition"><b>PC 설치판 이용 중</b> 검은 창 없이 실행됩니다. 탭을 닫아도 계속 실행되므로 사용 후 ‘작업실 종료’를 누르세요.</aside>
+      <button id="welcome-exit" class="mg-link">작업실 종료</button></div><aside class="mg-edition"><b>PC 설치판 이용 중</b> 검은 창 없이 실행됩니다. 탭을 닫아도 계속 실행되므로 사용 후 ‘작업실 종료’를 누르세요.</aside><div id="pc-state" role="status" style="color:#25594b;font-size:14px"></div>
     <div class="mg-hero" id="mg-welcome">
       <div>
         <p class="mg-kicker">MELODY GONGBANG</p>
@@ -191,12 +191,12 @@ body:has(#mg-home:not([hidden]))>header,body:has(#mg-home:not([hidden]))>footer{
       <a id="tile-mix" href="#mix"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>파형 편집 · 트랙 이동 · 음량 조절</span><small>PC에서 바로</small></a>
       <a id="tile-player" href="#player"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><strong>반주기</strong><span>키와 빠르기를 맞춰 노래 연습</span><small>PC에서 바로</small></a>
       <a id="tile-songs" href="#songs"><svg viewBox="0 0 24 24"><path d="M3 6V4h7l3 3h8v13H3zM3 10h18"/></svg><strong>내 음악</strong><span>저장한 곡이나 편집 프로젝트 열기</span><small>내 PC</small></a>
-      <a href="https://gegujang.github.io/melody-gongbang/preview/?v=2026122105#install"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><strong>PC 설치 안내</strong><span>설치 파일과 실행 방법 확인</span><small>Windows</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/preview/?v=2026122106#install"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><strong>PC 설치 안내</strong><span>설치 파일과 실행 방법 확인</span><small>Windows</small></a>
     </div>
     </div></div><!-- /pc-landing --><header><div><small>MELODY GONGBANG</small><h1>멜로디공방</h1></div><a id="studio-home" href="../#home">← 홈</a><button id="pc-exit" hidden>작업실 종료</button></header><main id="workspace">
 <nav class="panel" id="pc-nav" hidden>
 <div class="hub-head"><button id="find-songs">내 음악</button><button id="quick-import" disabled>＋ 곡 불러오기</button>
-<strong id="hub-title">곡을 선택하세요</strong><small>PC 2026122105</small></div>
+<strong id="hub-title">곡을 선택하세요</strong><small>PC 2026122106</small></div>
 <div class="hub-tabs">
 <button id="pc-easy">AI 작곡</button><button id="open-score">악보 제작</button><button id="open-band">자동 편곡</button>
 <button id="open-voice">목소리 대체</button><button id="pc-full">믹싱·마스터링</button><button id="open-player">반주기</button><button id="pc-finish">완성 ZIP</button>
@@ -364,7 +364,7 @@ body:has(#mg-home:not([hidden]))>header,body:has(#mg-home:not([hidden]))>footer{
 <p id="pitch-status" role="status"></p></details>
 <details id="daw" class="panel" hidden>
 <summary>선택한 곡 · 완성 ZIP과 Cubase 내보내기</summary>
-<p><small>PC 2026122105</small> · 대상 곡 · <strong id="daw-song">내 곡에서 선택하세요.</strong></p>
+<p><small>PC 2026122106</small> · 대상 곡 · <strong id="daw-song">내 곡에서 선택하세요.</strong></p>
 <fieldset id="daw-fields" style="border:0;padding:0;min-width:0">
 <details><summary>원곡 보컬을 포함하려면 · Applio 연결</summary>
 <div class="grid"><label>Applio 포트<input id="daw-port" type="number" value="3000"></label><label>Applio API 키<input id="daw-key" type="password" autocomplete="off"></label></div>
@@ -401,4 +401,4 @@ body:has(#mg-home:not([hidden]))>header,body:has(#mg-home:not([hidden]))>footer{
 </div><p id="detail-feedback" role="status"></p>
 </div>
 </aside>
-</div></div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="production.js"></script><script src="piano.js"></script><script src="timeline.js?v=2026122010"></script><script src="pro.js?v=2026122010"></script><script src="cubase.js"></script><script src="studio.js?v=2026122105"></script></body></html>
+</div></div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="production.js"></script><script src="piano.js"></script><script src="timeline.js?v=2026122010"></script><script src="pro.js?v=2026122010"></script><script src="cubase.js"></script><script src="studio.js?v=2026122106"></script></body></html>

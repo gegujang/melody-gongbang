@@ -15,6 +15,7 @@ hero=web[web.index('<aside class="mg-edition">'):web.index('<div class="mg-botto
 hero=hero.replace('MP3 · WAV · M4A · FLAC','MP3 · WAV · FLAC').replace('웹에서 바로','PC에서 바로').replace('이 브라우저','내 PC').replace('PC 엔진 필요','ACE-Step 필요').replace('PC · Applio 필요','Applio 필요')
 hero=hero.replace('<a href="#help">처음 사용 안내 →</a>', '<a href="https://gegujang.github.io/melody-gongbang/guide/" target="_blank" rel="noopener">사용법 ↗</a>')
 hero=hero.replace('웹으로 이용 중','PC 설치판 이용 중').replace('AI 작곡은 PC 작업실을, 목소리 대체는 PC 작업실과 Applio를 실행하세요.', '검은 창 없이 실행됩니다. 탭을 닫아도 계속 실행되므로 사용 후 ‘작업실 종료’를 누르세요.')
+hero=hero.replace('</aside>','</aside><div id="pc-state" role="status" style="color:#25594b;font-size:14px"></div>')
 hero=hero.replace('PC 버전 설치','PC 설치 안내').replace('파일로 악보 만들기 <span','파일로 악보 만들기 <span')
 hero=hero.replace('href="./preview/', 'href="https://gegujang.github.io/melody-gongbang/preview/')
 for key in ['compose','score','arrange','voice','mix','player','songs']:
