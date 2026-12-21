@@ -32,8 +32,10 @@ echo No Python or uv detected. Open the web preview in your browser?
 choice /C YN /N /M "Y / N: "
 if errorlevel 2 exit /b
 start "" "https://gegujang.github.io/melody-gongbang/preview/"
+exit /b 0
 
 :desktop
+set "MG_DESKTOP=1"
 cd /d "%~dp0ace-studio" || exit /b 1
 where uv >nul 2>nul
 if errorlevel 1 goto desktop_python

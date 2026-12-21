@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+import time
 import os, socket, sys, shutil, subprocess, threading
 from http.client import HTTPException
 PITCH_SLOT = threading.BoundedSemaphore(1)
@@ -314,6 +315,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.command=="OPTIONS":
             return self.fail(403,"Invalid preflight")
+        if self.path=="/studio-state" and self.command=="GET":
+            if origin not in (None,"http://"+HOST) or self.headers.get("X-Melody-State")!="1":
+                return self.fail(403,"Local Studio only")
+            return self.send_bytes(200,"application/json",json.dumps({"mode":startup_mode,"port":engine_port}).encode())
         if self.path=="/studio-exit":
             if self.command!="POST" or origin!="http://"+HOST or self.headers.get("X-Melody-Exit")!="1":
                 return self.fail(403,"Local Studio only")
@@ -365,12 +370,15 @@ class Handler(BaseHTTPRequestHandler):
             body = self.rfile.read(length)
         else:
             body = None
+        # Never forward lyrics, audio paths or API keys to an unrelated listener.
+        if engine_state()!="online":
+            return self.fail(503,"ACE-Step is not ready")
         headers = {"Content-Type": "application/json"} if body else {}
         if self.headers.get("Authorization"):
             headers["Authorization"] = self.headers["Authorization"]
         req = Request(UPSTREAM + path.path[4:] + ("?" + path.query if path.query else ""), data=body, headers=headers, method=self.command)
         try:
-            with OPENER.open(req, timeout=1800) as response:
+            with VOICE_OPENER.open(req, timeout=1800) as response:
                 self.send_bytes(response.status, response.headers.get("Content-Type", "application/octet-stream"), response.read())
         except HTTPError as error:
             self.fail(error.code, "ACE-Step HTTP error")
@@ -387,9 +395,17 @@ def own_studio():
     except (OSError, ValueError, HTTPException):
         return False
 
+engine_port=8001
+startup_mode="editor"
+
+def set_port(port):
+    global engine_port, UPSTREAM
+    engine_port=port
+    UPSTREAM="http://127.0.0.1:"+str(port)
+
 def engine_state():
     try:
-        with socket.create_connection(("127.0.0.1", 8001), timeout=1):
+        with socket.create_connection(("127.0.0.1", engine_port), timeout=1):
             pass
     except ConnectionRefusedError:
         return "free"
@@ -399,7 +415,8 @@ def engine_state():
         with VOICE_OPENER.open(UPSTREAM + "/health", timeout=2) as reply:
             obj = json.loads(reply.read(65536))
         data = obj.get("data") if isinstance(obj, dict) and obj.get("code")==200 else None
-        if isinstance(data, dict) and ("models_initialized" in data or "ace-step" in str(data.get("service","")).lower()):
+        if isinstance(data,dict) and (str(data.get("service","")).lower() in ("ace-step api","ace-step","acestep api") or
+                                      ("service" not in data and isinstance(data.get("models_initialized"),bool))):
             return "online"
     except (OSError, ValueError, HTTPException):
         pass
@@ -426,16 +443,26 @@ def stop_owned_engine():
 def prepare_engine(launch):
     global owned_engine
     state = engine_state()
-    if state != "free":
+    if state=="online":
         return state
+    if state=="conflict" and launch:
+        time.sleep(.6)
+        state=engine_state()
+        if state=="online":
+            return state
     engine = Path(os.environ.get("LOCALAPPDATA","")) / "MelodyGongbang" / "ACE-Step-1.5"
     if not launch or os.name != "nt" or not (engine / "pyproject.toml").is_file():
-        return "editor"
+        return "conflict" if state=="conflict" else "editor"
     uv = shutil.which("uv.exe")
     if not uv:
         return "editor"
     try:
-        owned_engine=subprocess.Popen([uv, "run", "acestep-api"], cwd=engine,
+        if state=="conflict":
+            with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as free:
+                free.bind(("127.0.0.1",0))
+                set_port(free.getsockname()[1])
+        env=dict(os.environ,ACESTEP_API_HOST="127.0.0.1",ACESTEP_API_PORT=str(engine_port))
+        owned_engine=subprocess.Popen([uv, "run", "acestep-api","--host","127.0.0.1","--port",str(engine_port)], cwd=engine,env=env,
                          creationflags=subprocess.CREATE_NO_WINDOW,stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         return "starting"
@@ -452,21 +479,21 @@ class StudioServer(ThreadingHTTPServer):
         super().server_bind()
 
 def run_studio(launch):
+    global startup_mode
     try:
         server = StudioServer(("127.0.0.1", 8765), Handler)
     except OSError:
         if not own_studio():
             print("Port 8765 is unavailable. Check the other application. No process was closed.")
             return 1
-        state = engine_state()
-        if state=="free": state="editor"
+        # The first Studio process owns the active port, including any fallback.
         print("Opening the already running Studio. To switch versions, save and close it first.")
-        webbrowser.open("http://" + HOST + "/?engine=" + state)
+        webbrowser.open("http://" + HOST + "/")
         return 0
     try:
-        state = prepare_engine(launch)
+        startup_mode = state = prepare_engine(launch)
         print("MelodyGongbang Studio: http://" + HOST + " / engine: " + state, flush=True)
-        webbrowser.open("http://" + HOST + "/?engine=" + state)
+        webbrowser.open("http://" + HOST + "/")
         server.serve_forever()
     except KeyboardInterrupt:
         pass
