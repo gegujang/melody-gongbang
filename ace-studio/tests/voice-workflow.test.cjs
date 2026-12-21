@@ -89,6 +89,10 @@ function setup(local=true,embedded=false){
  assert.match($('va-status').textContent,/변환 완료 · [0-9]+초/);
  const previous=$('vc-file-a').files[0];x.state.changeSource=true;await $('va-run').fire('click');assert.equal($('vc-file-a').files[0],previous);assert.match($('va-status').textContent,/원본 보컬이 변경/);
  const p=setup();p.state.preferred=['logs/ChamMuse/ChamMuse.pth'];await p.get('va-connect').fire('click');assert.equal(p.get('va-model').value,'logs/ChamMuse/ChamMuse.pth');assert.equal(p.get('va-index').value,'');assert.match(p.get('va-status').textContent,/인덱스 없음/);assert(p.get('va-run').disabled);
+ assert.match(p.get('va-rights').textContent,/상업 이용 권한 미확인/);
+ p.get('va-consent').checked=true;
+ p.get('va-model').value='logs/A/A.pth';await p.get('va-model').fire('change');
+ assert(!p.get('va-consent').checked);
  p.state.preferred=['logs/ChamMuse/ChamMuse_200e_17600s.pth'];await p.get('va-connect').fire('click');assert.equal(p.get('va-model').value,p.state.preferred[0]);
  p.state.preferred.push('other/ChamMuse.pth');await p.get('va-connect').fire('click');assert.equal(p.get('va-model').value,'');assert.match(p.get('va-status').textContent,/여러 개/);
  $('va-key').value='changed';await $('va-key').fire('input');assert($('va-run').disabled&&$('vs-run').disabled);
@@ -176,7 +180,7 @@ function setup(local=true,embedded=false){
  const html=fs.readFileSync(path.join(__dirname,'../voice.html'),'utf8');
  const elements=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],new Element()]));
  const get=id=>{assert(elements.has(id),id);return elements.get(id);};
- for(const k of ['audio','vocal-audio','download-mix','download-vocal','download-backing']){
+ for(const k of ['audio','vocal-audio','before','download-mix','download-vocal','download-backing']){
    const e=get('vm-'+k);e.pause=()=>{e.paused=true;};e.load=()=>{};e.removeAttribute=()=>{};
  }
  const start=source.indexOf("if(typeof document!=='undefined')",source.indexOf('function mixVoiceTracks'));
@@ -192,6 +196,10 @@ function setup(local=true,embedded=false){
  get('vm-bypass').fire('click');
  assert.deepEqual(['tone','compress','deess','master'].map(k=>get('vm-'+k).value),['original','0','0','']);
  assert(!get('vm-balance').checked);assert.equal(get('vm-offset').value,'60');assert.equal(get('vm-vg').value,'-2');
+ const dry=get('vm-before'),wet=get('vm-vocal-audio');
+ get('vm-compare').hidden=false;dry.duration=wet.duration=12;wet.currentTime=4;wet.paused=true;
+ get('vm-dry').fire('click');assert.equal(dry.currentTime,4);assert(wet.hidden);
+ dry.currentTime=6;get('vm-wet').fire('click');assert.equal(wet.currentTime,6);assert(dry.hidden);
  get('vm-audio').fire('play');assert(get('vm-vocal-audio').paused);
  console.log('PASS: ballad preset, bypass, manual levels and offset, exclusive previews');
 }

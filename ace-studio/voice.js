@@ -336,7 +336,7 @@ function renderAsync(data,signal,progress){
   if(signal?.aborted)throw Error('중단');
   if(typeof Worker==='undefined')return Promise.resolve(renderVoiceMix(data,progress));
   return new Promise((resolve,reject)=>{
-    const worker=new Worker('voice.js');
+    const worker=new Worker('voice.js?v=2026122109');
     const finish=(err,result)=>{worker.terminate();signal?.removeEventListener('abort',cancel);err?reject(err):resolve(result);};
     const cancel=()=>finish(Error('렌더링 중단'));
     signal?.addEventListener('abort',cancel,{once:true});
@@ -503,8 +503,34 @@ if(typeof document!=='undefined')(()=>{
   const root=$('voiceMix');if(!root)return;
   let vocal=null,backing=null,busy=false,urls=[],revision=0;
   const status=$('vm-status'), run=$('vm-run'), audio=$('vm-audio'), vocalPreview=$('vm-vocal-audio');
+  const dry=$('vm-before'), compare=$('vm-compare'), note=$('vm-compare-note');
+  const players=[audio,vocalPreview,dry];
+  let delay=0;
+  function showTake(before){
+    dry.hidden=$('vm-before-label').hidden=!before;
+    vocalPreview.hidden=$('vm-after-label').hidden=before;
+    $('vm-dry').disabled=before;
+    $('vm-wet').disabled=!before;
+  }
+  async function switchTake(before){
+    if(compare.hidden||before===!dry.hidden)return;
+    const from=before?vocalPreview:dry, to=before?dry:vocalPreview;
+    const pos=from.currentTime+(before?-delay:delay);
+    const playing=!from.paused;
+    if(!Number.isFinite(to.duration)){note.textContent='음원을 준비하고 있습니다. 잠시 후 다시 누르세요.';return;}
+    if(pos<0||pos>=to.duration){note.textContent='두 보컬이 겹치는 구간으로 이동하세요.';return;}
+    from.pause();
+    to.currentTime=pos;
+    to.volume=from.volume;to.muted=from.muted;to.playbackRate=from.playbackRate;
+    showTake(before);
+    note.textContent=(before?'A · 보정 전':'B · 보정 후')+' · 음량 차이가 있을 수 있습니다.';
+    if(playing)try{await to.play();}catch{if(!to.hidden)note.textContent='재생 버튼을 누르세요.';}
+  }
+  $('vm-dry').addEventListener('click',()=>switchTake(true));
+  $('vm-wet').addEventListener('click',()=>switchTake(false));
   function clear(){
-    for(const player of [audio,vocalPreview]){player.pause();player.removeAttribute('src');player.load();}
+    compare.hidden=true;showTake(false);
+    for(const player of players){player.pause();player.removeAttribute('src');player.load();}
     for(const u of urls)URL.revokeObjectURL(u);urls=[];
     for(const k of ['mix','vocal','backing']){$('vm-download-'+k).removeAttribute('href');$('vm-download-'+k).hidden=true;}
   }
@@ -536,7 +562,7 @@ if(typeof document!=='undefined')(()=>{
   $('vm-warm').addEventListener('click',()=>applyTonePreset(true));
   $('vm-husky').addEventListener('click',()=>applyTonePreset(true,true));
   $('vm-bypass').addEventListener('click',()=>applyTonePreset(false));
-  for(const [a,b] of [[audio,vocalPreview],[vocalPreview,audio]])a.addEventListener('play',()=>b.pause());
+  for(const player of players)player.addEventListener('play',()=>{for(const other of players)if(other!==player)other.pause();});
   for(const k of ['vg','bg','offset','tone','tone-strength','formant','compress','deess','balance','master'])$('vm-'+k).addEventListener('input',()=>{++revision;clear();status.textContent='설정이 변경되었습니다. 다시 합성하세요.';});
   root.mixReady=()=>!busy;
   run.addEventListener('click',()=>renderMix());
@@ -572,6 +598,10 @@ if(typeof document!=='undefined')(()=>{
         if(k==='mix')audio.src=u;
         if(k==='vocal')vocalPreview.src=u;
       }
+      dry.src=URL.createObjectURL(sourceVocal);urls.push(dry.src);
+      delay=params[2]/1000;
+      showTake(false);compare.hidden=false;
+      note.textContent='B · 보정 후 재생 중 A를 누르면 같은 구간을 비교합니다. 음량 차이가 있을 수 있습니다.';
       status.textContent='합성 완료 · 포먼트 '+formant+' st · '+({original:'원음',warm:'따뜻한 중저음 EQ',husky:'중저음과 자음 강조',rock:'묵직한 락발라드 EQ'}[tone])+' · '+result.duration.toFixed(1)+'초 · 컴프레서 최대 감쇠 '+result.compressionDb.toFixed(1)+' dB · 치찰음 대역 최대 감쇠 '+result.deessDb.toFixed(1)+' dB · 공통 출력 게인 '+result.attenuationDb.toFixed(1)+' dB'+(mastering.autoBalance?' · 보컬 자동 보정 '+result.balanceDb.toFixed(1)+' dB':'')+(mastering.target!==null||mastering.autoBalance?' · 예상 통합 음량 '+(result.loudnessAfter===null?'측정 불가':result.loudnessAfter.toFixed(1)+' LUFS')+' · 샘플 피크 '+(result.samplePeakDb===null?'무음':result.samplePeakDb.toFixed(1)+' dBFS'):'')+(mastering.target!==null&&result.loudnessAfter!==null&&Math.abs(result.loudnessAfter-mastering.target)>.5?' · 피크/게인 한도로 목표 음량 미달 또는 초과':'')+(Math.abs(a.duration-b.duration)>.25?' · 원본 파일 길이가 다릅니다. 싱크를 확인하세요.':'');
           return new Blob([result.mix],{type:'audio/wav'});
     }catch(e){if(version===revision)status.textContent='합성 실패: '+e.message;if(signal)throw e;}
@@ -625,13 +655,24 @@ if(typeof document!=='undefined')(()=>{
     if(match.length===1)index.value=match[0];
   }
   for(const k of ['port','key'])$('va-'+k).addEventListener('input',()=>{connected=false;separators=[];opts($('vs-model'),[],'연결 필요');opts(model,[],'연결 필요');opts(index,[],'인덱스 없음');refresh();});
-  model.addEventListener('change',()=>{pickIndex();refresh();});
+  function resetPermission(){
+    $('va-consent').checked=false;
+    const selected=separators.find(x=>x.id===$('vs-model').value);
+    const names=[!keep()&&baseName(model.value),selected?.name||selected?.id].filter(Boolean);
+    $('va-rights').textContent=(names.length?names.join(' · ')+' — ':'')+
+      (/chammuse|mdx/i.test(names.join(' '))?'상업 이용 권한 미확인. 허락 범위 내에서만 사용하세요.':'모델별 이용 조건을 확인하세요.');
+    refresh();
+  }
+  model.addEventListener('change',()=>{pickIndex();resetPermission();});
+  index.addEventListener('change',resetPermission);
+  $('keep-original').addEventListener('change',resetPermission);
+  for(const k of ['port','key'])$('va-'+k).addEventListener('input',resetPermission);
   $('vc-file-original').addEventListener('change',refresh);
   $('va-consent').addEventListener('change',refresh);
   connect.addEventListener('click',async()=>{
     if(busy||!local)return;
     if(!$('va-key').value.trim()){describe('Applio의 API 키를 입력하세요.');return;}
-    busy=true;connected=false;refresh();describe('로컬 Applio 모델 조회 중…');
+    busy=true;connected=false;resetPermission();describe('로컬 Applio 모델 조회 중…');
     try{
       const data=await (await call('models',auth())).json();
       if(!Array.isArray(data.models)||!Array.isArray(data.indexes))throw Error('이 Applio 버전의 모델 목록 형식이 다릅니다.');
@@ -641,7 +682,7 @@ if(typeof document!=='undefined')(()=>{
       // Prefer the user's approved model only when its name or numbered checkpoint is unique.
       const preferred=[...new Set(profiles)].filter(p=>/^chammuse(?:_\d+e_\d+s)?\.pth$/i.test(baseName(p)));
       if(preferred.length===1)model.value=preferred[0];
-      pickIndex();connected=true;
+      pickIndex();connected=true;resetPermission();
       describe(profiles.length+'개 모델을 조회했습니다. '+(preferred.length===1
         ?'ChamMuse 기본 후보를 선택했습니다. 모델 및 학습 임베더를 확인하세요.'+(index.value?'':' 인덱스 없음: 검색 보정 없이 변환합니다.')
         :preferred.length>1?'ChamMuse 파일이 여러 개입니다. 직접 선택하세요.':'ChamMuse를 찾지 못했습니다. 직접 모델을 선택하세요.'));
@@ -697,7 +738,7 @@ if(typeof document!=='undefined')(()=>{
     const dt=new DataTransfer();dt.items.add(file);
     $(id).files=dt.files;$(id).dispatchEvent(new Event('change'));
   }
-  $('vs-song').addEventListener('change',refresh);sepModel.addEventListener('change',refresh);
+  $('vs-song').addEventListener('change',refresh);sepModel.addEventListener('change',resetPermission);
   $('vs-load').addEventListener('click',loadSeparators);
   async function loadSeparators(){
     if($('vs-load').disabled)return;
@@ -711,7 +752,7 @@ if(typeof document!=='undefined')(()=>{
       if(separators.length===1)sepModel.value=separators[0].id;
       sepStatus.textContent=separators.length?separators.length+'개 설치 모델을 찾았습니다.':'설치된 보컬/반주 2트랙 모델이 없습니다. Applio에서 먼저 설치하세요.';
     }catch(e){sepStatus.textContent='조회 실패: '+e.message;}
-    finally{busy=false;refresh();}
+    finally{busy=false;resetPermission();}
   }
   $('vs-run').addEventListener('click',()=>separate());
   async function separate(){
