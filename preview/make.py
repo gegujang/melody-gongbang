@@ -23,6 +23,6 @@ html='''<!doctype html><html lang="ko" data-edition="preview"><head><meta charse
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "믹싱·마스터링 | 보컬과 반주 편집 및 WAV 저장 · 멜로디공방", "url": "https://gegujang.github.io/melody-gongbang/preview/", "description": "브라우저에서 보컬과 반주를 불러와 파형을 보며 타이밍과 음량을 맞추세요. 최대 8트랙을 편집하고 마스터 WAV와 편집 프로젝트를 저장할 수 있습니다.", "inLanguage": "ko-KR", "isPartOf": {"@type": "WebSite", "name": "멜로디공방", "url": "https://melodygongbang.com/"}}</script>
 <style>'''+css+(root/'theme.css').read_text()+'</style></head><body>'+(root/'welcome.html').read_text()+body+(root/'tail.html').read_text()
 for f in ['../dsp','../studio_tracks','../synth','../score','../ace-studio/production','../ace-studio/piano','../ace-studio/timeline','../ace-studio/cubase','../ace-studio/pro','preview']:
-    version='?v=2026122108.1' if f=='preview' else '?v=2026122108'
+    version='?v=2026122109.1' if f=='preview' else '?v=2026122109'
     html+='<script src="'+f+'.js'+version+'"></script>'
 (root/'index.html').write_text(html+'</body></html>')

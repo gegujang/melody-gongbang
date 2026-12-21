@@ -7,14 +7,14 @@ for(const rate of [44100,48000]){
  }
  const amp=(x,f)=>{
    let re=0,im=0;for(let i=rate/10;i<rate*.9;i++){
-     re+=x[i]*Math.cos(2*Math.PI*i*f/rate);im+=x[i]*Math.sin(2*Math.PI*i*f/rate);
+     const w=0.5-0.5*Math.cos(2*Math.PI*(i-rate/10)/(rate*.8));re+=w*x[i]*Math.cos(2*Math.PI*i*f/rate);im+=w*x[i]*Math.sin(2*Math.PI*i*f/rate);
    }
    return Math.hypot(re,im);
  };
  const original=[a];
  assert.equal(shiftFormants(original,rate,0),original);
  assert.throws(()=>shiftFormants(original,rate,-4));
- for(const st of [-2,2]){
+ for(const st of [-2,-.8,2]){
    const x=shiftFormants(original,rate,st)[0];
    assert.equal(x.length,a.length);assert(x.every(Number.isFinite));
    const band=Array.from({length:23},(_,i)=>900+100*i);
@@ -23,6 +23,8 @@ for(const rate of [44100,48000]){
    assert(Math.abs(peak-2000*2**(st/12))<130);
    assert(amp(x,100)>amp(x,100*2**(st/12))*20);
  }
+ const husky=renderVoiceMix({vocal:[a],backing:[new Float32Array(rate)],rate,formant:-.8,tone:"husky",strength:80,compression:35,deess:20,params:[0,0,0],mastering:{autoBalance:true,target:-16}},()=>{});
+ assert.equal(husky.duration,1);assert(husky.samplePeakDb<=-.999);
  const out=renderVoiceMix({vocal:[a],backing:[new Float32Array(rate)],rate,formant:-.5,tone:'warm',strength:70,compression:40,deess:30,params:[0,0,0],mastering:{autoBalance:true,target:-16}},()=>{});
  assert.equal(out.duration,1);assert(out.samplePeakDb<=-.999);
  assert(shiftFormants([new Float32Array(4097)],rate,-.5)[0].every(v=>v===0));
