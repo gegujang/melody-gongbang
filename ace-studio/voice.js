@@ -352,6 +352,7 @@ function renderAsync(data,signal,progress){
 // Optional, pitch-preserving vocal tone EQ. This is not a formant shifter.
 const VOICE_TONES=Object.freeze({
   original:[],
+  husky:[[175,0.9,2.5],[430,1,-1],[2750,0.9,1.4]],
   warm:[[180,1.0,2],[4000,0.85,-1.5]],
   rock:[[160,0.9,3],[3500,1.0,-2],[6500,0.8,-1]]
 });
@@ -522,16 +523,18 @@ if(typeof document!=='undefined')(()=>{
   }
   for(const k of ['vocal','backing'])$('vm-file-'+k).addEventListener('change',e=>{setFile(k,e.target.files[0]);});
   root.addEventListener('voiceSelected',e=>{if(!busy){$('vm-file-vocal').value='';setFile('vocal',e.detail);root.scrollIntoView({block:'start'});}});
-  function applyTonePreset(warm){
+  function applyTonePreset(warm,husky=false){
     const values=warm?{tone:'warm','tone-strength':'70',compress:'40',deess:'30',master:'-16'}
                       :{tone:'original','tone-strength':'100',compress:'0',deess:'0',master:''};
+    if(husky)Object.assign(values,{tone:'husky',formant:'-0.8','tone-strength':'80',compress:'35',deess:'20'});
     for(const [k,v] of Object.entries(values))$('vm-'+k).value=v;
     $('vm-balance').checked=warm;
     if(!warm)$('vm-formant').value='0';
     $('vm-tone').dispatchEvent(new Event('input'));
-    status.textContent=(warm?'중저음 발라드 설정 적용':'음색·다이내믹·자동 균형·목표 음량 해제')+' · 합성 실행을 눌러 확인하세요.';
+    status.textContent=(husky?'허스키 중저음 적용':warm?'중저음 발라드 설정 적용':'음색·다이내믹·자동 균형·목표 음량 해제')+' · 합성 실행을 눌러 확인하세요.';
   }
   $('vm-warm').addEventListener('click',()=>applyTonePreset(true));
+  $('vm-husky').addEventListener('click',()=>applyTonePreset(true,true));
   $('vm-bypass').addEventListener('click',()=>applyTonePreset(false));
   for(const [a,b] of [[audio,vocalPreview],[vocalPreview,audio]])a.addEventListener('play',()=>b.pause());
   for(const k of ['vg','bg','offset','tone','tone-strength','formant','compress','deess','balance','master'])$('vm-'+k).addEventListener('input',()=>{++revision;clear();status.textContent='설정이 변경되었습니다. 다시 합성하세요.';});
@@ -569,7 +572,7 @@ if(typeof document!=='undefined')(()=>{
         if(k==='mix')audio.src=u;
         if(k==='vocal')vocalPreview.src=u;
       }
-      status.textContent='합성 완료 · 포먼트 '+formant+' st · '+({original:'원음',warm:'따뜻한 중저음 EQ',rock:'묵직한 락발라드 EQ'}[tone])+' · '+result.duration.toFixed(1)+'초 · 컴프레서 최대 감쇠 '+result.compressionDb.toFixed(1)+' dB · 치찰음 대역 최대 감쇠 '+result.deessDb.toFixed(1)+' dB · 공통 출력 게인 '+result.attenuationDb.toFixed(1)+' dB'+(mastering.autoBalance?' · 보컬 자동 보정 '+result.balanceDb.toFixed(1)+' dB':'')+(mastering.target!==null||mastering.autoBalance?' · 예상 통합 음량 '+(result.loudnessAfter===null?'측정 불가':result.loudnessAfter.toFixed(1)+' LUFS')+' · 샘플 피크 '+(result.samplePeakDb===null?'무음':result.samplePeakDb.toFixed(1)+' dBFS'):'')+(mastering.target!==null&&result.loudnessAfter!==null&&Math.abs(result.loudnessAfter-mastering.target)>.5?' · 피크/게인 한도로 목표 음량 미달 또는 초과':'')+(Math.abs(a.duration-b.duration)>.25?' · 원본 파일 길이가 다릅니다. 싱크를 확인하세요.':'');
+      status.textContent='합성 완료 · 포먼트 '+formant+' st · '+({original:'원음',warm:'따뜻한 중저음 EQ',husky:'중저음과 자음 강조',rock:'묵직한 락발라드 EQ'}[tone])+' · '+result.duration.toFixed(1)+'초 · 컴프레서 최대 감쇠 '+result.compressionDb.toFixed(1)+' dB · 치찰음 대역 최대 감쇠 '+result.deessDb.toFixed(1)+' dB · 공통 출력 게인 '+result.attenuationDb.toFixed(1)+' dB'+(mastering.autoBalance?' · 보컬 자동 보정 '+result.balanceDb.toFixed(1)+' dB':'')+(mastering.target!==null||mastering.autoBalance?' · 예상 통합 음량 '+(result.loudnessAfter===null?'측정 불가':result.loudnessAfter.toFixed(1)+' LUFS')+' · 샘플 피크 '+(result.samplePeakDb===null?'무음':result.samplePeakDb.toFixed(1)+' dBFS'):'')+(mastering.target!==null&&result.loudnessAfter!==null&&Math.abs(result.loudnessAfter-mastering.target)>.5?' · 피크/게인 한도로 목표 음량 미달 또는 초과':'')+(Math.abs(a.duration-b.duration)>.25?' · 원본 파일 길이가 다릅니다. 싱크를 확인하세요.':'');
           return new Blob([result.mix],{type:'audio/wav'});
     }catch(e){if(version===revision)status.textContent='합성 실패: '+e.message;if(signal)throw e;}
     finally{if(ctx)try{await ctx.close();}catch{}busy=false;refresh();}
@@ -787,6 +790,7 @@ if(typeof document!=='undefined')(()=>{
       $('vm-warm').click();
       $('vm-status').textContent='작곡 후 보컬과 반주가 자동으로 들어옵니다.';
       details.addEventListener('input',()=>{preset.textContent='직접 조정한 설정으로 합성합니다.';});
+      $('vm-husky').addEventListener('click',()=>{preset.textContent='허스키 중저음 · 포먼트 −0.8 · 목표 −16 LUFS';});
       $('va-connect').textContent='Applio 연결 · 모델 불러오기';
       changeMode();
       $('vm-status').textContent='작곡 후 보컬과 반주가 자동으로 들어옵니다.';

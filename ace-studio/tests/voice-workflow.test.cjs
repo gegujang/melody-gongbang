@@ -187,6 +187,8 @@ function setup(local=true,embedded=false){
  get('vm-warm').fire('click');
  assert.deepEqual(['tone','tone-strength','compress','deess','master'].map(k=>get('vm-'+k).value),['warm','70','40','30','-16']);
  assert(get('vm-balance').checked);
+ get('vm-husky').fire('click');
+ assert.deepEqual(['tone','formant','compress','deess','master'].map(k=>get('vm-'+k).value),['husky','-0.8','35','20','-16']);
  get('vm-bypass').fire('click');
  assert.deepEqual(['tone','compress','deess','master'].map(k=>get('vm-'+k).value),['original','0','0','']);
  assert(!get('vm-balance').checked);assert.equal(get('vm-offset').value,'60');assert.equal(get('vm-vg').value,'-2');

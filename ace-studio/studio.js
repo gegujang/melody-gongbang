@@ -252,6 +252,20 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     try{const r=await fetch(config.base+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:local.signal,redirect:'error',cache:'no-store'});if(!r.ok)throw Error('서버 오류 HTTP '+r.status);if(blob)return await r.blob();const json=await r.json();return raw?json:unwrap(json);}
     finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
   }
+  // Only poll an existing job again. Never retry the submission itself.
+  async function pollJob(config,taskId,signal,deadline){
+    for(let attempt=0;;attempt++){
+      signal.throwIfAborted();
+      try{return await request(config,'/query_result',{task_id_list:[taskId]},signal);}
+      catch(err){
+        const transient=['TypeError','AbortError','TimeoutError'].includes(err.name)||/HTTP (408|429|502|503|504)$/.test(err.message);
+        const delay=2500*2**attempt;
+        if(signal.aborted||!transient||attempt>=3||Date.now()+delay>=deadline)throw err;
+        status('progress','연결 재시도 '+(attempt+1)+'/3 · 작곡을 다시 시작하지 마세요. 작업 '+taskId);
+        await pause(delay,signal);
+      }
+    }
+  }
   async function refresh(config){const health=await request(config,'/health');const inventory=await request(config,'/v1/models',undefined,undefined,60000,false,true);available=loadedModels(inventory,health);buttons();}
   $('connect').onclick=async()=>{cancelStartup();busy=true;active=null;available=[];buttons();status('connection','연결 확인 중…');try{const config={base:apiBase(val('endpoint')),token:val('token').trim()};await refresh(config);active=config;status('connection','ACE-Step 연결됨 · '+(available.join(', ')||'엔진 연결 성공 · 모델 초기화 필요'));}catch(e){status('connection','연결 실패: '+e.message+'\nACE-Step 서버를 실행하세요. 브라우저가 로컬 연결을 막으면 내 PC 스튜디오를 사용하세요.',true);}finally{busy=false;buttons();}};
   $('load').onclick=async()=>{const config=active, model=val('model');if(!config||busy)return;cancelStartup();busy=true;buttons();status('connection','모델 다운로드/초기화 중: '+model+' (수 분 이상 소요될 수 있습니다)');try{const r=await request(config,'/v1/init',{model,slot:1},undefined,1800000);await refresh(config);if((r?.loaded_model&&r.loaded_model!==model)||!available.includes(model))throw Error('선택한 모델의 로딩을 확인하지 못했습니다.');status('connection','모델 준비 완료: '+model);}catch(e){available=[];status('connection','모델 초기화 실패: '+e.message+'\nVRAM·모델 설치 상태를 확인하고 다시 연결하세요.',true);}finally{busy=false;buttons();}};
@@ -455,7 +469,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     $('mg-open').disabled=libraryLoading||importing;
     const updateButton=$('check-release');
     updateButton.onclick=async()=>{
-      const info=$('release-note'),local=2026122107;
+      const info=$('release-note'),local=2026122108;
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
       info.hidden=false;info.textContent='배포 버전을 확인하고 있습니다…';updateButton.disabled=true;
       try{
@@ -806,7 +820,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
         task=frame.contentWindow.reserveLocalMix(signal,msg=>status('progress',msg));
         status('progress','1/5 · 로컬 작곡 중…');
       }
-      const job=await request(config,'/release_task',body,signal);if(!job?.task_id)throw Error('작업 번호가 없습니다.');const deadline=Date.now()+8100000;let files=[];while(Date.now()<deadline){await pause(2500,signal);const data=await request(config,'/query_result',{task_id_list:[job.task_id]},signal);const row=Array.isArray(data)&&data.find(x=>x.task_id===job.task_id);if(!row)throw Error('작업 상태를 확인할 수 없습니다.');if(Number(row.status)===2)throw Error('서버 생성 실패: '+String(row.error||row.result||'엔진 로그 확인'));if(Number(row.status)===1){files=resultFiles(row.result,body.model);break;}status('progress','생성 중 / 대기 중 · 경과 '+elapsedLabel(Date.now()-startedAt)+' · 작업 '+job.task_id);}
+      const job=await request(config,'/release_task',body,signal);if(!job?.task_id)throw Error('작업 번호가 없습니다.');const deadline=Date.now()+8100000;let files=[];while(Date.now()<deadline){await pause(2500,signal);const data=await pollJob(config,job.task_id,signal,deadline);const row=Array.isArray(data)&&data.find(x=>x.task_id===job.task_id);if(!row)throw Error('작업 상태를 확인할 수 없습니다.');if(Number(row.status)===2)throw Error('서버 생성 실패: '+String(row.error||row.result||'엔진 로그 확인'));if(Number(row.status)===1){files=resultFiles(row.result,body.model);break;}status('progress','생성 중 / 대기 중 · 경과 '+elapsedLabel(Date.now()-startedAt)+' · 작업 '+job.task_id);}
       if(!files.length)throw Error('음원 결과가 없거나 화면 대기(최대 135분)가 초과되었습니다. 엔진 로그를 확인하세요.');
       for(const [i,file] of files.entries()){
         const b=await request(config,file.path,undefined,signal,180000,true);
