@@ -4,11 +4,12 @@ const fs=require('node:fs');
 (async () => {
   const browser = await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {})});
   try {
+    await require('./beta-browser.cjs')(browser);
     const page = await browser.newPage({serviceWorkers:'block'});
     const errors = [];
     page.on('pageerror', e => errors.push(e.stack || e.message));
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
-    await page.goto('http://127.0.0.1:8765/', {waitUntil:'load'});
+    await page.goto('http://127.0.0.1:8765/#workshop', {waitUntil:'load'});
     await page.waitForFunction(() => typeof App !== 'undefined' && typeof AnnieEditor !== 'undefined' && window.__cham?.ready === true);
     assert.match(await page.title(), /멜로디공방/);
     for (const id of ['t2','t3','t4','t1']) {
@@ -232,7 +233,7 @@ const fs=require('node:fs');
       if (u.pathname.endsWith('/sep-worker.js')) return route.fulfill({contentType:'application/javascript',body:"self.onmessage=e=>{if(e.data.type==='probe')self.postMessage({type:'probe',gpu:false,cores:2});else if(e.data.type==='separate')self.postMessage({type:'stage',stage:'run',ep:'wasm'});};"});
       return route.continue();
     });
-    await cancelPage.goto('http://127.0.0.1:8765/',{waitUntil:'load'});
+    await cancelPage.goto('http://127.0.0.1:8765/#workshop',{waitUntil:'load'});
     await cancelPage.waitForFunction(()=>window.__cham?.ready===true);
     await cancelPage.locator('#f1').setInputFiles({name:'skip-test.wav',mimeType:'audio/wav',buffer:wave});
     await cancelPage.locator('#o1kind').selectOption('full');
@@ -259,7 +260,7 @@ const fs=require('node:fs');
       if(u.href==='https://cdn.jsdelivr.net/npm/fflate@0.8.2/+esm')return route.fulfill({body:fflateModule,contentType:'application/javascript',headers:{'access-control-allow-origin':'*'}});
       return route.abort();
     });
-    await safetyPage.goto('http://127.0.0.1:8765/',{waitUntil:'load'});
+    await safetyPage.goto('http://127.0.0.1:8765/#workshop',{waitUntil:'load'});
     await safetyPage.waitForFunction(()=>window.__cham?.ready===true);
     await safetyPage.locator('nav button[data-tab="t4"]').click();
     const container=fflate.strToU8('<container><rootfiles><rootfile full-path="score.musicxml"/></rootfiles></container>');
