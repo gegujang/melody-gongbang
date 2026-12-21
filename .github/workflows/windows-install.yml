@@ -1,0 +1,22 @@
+name: Windows preview installation
+on:
+  pull_request:
+    paths:
+      - 'preview/MelodyGongbang_Setup_x64.exe'
+      - 'packaging/windows_ci.py'
+      - '.github/workflows/windows-install.yml'
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -X utf8 packaging/windows_ci.py
+      - run: python -X utf8 ace-studio/tests/test_install.py
