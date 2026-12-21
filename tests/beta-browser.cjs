@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const crypto=require('node:crypto');
-const base='http://127.0.0.1:8765/';
+const base='https://studio.test/';
 const {version,files}=require('../ace-studio/pc-release.json');
 function checkRelease(){
   for(const [file,digest] of Object.entries(files)){
@@ -22,9 +22,14 @@ module.exports=async browser=>{
   checkRelease();
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1200,height:850}});
   const errors=[];
-  p.on('pageerror',e=>errors.push(e.message));
+  p.on('pageerror',e=>errors.push(e.stack||e.message));
   p.setDefaultTimeout(10000);
-  await p.route('**/*',r=>r.request().url().startsWith(base)?r.continue():r.abort());
+  await p.route('**/*',async r=>{
+    const url=r.request().url();
+    if(!url.startsWith(base))return r.abort();
+    const response=await r.fetch({url:url.replace(base,'http://127.0.0.1:8765/')});
+    return r.fulfill({response});
+  });
   try{
     for(const path of ['deployment/home.html','']){
       await p.goto(base+path);
