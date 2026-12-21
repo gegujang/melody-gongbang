@@ -20,6 +20,7 @@ assert hashlib.sha256(exe.read_bytes()).hexdigest() in Path('preview/index.html'
 ui = c.windll.user32
 callback = c.WINFUNCTYPE(c.c_int, c.c_void_p, c.c_ssize_t)
 ui.GetDlgItem.restype = c.c_void_p
+ui.GetParent.restype = c.c_void_p
 
 # Hosted accounts may have no interactive Explorer session yet.
 for folder_id in (2, 16):
@@ -31,11 +32,14 @@ def install(buttons, expected):
     # Only answer message boxes belonging to this exact setup process.
     with subprocess.Popen([str(exe)]) as process:
         seen = set()
+        ok = {}
         @callback
         def describe(child, unused):
             label = c.create_unicode_buffer(512)
             ui.SendMessageW(c.c_void_p(child), 13, len(label), label)
-            print('Dialog', ascii(label.value), flush=True)
+            if label.value.replace('&','') == 'OK':
+                ok[ui.GetParent(c.c_void_p(child))] = child
+            print('Dialog', ui.GetDlgCtrlID(c.c_void_p(child)), ascii(label.value)[:30], flush=True)
             return 1
         @callback
         def visit(hwnd, unused):
@@ -46,10 +50,10 @@ def install(buttons, expected):
                 if hwnd not in seen:
                     seen.add(hwnd)
                     ui.EnumChildWindows(handle, describe, 0)
-                button = ui.GetDlgItem(handle, buttons[0])
+                button = ok.get(hwnd) if buttons[0]==1 else ui.GetDlgItem(handle, buttons[0])
                 if button and ui.IsWindowEnabled(c.c_void_p(button)):
                     print('Choose', buttons[0], flush=True)
-                    ui.SendMessageW(handle, 0x111, buttons[0], c.c_void_p(button))
+                    ui.SendMessageW(handle, 0x111, ui.GetDlgCtrlID(c.c_void_p(button)), c.c_void_p(button))
                     buttons.pop(0)
                     return 0
             return 1
