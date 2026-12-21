@@ -62,6 +62,35 @@
   }
   const fail=()=>status('브라우저 보관함을 사용할 수 없습니다. 저장 공간을 확인하거나 프로젝트 파일로 저장하세요.');
   let items=[];
+  const resume=get('resume-mix');
+  let latest=null;
+  function showRecent(){
+    latest=items.reduce((best,row)=>!row.trashed&&(!best||row.time>best.time)?row:best,null);
+    get('recent-mix').hidden=!latest;
+    get('recent-name').textContent=latest?.name||'';
+    get('recent-date').textContent=latest?new Date(latest.time).toLocaleString('ko-KR')+' · '+(latest.size/1048576).toFixed(1)+' MB':'';
+  }
+  async function openSaved(id){
+    const result={};
+    await transact('readonly',(titles,audio)=>{
+      const req=titles.get(id);
+      req.onsuccess=()=>{
+        if(req.result&&!req.result.trashed)result.blob=audio.get(id);
+      };
+    });
+    if(!result.blob?.result){
+      await refresh();
+      status('선택한 작업을 찾지 못했습니다. 보관함과 휴지통을 확인하세요.');
+      return;
+    }
+    get('pro').open=true;
+    await window.previewMixer.recall(result.blob.result);
+  }
+  resume.onclick=async()=>{
+    if(!latest||resume.disabled)return;
+    resume.disabled=true;
+    try{await openSaved(latest.id);}catch{fail();}finally{resume.disabled=false;}
+  };
   const query=get('mix-query'),view=get('mix-view'),order=get('mix-order');
   const normalize=s=>s.normalize('NFC').toLowerCase();
   function render(){
@@ -106,7 +135,7 @@
           if(!file)throw Error('missing');
           return file;
         }
-        action('열기',async()=>{const file=await read();get('pro').open=true;await window.previewMixer.recall(file);});
+        action('열기',()=>openSaved(item.id));
         action('파일 저장',async()=>Production.download(await read(),item.name+'.mgp'));
         action(item.starred?'★ 즐겨찾기':'☆ 즐겨찾기',()=>edit({starred:!item.starred})).setAttribute('aria-pressed',String(!!item.starred));
         action('이름 변경',()=>{
@@ -125,6 +154,7 @@
   }
   async function refresh(){
     items=await transact('readonly',t=>t.getAll());
+    showRecent();
     render();
   }
   query.oninput=view.onchange=order.onchange=render;

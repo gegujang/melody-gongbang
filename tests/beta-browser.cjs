@@ -78,10 +78,19 @@ module.exports=async browser=>{
     await p.fill('#project-name','테스트');await p.click('#keep');
     await p.waitForSelector('#shelf article');
     await p.reload();
-    await p.locator('#shelf button').filter({hasText:'열기'}).first().click();
+    assert.equal(await p.textContent('#recent-name'),'테스트');
+    await p.locator('#shelf button').filter({hasText:'휴지통으로'}).click();
+    await p.locator('#recent-mix').waitFor({state:'hidden'});
+    await p.selectOption('#mix-view','trash');
+    await p.locator('#shelf button').filter({hasText:'복원'}).click();
+    await p.click('#resume-mix');
     await lane.waitFor();
     assert.equal(await p.textContent('#tl-position'),lead);
     assert.equal(await p.textContent('#tl-db'),'-7 dB');
+    await p.locator('#tl-level').press('ArrowLeft');
+    const cancel=p.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');await d.dismiss();});
+    await Promise.all([cancel,p.click('#resume-mix')]);
+    assert.equal(await p.textContent('#tl-db'),'-8 dB');
     assert.deepEqual(errors,[]);
     console.log('PASS mobile home, retry, live gain, zoom, drag, MGP and IndexedDB round trips');
   }finally{await p.close();}
