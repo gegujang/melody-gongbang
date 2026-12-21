@@ -1,0 +1,141 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>멜로디공방 | AI 작곡, 악보와 반주, 믹싱</title>
+<link rel="canonical" href="https://melodygongbang.com/">
+<meta name="description" content="노래 파일로 악보와 반주를 만들고 AI 작곡, 보컬 변환, 믹싱과 마스터링을 시작하세요.">
+<style>*{box-sizing:border-box}body{margin:0}#mg-home #mg-open{display:inline-block;color:#123c32}
+#mg-home[hidden],#mg-guide [hidden],#mg-file[hidden]{display:none!important}
+body.mg-front>header,body.mg-front>nav,body.mg-front>main,body.mg-front>footer{display:none!important}
+#mg-home,#mg-guide{--pine:#114f45;color:#152f2b;font:16px/1.6 'Noto Sans KR','Malgun Gothic',sans-serif;letter-spacing:-.025em;word-break:keep-all}
+#mg-home{background:#f6f6f0;min-height:100vh}
+#mg-home a,#mg-guide a{color:var(--pine);text-decoration:none;font-weight:700}
+#mg-home a:hover,#mg-guide a:hover{text-decoration:underline;text-underline-offset:4px}
+#mg-home :focus-visible,#mg-guide :focus-visible{outline:3px solid #ca622c;outline-offset:4px}
+.mg-edition{margin-top:16px;color:#36564d;font-size:15px}
+.mg-edition b{display:inline-block;background:#dcf1df;color:#174b3e;padding:4px 12px;border-radius:20px;margin-right:8px}
+.mg-wrap{width:min(1096px,92%);margin:auto;padding:24px 0}
+.mg-top,.mg-top>div,.mg-logo,.mg-heading,.mg-bottom{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.mg-heading,.mg-top{justify-content:space-between}
+#mg-home .mg-logo{font-size:23px;font-weight:900;gap:10px;letter-spacing:-.055em}
+.mg-logo svg{width:37px}
+.mg-link{border:1px solid #b4c6ba;border-radius:12px;padding:9px 16px}
+.mg-hero{margin:24px 0 30px;display:flex;align-items:center;justify-content:space-between;background:linear-gradient(113deg,#103f3a,#196555);border-radius:26px;padding:24px 5%;color:#fff;min-height:276px}
+.mg-art{width:34%;max-width:326px;flex-shrink:0}
+#mg-home .mg-hero h1{font-size:clamp(28px,3.3vw,42px);line-height:1.3;letter-spacing:-.055em;color:white;margin:8px 0}
+#mg-home p{margin:0;color:#dfefe5}
+#mg-home .mg-kicker{font-size:12px;letter-spacing:.19em;font-weight:700;color:#abdebb}
+#mg-open{background:#c8f3a8;border:0;color:#123c32;cursor:pointer;padding:14px 21px;font-size:17px;border-radius:12px;font-weight:700;margin:22px 14px 0 0}
+#mg-open:hover{background:#e1ffc8}
+#mg-open span{padding-left:12px}
+.mg-hero small{display:inline-block;color:#dbede5;font-size:13px}
+#mg-home h2,#mg-guide h2{margin:0;font-size:24px;letter-spacing:-.04em;color:#173932}
+.mg-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:16px 0 28px}
+#mg-home .mg-grid a{display:grid;position:relative;gap:5px;background:white;border:1px solid #dbe2d8;border-radius:18px;padding:20px 22px;text-decoration:none;transition:border-color .15s,box-shadow .15s}
+#mg-home .mg-grid a:hover{border-color:#367b62;box-shadow:0 5px 20px #1847350d}
+.mg-grid svg{width:38px;height:38px;padding:7px;background:#e6f3e9;border-radius:12px;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;fill:none;margin-bottom:6px}
+.mg-grid strong{font-size:20px;color:#1b302c}
+.mg-grid span{font-weight:400;font-size:15px;color:#51635c}
+.mg-grid small{position:absolute;right:18px;top:24px;color:#306954;font-size:13px}
+.mg-grid :is([href="#compose"],[href="#voice"]) small{color:#884515}
+.mg-grid :is([href="#compose"],[href="#voice"]) svg{background:#fff1de;color:#994922}
+.mg-bottom{border-top:1px solid #dce2d9;padding-top:18px;font-size:14px;color:#4a6058}
+.mg-bottom span{margin-right:auto}
+#mg-guide{border:none;border-radius:22px;padding:30px;max-width:min(460px,92vw);background:white}
+#mg-guide::backdrop{background:#0e251fc2}
+#mg-guide form{float:right}
+#mg-guide button{font-size:25px;border:0;background:#f1f5f3;color:#194c41;width:40px;height:40px;border-radius:50%;cursor:pointer}
+#mg-guide a{display:block;margin-top:14px}
+#mg-guide .mg-go{padding:14px;background:#125d50;color:white;text-align:center;border-radius:12px}
+#mg-guide p{color:#425953;margin:16px 0}
+#mg-guide div p{font-size:14px}
+#mg-return{font-size:16px;background:#dcf6e9;color:#124d3c;border-radius:10px;padding:9px 14px;text-decoration:none;font-weight:700}
+#mg-step{padding:12px 16px;background:#e1f3eb;color:#124939;border-radius:11px;margin:12px 0;font-weight:700}
+#mg-step:empty{display:none}
+body.mg-work>header>a.btn{display:none}
+body.mg-work>header .sub{display:none}
+body.mg-work>header h1{font-size:20px}
+body.mg-work #firstUse:not(.mg-help){display:none!important}
+@media(max-width:980px){.mg-grid{grid-template-columns:1fr 1fr}.mg-art{width:29%}.mg-hero small{display:block;margin-top:6px}}
+@media(max-width:600px){.mg-wrap{padding-top:14px}.mg-top,.mg-top>div{gap:10px;font-size:14px}#mg-home .mg-logo{font-size:18px;gap:6px}.mg-logo svg{width:28px}.mg-link{padding:7px 9px}.mg-art{display:none}.mg-hero{min-height:0;margin:16px 0 22px;padding:24px 20px;border-radius:18px}.mg-grid{grid-template-columns:1fr;gap:10px}#mg-home .mg-grid a{grid-template-columns:40px 1fr;column-gap:12px;padding:15px;align-items:center}.mg-grid svg{grid-row:1/3;margin:0}.mg-grid strong{font-size:17px}.mg-grid span{font-size:14px}.mg-grid small{position:static;grid-column:2;grid-row:3}.mg-heading{gap:8px;font-size:14px}#mg-home h2{font-size:20px}.mg-bottom{gap:12px}.mg-bottom span{flex-basis:100%}}
+@media print{#mg-home,#mg-guide,#mg-step,#mg-return{display:none!important}}
+.mg-fold{border:1px solid #cfdbd4;background:#f6faf6;border-radius:12px;margin:10px 0;padding:10px 14px}
+.mg-fold summary{cursor:pointer;font-size:16px;color:#155448;font-weight:700;padding:4px}
+.mg-fold summary:focus-visible{outline:2px solid #206055}
+.mg-fold[open] summary{margin-bottom:8px}
+.mg-work button.big,.mg-work #tabs button.on{background:#146354;color:#fff;border-color:#146354}
+.mg-work header{background:#12483f}
+.mg-work .drop{border-color:#a7c2b9;background:#eff8f4}
+.mg-work #tabs button{min-height:46px;font-size:16px}
+.mg-work #tabs{gap:6px}
+.mg-work .tab h2{font-size:21px}
+@media(max-width:650px){.mg-work #tabs{display:grid;grid-template-columns:1fr 1fr}.mg-work #tabs button{border-radius:10px;padding:8px 5px;font-size:14px}.mg-work .tab{padding:15px 12px}.mg-work header .env{display:none}.mg-work header h1{font-size:17px}.mg-work header{gap:10px;padding:12px}}
+
+#mg-guide:has(#mg-start:not([hidden])){width:540px;max-width:94vw;max-height:90dvh;padding:clamp(16px,4vw,28px);box-sizing:border-box;overscroll-behavior:contain}
+#mg-start .mg-demo{display:block;padding:14px 16px;border-radius:14px;background:#e6f5ec;font-size:14px;font-weight:400;margin:0 0 14px}
+#mg-start .mg-demo b{font-size:16px}
+#mg-start details{border-top:1px solid #d9e5de;margin:0;padding:0}
+#mg-start summary{cursor:pointer;padding:12px 4px;color:#183f36;font-weight:700;line-height:1.5}
+#mg-start summary::marker{color:#217762}
+#mg-start ol{padding-left:26px;margin:0 0 10px;list-style:decimal}
+#mg-start li{margin:6px 0;line-height:1.55;font-size:15px}
+#mg-start li::marker{color:#116353;font-weight:bold}
+#mg-start .mg-go{margin-bottom:16px;padding:10px}
+#mg-entry[hidden],#mg-entry [hidden],#mg-welcome[hidden]{display:none!important}
+#mg-entry{margin-bottom:28px}
+#mg-entry .mg-hero{margin-bottom:12px;min-height:0;padding-block:26px}
+#mg-home #mg-entry .mg-back{color:#dcf3e6;font-size:15px}
+#mg-home #mg-entry .mg-action{display:inline-block;background:#c8f3a8;color:#123c32;border-radius:12px;padding:14px 20px;margin-top:18px;font-size:17px}
+#mg-home #mg-entry .mg-action:hover{background:#e1ffc8}
+#mg-entry .mg-choices{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}
+#mg-home #mg-entry .mg-choices a{margin:0;flex:1 1 240px}
+#mg-home #mg-entry .mg-choices a:last-child{background:#effaf6}
+#mg-entry .mg-action span{display:block;font-size:14px;font-weight:400}
+#mg-entry small{display:block;margin-top:12px}
+#mg-setup{border:1px solid #dbe2d8;border-radius:14px;background:white;padding:14px 20px}
+#mg-setup summary{cursor:pointer;font-weight:700}
+#mg-home #mg-setup p{color:#425953;margin:12px 0 4px}
+#mg-entry .mg-steps{display:inline-block;color:#c8f3a8;font-weight:700;font-size:clamp(16px,2vw,21px);margin-top:18px;border-top:1px solid #ffffff40;padding-top:14px}
+#mg-home #mg-retry{display:inline-block;padding:12px 18px;margin:8px 12px 8px 0;border:0;border-radius:10px;background:#c8f3a8;color:#123c32;font:inherit;font-weight:700;cursor:pointer}
+#mg-home #mg-retry:disabled{opacity:.65;cursor:progress}
+#mg-home #release-note{padding:12px 0;color:#114f45;overflow-wrap:anywhere}
+@media(max-width:600px){#mg-home .mg-top{flex-wrap:wrap;gap:10px}#mg-home #mg-retry{display:block}}
+</style></head><body><div id="mg-home">
+  <div class="mg-wrap">
+    <div class="mg-top">
+      <a href="https://melodygongbang.com/" class="mg-logo"><svg aria-hidden="true" viewBox="0 0 40 40"><rect width="40" height="40" rx="13" fill="#116353"/><path d="M8 18v5m6-12v19m6-15v11m6-17v20m6-13v7" stroke="#c4f6cc" stroke-width="3" stroke-linecap="round"/></svg>멜로디공방</a>
+      <div><a href="https://gegujang.github.io/melody-gongbang/#workshop">전체 도구</a><a class="mg-link" href="https://gegujang.github.io/melody-gongbang/guide/">사용법</a></div>
+    </div>
+    <aside class="mg-edition"><b>웹으로 이용 중</b> AI 작곡은 PC 작업실을, 목소리 대체는 PC 작업실과 Applio를 실행하세요.</aside>
+    <div class="mg-hero" id="mg-welcome">
+      <div>
+        <p class="mg-kicker">MELODY GONGBANG</p>
+        <h1>내 노래로 만드는 악보와 반주</h1>
+        <p>악보 만들기를 열고 노래 파일을 선택하세요.</p>
+        <a id="mg-open" href="https://gegujang.github.io/melody-gongbang/#score">악보 만들기 시작 →</a>
+
+        <small>MP3 · WAV · M4A · FLAC</small>
+      </div>
+      <svg class="mg-art" viewBox="0 0 360 250" aria-hidden="true">
+        <defs><linearGradient id="mg-disc" x2="1" y2="1"><stop stop-color="#2a5e59"/><stop offset=".5" stop-color="#0d292e"/><stop offset="1" stop-color="#336963"/></linearGradient></defs>
+        <g transform="rotate(9 190 125)">
+          <rect x="50" y="32" width="262" height="192" rx="20" fill="#102f30" opacity=".4"/>
+          <rect x="50" y="24" width="262" height="192" rx="20" fill="#ebedcc"/>
+          <circle cx="158" cy="120" r="86" fill="url(#mg-disc)"/>
+          <g stroke="#94c4ae" stroke-opacity=".24" fill="none"><circle cx="158" cy="120" r="79"/><circle cx="158" cy="120" r="74"/><circle cx="158" cy="120" r="69"/><circle cx="158" cy="120" r="64"/><circle cx="158" cy="120" r="59"/><circle cx="158" cy="120" r="54"/><circle cx="158" cy="120" r="49"/></g>
+          <circle cx="158" cy="120" r="35" fill="#ff997b"/><circle cx="158" cy="120" r="26" fill="none" stroke="#c76854"/><circle cx="158" cy="120" r="5" fill="#183e3d"/>
+          <circle cx="275" cy="60" r="17" fill="#8eaa91"/><path d="M275 60v65l-46 39" fill="none" stroke="#224849" stroke-width="7" stroke-linejoin="round"/><path d="M238 156l-18 16" stroke="#ff8f6e" stroke-width="15"/>
+          <circle cx="278" cy="190" r="10" fill="#126657"/><circle cx="250" cy="190" r="5" fill="#126657"/>
+        </g>
+      </svg>
+    </div>
+    <div class="mg-heading"><h2 tabindex="-1" id="mg-tasks">어떤 작업을 할까요?</h2><a href="https://gegujang.github.io/melody-gongbang/#help">처음 사용 안내 →</a></div>
+    <div class="mg-grid">
+      <a href="https://gegujang.github.io/melody-gongbang/#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small>PC 엔진 필요</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><span>노래에서 멜로디와 코드 찾기</span><small>웹에서 바로</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡</strong><span>악보나 MIDI로 악기 반주 만들기</span><small>웹에서 바로</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small>PC · Applio 필요</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/preview/?v=2026122107"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>파형 편집 · 트랙 이동 · 음량 조절</span><small>웹에서 바로</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#player"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><strong>반주기</strong><span>키와 빠르기를 맞춰 노래 연습</span><small>웹에서 바로</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#songs"><svg viewBox="0 0 24 24"><path d="M3 6V4h7l3 3h8v13H3zM3 10h18"/></svg><strong>내 음악</strong><span>저장한 곡이나 편집 프로젝트 열기</span><small>이 브라우저</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/preview/?v=2026122107#install"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><strong>PC 버전 설치</strong><span>설치 파일과 실행 방법 확인</span><small>Windows</small></a>
+    </div>
+    <div class="mg-bottom">저장한 곡을 계속 사용할 수 있도록 편집기는 기존 작업실 주소에서 열립니다.</div></div></div></body></html>

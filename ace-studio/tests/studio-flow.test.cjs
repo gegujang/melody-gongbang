@@ -193,6 +193,7 @@ function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
    events.DOMContentLoaded();await tick();
  };
  await hub();
+ await elements["check-release"].onclick();assert.match(elements["release-note"].textContent,/확인하지 못했습니다/);assert(!elements["check-release"].disabled);
  assert.equal(elements.workspace.dataset.room,'home');
  assert(elements.workspace.hidden&&!elements['mg-home'].hidden);
  const clickEvent={preventDefault(){}};

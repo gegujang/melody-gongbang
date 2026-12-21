@@ -10,7 +10,7 @@ start='<!-- pc-landing -->'
 end='<!-- /pc-landing -->'
 doc=re.sub(start+'.*?'+end,'',doc,flags=re.S)
 top=web[web.index('<div id="mg-home">'):web.index('<section id="mg-entry"')]
-top=top[:top.index('<div><a href="#workshop"')]+'''<button id="welcome-exit" class="mg-link">작업실 종료</button></div>'''
+top=top[:top.index('<div><a href="#workshop"')]+'''<div><button id="check-release" class="mg-link">업데이트 확인</button> <button id="welcome-exit" class="mg-link">작업실 종료</button></div></div><div id="release-note" role="status" hidden></div>'''
 hero=web[web.index('<aside class="mg-edition">'):web.index('<div class="mg-bottom">')]
 hero=hero.replace('MP3 · WAV · M4A · FLAC','MP3 · WAV · FLAC').replace('웹에서 바로','PC에서 바로').replace('이 브라우저','내 PC').replace('PC 엔진 필요','ACE-Step 필요').replace('PC · Applio 필요','Applio 필요')
 hero=hero.replace('<a href="#help">처음 사용 안내 →</a>', '<a href="https://gegujang.github.io/melody-gongbang/guide/" target="_blank" rel="noopener">사용법 ↗</a>')
@@ -24,6 +24,7 @@ for key in ['compose','score','arrange','voice','mix','player','songs']:
 assert hero.count('id="tile-')==7
 css=css[:css.index('#mg-guide{border')]+css[css.index('@media(max-width:980px)'):css.index('.mg-fold{')]
 css+="""
+#mg-home #release-note{padding:12px 0;color:#114f45;overflow-wrap:anywhere}
 #mg-home .mg-link{background:white;color:#174f42}
 #mg-home .mg-hero button{border:none}
 body:has(#mg-home:not([hidden])){background:#f6f6f0}

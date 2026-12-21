@@ -39,7 +39,7 @@
   const workTitle='멜로디공방 · 음악 작업실',title=document.title;
   function show(){
     const {page,info,key,entry}=route(location.hash);
-    if(key!==checking){attempt++;$('mg-check').textContent='';}
+    if(key!==checking){attempt++;$('mg-retry').disabled=false;$('mg-retry').textContent='PC 작업실 연결하기';$('mg-check').textContent='';}
     document.body.classList.toggle('mg-front',!page);
     document.body.classList.toggle('mg-work',!!page);
     home.hidden=!!page;
@@ -84,22 +84,34 @@
   let attempt=0,checking='';
   async function enterPC(key){
     checking=key;const ticket=++attempt;
+    if(!Object.hasOwn(entries,key))return;
     const report=$('mg-check');
+    const retry=$('mg-retry');
+    retry.disabled=true;
+    retry.textContent='연결 확인 중…';
     report.textContent='이 PC에서 실행 중인 작업실을 확인합니다…';
     const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),6000);
     try{
       const r=await fetch('http://127.0.0.1:8765/studio-ready',{
         credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal:stop.signal
       });
-      if(!r.ok||await r.text()!=='MelodyGongbang/1')throw Error();
+      if(!r.ok||await r.text()!=='MelodyGongbang/1'){
+        if(ticket===attempt)report.textContent='PC 작업실에 연결되지 않았습니다. 8765번에서 다른 응답이 왔습니다. 최신 설치판을 실행한 뒤 다시 연결하세요.';
+        return;
+      }
       if(ticket===attempt&&location.hash==='#'+key){
         report.textContent='';
         location.assign('http://127.0.0.1:8765/?engine=starting#'+key);
       }
     }catch{
-      if(ticket===attempt)report.textContent='PC 작업실에 연결되지 않았습니다. 새 설치판을 실행하거나 열린 PC 창에서 메뉴를 선택하세요.';
-    }finally{clearTimeout(timer);}
+      if(ticket===attempt)report.textContent=(stop.signal.aborted?'PC 응답이 늦습니다. ':'PC 작업실에 연결되지 않았습니다. ')+
+        '설치판 실행 후 다시 연결하세요. 브라우저가 로컬 네트워크 접근을 물으면 이 사이트에 허용하세요.';
+    }finally{
+      clearTimeout(timer);
+      if(ticket===attempt){retry.disabled=false;retry.textContent='PC 작업실 다시 연결';}
+    }
   }
+  $('mg-retry').onclick=()=>enterPC(route(location.hash).key);
   for(const link of document.querySelectorAll('a[href="#compose"],a[href="#voice"],#mg-local-songs')){
     link.addEventListener('click',e=>{
       if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
@@ -109,7 +121,7 @@
       enterPC(key);
     });
   }
-  window.addEventListener('pagehide',()=>{attempt++;$('mg-check').textContent='';});
+  window.addEventListener('pagehide',()=>{attempt++;$('mg-retry').disabled=false;$('mg-retry').textContent='PC 작업실 연결하기';$('mg-check').textContent='';});
   dialog.addEventListener('close',()=>{
     if(!dialog.open&&route(location.hash).info)history.replaceState(null,'','#home');
   });

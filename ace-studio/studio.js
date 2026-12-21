@@ -453,6 +453,27 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     };
     $('import-file').addEventListener('cancel',()=>{if(scoreAfterImport){scoreAfterImport=false;root();}});
     $('mg-open').disabled=libraryLoading||importing;
+    const updateButton=$('check-release');
+    updateButton.onclick=async()=>{
+      const info=$('release-note'),local=2026122107;
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+      info.hidden=false;info.textContent='배포 버전을 확인하고 있습니다…';updateButton.disabled=true;
+      try{
+        const res=await fetch('https://gegujang.github.io/melody-gongbang/ace-studio/pc-release.json',
+          {credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal:controller.signal});
+        if(!res.ok)throw Error();
+        const {version}=await res.json();
+        if(!Number.isSafeInteger(version)||version<2026010100||version>9999999999)throw Error();
+        info.textContent='현재 버전 '+local+' · ';
+        if(version<=local){info.textContent+='사용 가능한 새 버전이 없습니다.';return;}
+        const link=document.createElement('a');
+        link.textContent='새 버전 '+version+' 설치 안내 ↗';
+        link.href='https://gegujang.github.io/melody-gongbang/preview/?v='+version+'#install';
+        link.target='_blank';link.rel='noopener noreferrer';
+        info.append(link,' · 작업을 저장하고 작업실을 종료한 뒤 설치하세요.');
+      }catch{info.textContent='버전을 확인하지 못했습니다. 인터넷 연결을 확인하세요. 현재 버전은 그대로 사용할 수 있습니다.';}
+      finally{clearTimeout(timer);updateButton.disabled=false;}
+    };
     $('welcome-exit').onclick=()=>exit.onclick();
     $('studio-home').onclick=e=>{e.preventDefault();root();};
     const exit=$('pc-exit');

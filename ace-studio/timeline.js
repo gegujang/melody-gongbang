@@ -149,8 +149,22 @@ const StudioTimeline=(()=>{
           if(!drag.move)seek(a/rate);
           selection();note(label);
         };
+        // Continue dragging beyond the visible area even when the pointer stands still.
+        let edgeFrame=0;
+        const edge=()=>{
+          edgeFrame=0;
+          if(drag?.lane!==lane||!drag.event)return;
+          const box=viewport.getBoundingClientRect(),x=drag.event.clientX;
+          const delta=x<box.left+26?-12:x>box.right-26?12:0;
+          const before=viewport.scrollLeft;
+          if(!delta)return;
+          viewport.scrollLeft+=delta;
+          if(viewport.scrollLeft!==before)lane.onpointermove(drag.event);
+        };
         lane.onpointermove=e=>{
           if(drag?.lane!==lane||drag.id!==e.pointerId)return;
+          drag.event=e;
+          if(!edgeFrame&&typeof requestAnimationFrame==='function'&&viewport.getBoundingClientRect)edgeFrame=requestAnimationFrame(edge);
           const f=frame(e);
           if(drag.move){
             const raw=lead+f-drag.origin;
@@ -223,7 +237,7 @@ const StudioTimeline=(()=>{
       board.style.width=zoom*100+'%';
       render();
       const delay=Math.ceil(span/rate/(2*zoom));
-      el('follow').textContent=(zoom>1?'자동 따라가기 · '+delay+'초부터 파형 이동':'전체 보기 · 확대하면 자동 이동')+' · 2026122010';
+      el('follow').textContent=(zoom>1?'자동 따라가기 · '+delay+'초부터 파형 이동':'전체 보기 · 확대하면 자동 이동');
     }
     el('zoom').onchange=setZoom;
     return {update,syncLevel,reset(){ed=editor();active=a=b=0;drag=null;mode();setZoom();}};
