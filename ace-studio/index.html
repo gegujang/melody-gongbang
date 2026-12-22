@@ -168,7 +168,17 @@ body.mg-front>header,body.mg-front>nav,body.mg-front>main,body.mg-front>footer{d
 body:has(#mg-home:not([hidden])){background:#f6f6f0}
 body:has(#mg-home:not([hidden]))>header,body:has(#mg-home:not([hidden]))>footer{display:none}
 #mg-home[hidden],#workspace[hidden]{display:none!important}
-</style><!-- /pc-landing --></head><body><!-- pc-landing --><div id="mg-home" hidden>
+</style><!-- /pc-landing --><style id="mg-expand-btn">
+/* 펼치기/접기 버튼 공통: 밝은 pill + 큰 녹색 화살표 */
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 10px;border-radius:10px}
+summary::-webkit-details-marker{display:none}
+summary::marker{content:""}
+summary::after{content:"펼치기 \2228";flex:none;background:#eafff3;color:#047857;border:2px solid #22c55e;font-weight:800;font-size:16px;line-height:1;padding:9px 16px;border-radius:999px;box-shadow:0 1px 4px rgba(34,197,94,.35)}
+summary:hover::after{background:#22c55e;color:#fff}
+details[open]>summary::after{content:"접기 \2227";background:#22c55e;color:#fff}
+summary:focus-visible{outline:3px solid #22c55e;outline-offset:2px}
+</style>
+</head><body><!-- pc-landing --><div id="mg-home" hidden>
   <div class="mg-wrap">
     <div class="mg-top">
       <a href="#home" class="mg-logo"><svg aria-hidden="true" viewBox="0 0 40 40"><rect width="40" height="40" rx="13" fill="#116353"/><path d="M8 18v5m6-12v19m6-15v11m6-17v20m6-13v7" stroke="#c4f6cc" stroke-width="3" stroke-linecap="round"/></svg>멜로디공방</a>

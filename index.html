@@ -16,6 +16,16 @@
 <link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Music&family=Noto+Sans+KR:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="home.css?v=2026122201">
+<style id="mg-expand-btn">
+/* 펼치기/접기 버튼 공통: 밝은 pill + 큰 녹색 화살표 */
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 10px;border-radius:10px}
+summary::-webkit-details-marker{display:none}
+summary::marker{content:""}
+summary::after{content:"펼치기 \2228";flex:none;background:#eafff3;color:#047857;border:2px solid #22c55e;font-weight:800;font-size:16px;line-height:1;padding:9px 16px;border-radius:999px;box-shadow:0 1px 4px rgba(34,197,94,.35)}
+summary:hover::after{background:#22c55e;color:#fff}
+details[open]>summary::after{content:"접기 \2227";background:#22c55e;color:#fff}
+summary:focus-visible{outline:3px solid #22c55e;outline-offset:2px}
+</style>
 </head><body>
 <!-- home-start -->
 <script>document.body.classList.add('mg-front')</script>

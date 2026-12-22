@@ -16,7 +16,17 @@ button,summary{touch-action:manipulation;white-space:normal;overflow-wrap:anywhe
 .vc-grid>*,.panel label{min-width:0}
 audio{max-width:100%}
 }
-[hidden]{display:none!important}</style></head><body>
+[hidden]{display:none!important}</style><style id="mg-expand-btn">
+/* 펼치기/접기 버튼 공통: 밝은 pill + 큰 녹색 화살표 */
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 10px;border-radius:10px}
+summary::-webkit-details-marker{display:none}
+summary::marker{content:""}
+summary::after{content:"펼치기 \2228";flex:none;background:#eafff3;color:#047857;border:2px solid #22c55e;font-weight:800;font-size:16px;line-height:1;padding:9px 16px;border-radius:999px;box-shadow:0 1px 4px rgba(34,197,94,.35)}
+summary:hover::after{background:#22c55e;color:#fff}
+details[open]>summary::after{content:"접기 \2227";background:#22c55e;color:#fff}
+summary:focus-visible{outline:3px solid #22c55e;outline-offset:2px}
+</style>
+</head><body>
 <header><div><small>MELODY GONGBANG</small><h1>개인 보컬 녹음실</h1></div><nav class="controls"><a href="../">기존 작업실</a><a href="index.html">AI 작곡 스튜디오</a></nav></header>
 <main><div class="panel"><h2>학습용 보컬 준비</h2><p>본인 목소리를 녹음하거나 반주 없는 보컬 파일을 등록하세요. 이 단계에서는 학습용 WAV만 준비하며, AI 모델 학습과 변환은 아직 실행되지 않습니다.</p><label class="check"><input id="consent" type="checkbox">본인 또는 명시적 허락을 받은 가창자의 목소리이며, 음성 모델 학습 및 변환에 사용할 권한이 있습니다.</label><small>녹음과 등록 파일은 이 브라우저 안에서 처리합니다. 외부 서버에 업로드하지 않습니다.</small></div>
 <section class="panel" id="training-local" hidden><h2>내 녹음으로 학습 준비</h2>
