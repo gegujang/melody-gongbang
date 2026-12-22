@@ -8,14 +8,14 @@
 <link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Noto+Music&family=Noto+Sans+KR:wght@400;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
 <style id="mg-expand-btn">
-/* 펼치기/접기 버튼 공통: 밝은 pill + 큰 녹색 화살표 */
-summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 10px;border-radius:10px}
+/* 펼치기/접기 버튼: 큰 버튼(높이 56px+) + 34px 붉은 화살표 */
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:64px;padding:8px 10px;border-radius:12px}
 summary::-webkit-details-marker{display:none}
 summary::marker{content:""}
-summary::after{content:"펼치기 \2228";flex:none;background:#eafff3;color:#047857;border:2px solid #22c55e;font-weight:800;font-size:16px;line-height:1;padding:9px 16px;border-radius:999px;box-shadow:0 1px 4px rgba(34,197,94,.35)}
-summary:hover::after{background:#22c55e;color:#fff}
-details[open]>summary::after{content:"접기 \2227";background:#22c55e;color:#fff}
-summary:focus-visible{outline:3px solid #22c55e;outline-offset:2px}
+summary::after{content:"펼치기";flex:none;display:inline-flex;align-items:center;box-sizing:border-box;min-height:56px;background:#fff1f2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7l9 9 9-9' fill='none' stroke='%23b91c1c' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center/34px 34px;color:#b91c1c;border:3px solid #ef4444;font-weight:900;font-size:20px;line-height:1;padding:12px 60px 12px 22px;border-radius:999px;box-shadow:0 2px 6px rgba(239,68,68,.45)}
+summary:hover::after{background:#dc2626 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7l9 9 9-9' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center/34px 34px;color:#fff}
+details[open]>summary::after{content:"접기";background:#dc2626 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17l9-9 9 9' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center/34px 34px;color:#fff}
+summary:focus-visible{outline:4px solid #ef4444;outline-offset:2px}
 </style>
 </head><body>
 <header><h1>🎼 멜로디공방 <small style="font-size:.55em;opacity:.85">Upgraded</small></h1><span class="sub">노래 파일로 악보·반주·믹스를 만드는 작업실</span><a class="btn" href="./original/" style="text-decoration:none;font-size:.85rem;padding:6px 10px" title="당초 모델(v1) 열기">📁 당초 모델(v1)</a><span class="env" id="envBadge">확인 중…</span></header>
