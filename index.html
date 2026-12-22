@@ -137,7 +137,7 @@
 <div class="firstuse noprint" id="firstUse" style="display:none">
   <h3>👋 처음 사용 안내</h3>
   <ul>
-    <li><b>처음 한 번은 AI 모델을 내려받아요.</b> 음원 분리 약 170MB + 가사 모델 약 250MB(보통 PC) ~ 760MB(그래픽카드 PC). 인터넷 속도에 따라 몇 분 걸릴 수 있어요. 다음부터는 이 컴퓨터에 저장된 것을 써서 바로 시작해요.</li>
+    <li><b>처음 한 번은 AI 모델을 내려받아요.</b> 음원 분리 약 67MB + 가사 모델 약 250MB(보통 PC) ~ 760MB(그래픽카드 PC). 인터넷 속도에 따라 몇 분 걸릴 수 있어요. 다음부터는 이 컴퓨터에 저장된 것을 써서 바로 시작해요.</li>
     <li><b>처음 열 때 화면이 한 번 저절로 새로 고쳐져요.</b> 빠른 계산을 켜기 위한 보안 설정 때문이에요. 정상이에요.</li>
     <li>모든 계산은 <b>이 컴퓨터 안에서</b> 해요. 노래 파일이 밖으로 나가지 않아요. 돈 드는 서비스도 쓰지 않아요.</li>
     <li><b>크롬(Chrome)이나 엣지(Edge) 최신판</b>을 권해요. 그래픽카드가 있으면 훨씬 빨라요. 시간이 걸리는 동안 다른 일을 하셔도 돼요.</li>
@@ -162,7 +162,7 @@
   </div>
   <div class="row" id="o1audiorow">
     <div class="field"><span>올린 파일은</span><select id="o1kind"><option value="full">전체 곡 (노래 + 반주)</option><option value="vocal">목소리만 있는 파일</option></select></div>
-    <div class="field" id="o1sepf"><span>목소리·반주 나누기</span><select id="o1sep"><option value="ai">AI 분리 (개인·비상업용)</option><option value="simple">간이 방식 (빠름)</option></select></div>
+    <div class="field" id="o1sepf"><span>목소리·반주 나누기</span><select id="o1sep"><option value="ai">AI 분리 (상용판)</option><option value="simple">간이 방식 (빠름)</option></select></div>
   </div>
   <div class="row">
     <div class="field"><span>가사 받아쓰기 (Whisper)</span><select id="o1lyr"></select></div>
@@ -255,7 +255,7 @@
   <label class="drop" id="d3"><input type="file" id="f3" accept="audio/*,.mp3,.wav,.musicxml,.xml,.mxl,.mid,.midi"><b>🎵 노래 / MR 파일 고르기</b><br>또는 <b>악보 파일</b>(MusicXML·MXL·MIDI) — 악보대로 반주를 만들어 틀어요 (되돌이표·D.S.는 펼쳐서 연주)<span class="fname" id="f3n"></span></label>
   <div class="row">
     <div class="field"><span>가사 표시 (Whisper)</span><select id="o3lyr"><option value="none">안 함</option></select></div>
-    <label class="chk"><input type="checkbox" id="o3sep">AI로 목소리 빼기 (개인·비상업용 · 몇 분 걸림)</label>
+    <label class="chk"><input type="checkbox" id="o3sep">AI로 목소리 빼기 (상용판 · 몇 분 걸림)</label>
     <label class="chk"><input type="checkbox" id="o3mel" checked>악보 파일이면 멜로디도 연주</label>
     <div class="field"><span>멜로디 악기</span><select id="o3melinst"><option value="flute">플루트</option><option value="piano">피아노</option><option value="epiano">일렉 피아노</option><option value="guitar">어쿠스틱 기타</option><option value="eguitar">일렉기타</option><option value="wind">윈드(색소폰)</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
     <div class="field"><span>악보 반주 솔로 악기</span><select id="o3solo"><option value="none">사용 안 함</option><option value="wind">윈드(색소폰)</option><option value="eguitar">일렉기타</option><option value="piano">피아노</option><option value="guitar">어쿠스틱 기타</option><option value="flute">플루트</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
@@ -477,7 +477,7 @@
   </div>
 </section>
 </main>
-<footer>멜로디공방 · 2.4단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음). <a href="#" id="firstUseAgain">처음 사용 안내 다시 보기</a><br>사용한 공개 기술: Demucs v4 htdemucs_ft (Meta · 코드 MIT, 가중치 CC BY-NC 4.0 — 개인·비상업용) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·Hugging Face에서 내려받아요.</footer>
+<footer>멜로디공방 · 2.4단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음). <a href="#" id="firstUseAgain">처음 사용 안내 다시 보기</a><br>사용한 공개 기술: UVR-MDX-NET-Voc_FT (Ultimate Vocal Remover · Anjok07·aufr33, MIT) · MDX-Net (Kuielab & Woosung Choi, MIT) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·GitHub에서 내려받아요.</footer>
 <script src="dsp.js"></script>
 <script src="form.js"></script>
 <script src="sheet.js"></script>

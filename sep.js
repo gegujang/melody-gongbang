@@ -2,9 +2,9 @@
 'use strict';
 const Sep = (() => {
   const MODEL = {
-    url: 'https://huggingface.co/HRSadeghi/demucs-onnx/resolve/main/htdemucs_ft_3.onnx',
-    mb: 169,
-    name: 'Demucs v4 htdemucs_ft (보컬 전문 모델)',
+    url: 'https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx',
+    mb: 67,
+    name: 'UVR-MDX-NET-Voc_FT (Ultimate Vocal Remover, MIT)',
   };
   let worker = null, probeP = null, finishProbe = null, active = null;
   const fallbackProbe = () => ({ gpu: false, coi: !!self.crossOriginIsolated, cores: navigator.hardwareConcurrency || 0, timeout: true });

@@ -670,7 +670,7 @@ if(typeof document!=='undefined')(()=>{
     const selected=separators.find(x=>x.id===$('vs-model').value);
     const names=[!keep()&&baseName(model.value),selected?.name||selected?.id].filter(Boolean);
     $('va-rights').textContent=(names.length?names.join(' · ')+' — ':'')+
-      (/chammuse|mdx/i.test(names.join(' '))?'상업 이용 권한 미확인. 허락 범위 내에서만 사용하세요.':'모델별 이용 조건을 확인하세요.');
+      '모델별 이용 조건을 확인하세요.';
     refresh();
   }
   model.addEventListener('change',()=>{pickIndex();resetPermission();});
@@ -690,12 +690,12 @@ if(typeof document!=='undefined')(()=>{
       indices=data.indexes.filter(p=>typeof p==='string'&&/\.index$/i.test(p));
       opts(model,profiles,'모델 선택');
       // Prefer the user's approved model only when its name or numbered checkpoint is unique.
-      const preferred=[...new Set(profiles)].filter(p=>/^chammuse(?:_\d+e_\d+s)?\.pth$/i.test(baseName(p)));
+      const preferred=[]; // 상용판: 출처 미확인 음성 모델 자동 선택 없음
       if(preferred.length===1)model.value=preferred[0];
       pickIndex();connected=true;resetPermission();
       describe(profiles.length+'개 모델을 조회했습니다. '+(preferred.length===1
-        ?'ChamMuse 기본 후보를 선택했습니다. 모델 및 학습 임베더를 확인하세요.'+(index.value?'':' 인덱스 없음: 검색 보정 없이 변환합니다.')
-        :preferred.length>1?'ChamMuse 파일이 여러 개입니다. 직접 선택하세요.':'ChamMuse를 찾지 못했습니다. 직접 모델을 선택하세요.'));
+        ?'모델 및 학습 임베더를 확인하세요.'+(index.value?'':' 인덱스 없음: 검색 보정 없이 변환합니다.')
+        :'직접 모델을 선택하세요.'));
     }catch(e){describe('연결 실패: '+e.message);}
     finally{busy=false;refresh();}
     if(embedded&&connected){if(keep())describe('원곡 보컬 유지 · 분리와 믹싱만 진행합니다.');await loadSeparators();}
