@@ -2,6 +2,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parent
 src=(root.parent/'ace-studio/index.html').read_text()
 css=src.split('<style>')[1].split('</style>')[0]
+mg=src.split('<style id="mg-expand-btn">')[1].split('</style>')[0]
 body=src.split('</form><details id="pro"')[1].split('<section class="panel" aria-label="생성 결과">')[0]
 body='<details id="pro"'+body
 body=body.replace('class="panel" hidden>','class="panel" open>',1)
@@ -21,7 +22,7 @@ html='''<!doctype html><html lang="ko" data-edition="preview"><head><meta charse
 <meta property="og:description" content="브라우저에서 보컬과 반주를 불러와 파형을 보며 타이밍과 음량을 맞추세요. 최대 8트랙을 편집하고 마스터 WAV와 편집 프로젝트를 저장할 수 있습니다.">
 <meta property="og:url" content="https://gegujang.github.io/melody-gongbang/preview/">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "믹싱·마스터링 | 보컬과 반주 편집 및 WAV 저장 · 멜로디공방", "url": "https://gegujang.github.io/melody-gongbang/preview/", "description": "브라우저에서 보컬과 반주를 불러와 파형을 보며 타이밍과 음량을 맞추세요. 최대 8트랙을 편집하고 마스터 WAV와 편집 프로젝트를 저장할 수 있습니다.", "inLanguage": "ko-KR", "isPartOf": {"@type": "WebSite", "name": "멜로디공방", "url": "https://melodygongbang.com/"}}</script>
-<style>'''+css+(root/'theme.css').read_text()+'</style></head><body>'+(root/'welcome.html').read_text()+body+(root/'tail.html').read_text()
+<style>'''+css+(root/'theme.css').read_text()+'</style><style id="mg-expand-btn">'+mg+'</style></head><body>'+(root/'welcome.html').read_text()+body+(root/'tail.html').read_text()
 for f in ['../dsp','../studio_tracks','../synth','../score','../ace-studio/production','../ace-studio/piano','../ace-studio/timeline','../ace-studio/cubase','../ace-studio/pro','preview']:
     version='?v=2026122201.1' if f=='preview' else '?v=2026122201'
     html+='<script src="'+f+'.js'+version+'"></script>'

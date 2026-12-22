@@ -170,6 +170,15 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ff
 #recent-mix>div{flex:1 1 210px;min-width:0}
 #recent-mix strong{display:block;margin:5px 0;overflow-wrap:anywhere;font-size:18px}
 #recent-mix small:first-child{color:var(--accent)}
+</style><style id="mg-expand-btn">
+/* 펼치기/접기 버튼: 붉은 펼치기 글자 16px + 24px 화살표, 높이 44px */
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:6px 8px;border-radius:10px}
+summary::-webkit-details-marker{display:none}
+summary::marker{content:""}
+summary::after{content:"펼치기";flex:none;display:inline-flex;align-items:center;box-sizing:border-box;min-height:44px;background:#fff1f2 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7l9 9 9-9' fill='none' stroke='%23b91c1c' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center/24px 24px;color:#b91c1c;border:2px solid #ef4444;font-weight:900;font-size:16px;line-height:1;padding:8px 42px 8px 16px;border-radius:999px;box-shadow:0 1px 4px rgba(239,68,68,.4)}
+summary:hover::after{background:#dc2626 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 7l9 9 9-9' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center/24px 24px;color:#fff}
+details[open]>summary::after{content:"접기";background:#dc2626 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17l9-9 9 9' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center/24px 24px;color:#fff}
+summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 </style></head><body><header class="top">
 <a class="logo" href="../"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path stroke="#79ead2" stroke-linecap="round" stroke-width="3.2" d="M3 13v6m6-12v18M15 3v26m6-20v14m6-11v8"/></svg>멜로디공방</a>
 <nav><a href="../#home">← 홈</a><a href="../#mix">간편 믹스</a><a href="#locker">내 작업</a><a href="#install">PC 설치</a></nav>
