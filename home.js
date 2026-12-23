@@ -112,6 +112,23 @@
     }
   }
   $('mg-retry').onclick=()=>enterPC(route(location.hash).key);
+  // Home big connect button: check PC studio, say next action in one line.
+  const homeBtn=$('mg-connect-home'),homeStatus=$('mg-home-status');
+  if(homeBtn&&homeStatus)homeBtn.onclick=async()=>{
+    homeBtn.disabled=true;homeBtn.textContent='연결 확인 중…';homeStatus.className='';
+    homeStatus.textContent='내 PC 작업실이 켜져 있는지 확인하고 있어요…';
+    const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),6000);
+    try{
+      const r=await fetch('http://127.0.0.1:8765/studio-ready',{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal:stop.signal});
+      if(!r.ok||await r.text()!=='MelodyGongbang/1')throw Error('bad');
+      homeStatus.className='ok';
+      homeStatus.innerHTML='✅ 연결됐어요! 아래에서 AI 작곡이나 목소리 대체 카드를 누르세요.';
+      homeBtn.textContent='✅ PC 작업실 연결됨 (다시 확인)';
+    }catch{
+      homeStatus.textContent='❌ 아직 연결 안 됐어요 → 바탕화면 MelodyGongbang 아이콘을 두 번 클릭해 켠 뒤, 이 버튼을 다시 누르세요. (브라우저가 로컬 네트워크 접근을 물으면 허용)';
+      homeBtn.textContent='🔴 PC 작업실 연결하기';
+    }finally{clearTimeout(timer);homeBtn.disabled=false;}
+  };
   for(const link of document.querySelectorAll('a[href="#compose"],a[href="#voice"],#mg-local-songs')){
     link.addEventListener('click',e=>{
       if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;

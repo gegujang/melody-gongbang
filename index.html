@@ -46,11 +46,16 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
             <a class="mg-back" href="./preview/?v=2026122201#install">Windows 설치 안내 →</a>
             <p>바탕화면의 <strong>MelodyGongbang</strong> 아이콘을 두 번 클릭하세요.<br>작업실이 브라우저에서 자동으로 열립니다. 이미 열려 있다면 그 창으로 이동하세요.</p>
             <div id="mg-compose">
-              <div class="mg-steps">AI 작곡 → 가사와 장르 입력 → AI 작곡 시작</div>
+              <div class="mg-steps">1단계 PC 작업실 연결 → 2단계 가사와 장르 입력 → 3단계 「AI 작곡 시작」 누르기</div>
             </div>
             <div id="mg-voice">
-              <div class="mg-steps">내 음악 또는 곡 불러오기 → 목소리 대체 → 선택곡으로 시작</div>
-              <small>Applio를 실행하고 사용 권한이 있는 곡과 본인 또는 허락받은 가창자의 음성 모델을 선택하세요.</small>
+              <ol class="mg-voice-steps">
+                <li><b>1단계</b> Applio 프로그램을 켜세요.</li>
+                <li><b>2단계</b> 아래 큰 버튼으로 PC 작업실에 연결하세요. 연결되면 목소리 화면이 열려요.</li>
+                <li><b>3단계</b> 열린 화면에서 <b>「🔎 Applio 키 자동 찾기」</b>를 누르고 Applio 폴더를 고르세요. 복사할 필요 없어요.</li>
+                <li><b>4단계</b> 「모델 목록 가져오기」 → 내 목소리 모델 고르기 → 곡 파일 올리기 → 「목소리 변환」 순서로 누르세요.</li>
+              </ol>
+              <small>본인 또는 허락받은 가창자의 모델과 사용 권한이 있는 곡만 쓰세요.</small>
             </div>
           </div>
           <div id="mg-songs" hidden>
@@ -71,7 +76,17 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
         <div id="mg-training"><p>목소리를 바꾸려면 Applio와 학습된 음성 모델이 필요합니다.</p><p>모델을 만들려면 PC 작업실에서 곡을 선택한 뒤 ‘목소리 대체 → 녹음 · 모델 학습’을 누르세요.</p></div>
       </details>
     </section>
-    <aside class="mg-edition"><b>웹으로 이용 중</b> AI 작곡은 PC 작업실을, 목소리 대체는 PC 작업실과 Applio를 실행하세요.</aside>
+    <aside class="mg-edition"><b>지금은 웹 화면</b> 악보·편곡·믹싱·반주기는 이 화면에서 바로 돼요. AI 작곡·목소리 대체는 내 PC 프로그램이 필요해요.</aside>
+    <section class="mg-easy" aria-label="쉬운 시작 순서">
+      <h2>이렇게 시작하세요</h2>
+      <ol class="mg-easy-steps">
+        <li><b>① PC 작업실 연결</b><span>AI 작곡·목소리 대체만 필요해요. 악보·편곡·믹싱·반주기는 연결 없이 바로 됩니다.</span>
+          <button type="button" id="mg-connect-home">🔴 PC 작업실 연결하기</button>
+          <p id="mg-home-status" role="status">아직 확인 안 함 — 버튼을 누르면 내 PC 작업실이 켜져 있는지 확인해요.</p></li>
+        <li><b>② 하고 싶은 작업 고르기</b><span>아래 카드에서 하나만 고르세요. 처음이면 <b>악보 만들기</b>부터 추천해요.</span></li>
+        <li><b>③ 파일 올리기</b><span>노래 파일(MP3·WAV)을 고르면 그다음은 화면 안내대로 누르기만 하면 돼요.</span></li>
+      </ol>
+    </section>
     <div class="mg-hero" id="mg-welcome">
       <div>
         <p class="mg-kicker">MELODY GONGBANG</p>
@@ -102,14 +117,14 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
     </details>
     <div class="mg-heading"><h2 tabindex="-1" id="mg-tasks">어떤 작업을 할까요?</h2><a href="#help">처음 사용 안내 →</a></div>
     <div class="mg-grid">
-      <a href="#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small>PC 엔진 필요</small></a>
-      <a href="#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><span>노래에서 멜로디와 코드 찾기</span><small>웹에서 바로</small></a>
-      <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡</strong><span>악보나 MIDI로 악기 반주 만들기</span><small>웹에서 바로</small></a>
-      <a href="#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small>PC · Applio 필요</small></a>
-      <a href="./preview/?v=2026122201"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>파형 편집 · 트랙 이동 · 음량 조절</span><small>웹에서 바로</small></a>
-      <a href="#player"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><strong>반주기</strong><span>키와 빠르기를 맞춰 노래 연습</span><small>웹에서 바로</small></a>
-      <a href="#songs"><svg viewBox="0 0 24 24"><path d="M3 6V4h7l3 3h8v13H3zM3 10h18"/></svg><strong>내 음악</strong><span>저장한 곡이나 편집 프로젝트 열기</span><small>이 브라우저</small></a>
-      <a href="./preview/?v=2026122201#install"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><strong>PC 버전 설치</strong><span>설치 파일과 실행 방법 확인</span><small>Windows</small></a>
+      <a href="#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small class="mg-need">내 PC 프로그램 필요</small></a>
+      <a href="#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><em class="mg-rec">처음이면 이것부터</em><span>노래에서 멜로디와 코드 찾기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡</strong><span>악보나 MIDI로 악기 반주 만들기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small class="mg-need">내 PC + Applio 필요</small></a>
+      <a href="./preview/?v=2026122201"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>파형 편집 · 트랙 이동 · 음량 조절</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="#player"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><strong>반주기</strong><span>키와 빠르기를 맞춰 노래 연습</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="#songs"><svg viewBox="0 0 24 24"><path d="M3 6V4h7l3 3h8v13H3zM3 10h18"/></svg><strong>내 음악</strong><span>저장한 곡이나 편집 프로젝트 열기</span><small>이 화면에서 바로</small></a>
+      <a href="./preview/?v=2026122201#install"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><strong>PC 버전 설치</strong><span>설치 파일과 실행 방법 확인</span><small>처음 한 번만 설치</small></a>
     </div>
     <div class="mg-bottom"><a href="./help/">문의 자동응답</a> <a href="./help/#report">오류 신고</a> <a href="./legal/">이용약관·개인정보 처리 안내</a><a href="./guide/">전체 사용법</a><a href="#mix">간편 믹스</a><span>멜로디공방 · 공개 시험판</span><a href="./original/">이전 버전</a></div>
   </div>

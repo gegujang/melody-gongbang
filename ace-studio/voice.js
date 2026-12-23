@@ -346,7 +346,7 @@ function renderAsync(data,signal,progress){
   if(signal?.aborted)throw Error('중단');
   if(typeof Worker==='undefined')return Promise.resolve(renderVoiceMix(data,progress));
   return new Promise((resolve,reject)=>{
-    const worker=new Worker('voice.js?v=2026122201');
+    const worker=new Worker('voice.js?v=2026122321');
     const finish=(err,result)=>{worker.terminate();signal?.removeEventListener('abort',cancel);err?reject(err):resolve(result);};
     const cancel=()=>finish(Error('렌더링 중단'));
     signal?.addEventListener('abort',cancel,{once:true});
@@ -928,6 +928,309 @@ if(typeof document!=='undefined')(()=>{
   cancel.addEventListener('click',()=>manualController?.abort());
   if(embedded)window.reserveLocalMix=reserve;
 
-  if(!local)describe('자동 연결은 PC 로컬 스튜디오에서만 가능합니다. 공개 웹에서는 아래 수동 비교 기능을 이용하세요.');
+  if(!local)describe('자동 연결은 PC 작업실에서만 가능합니다. 공개 웹에서는 「확인」 탭의 수동 비교 기능을 이용하세요.');
   refresh();
 })();
+
+// Simple 3-step voice conversion front-end (web port of the PC layout):
+// proxies the existing controls below. No PC-only key save / key auto-find here.
+if(typeof document!=='undefined')(()=>{
+  const $=id=>document.getElementById(id);
+  const simple=$('mg-simple');
+  if(!simple||typeof MutationObserver==='undefined'||typeof document.querySelector!=='function')return;
+  // Embedded pipeline mode keeps its own flow: open the advanced block, hide simple UI via CSS.
+  if(location.search==='?pipeline'&&window.parent!==window){
+    const adv=document.querySelector('details.mg-advanced');
+    if(adv)adv.open=true;
+    return;
+  }
+  const fileIn=$('mg-simple-file'), fileName=$('mg-simple-filename');
+  const modelSel=$('mg-simple-model'), consent=$('mg-simple-consent');
+  const connectBtn=$('mg-simple-connect');
+  const runBtn=$('mg-simple-run'), statusEl=$('mg-simple-status');
+  const resultBox=$('mg-simple-result'), resultAudio=$('mg-simple-audio'), download=$('mg-simple-download');
+  let resultUrl='';
+
+  fileIn.addEventListener('change',()=>{
+    const f=fileIn.files[0];
+    if(!f)return;
+    const dt=new DataTransfer();dt.items.add(f);
+    const orig=$('vc-file-original');
+    orig.files=dt.files;orig.dispatchEvent(new Event('change'));
+    fileName.textContent='선택됨: '+f.name;
+    resultBox.style.display='none';
+  });
+
+  function syncModels(){
+    const src=$('va-model');
+    const cur=modelSel.value;
+    modelSel.replaceChildren();
+    for(const o of src.options)modelSel.add(new Option(o.text,o.value));
+    modelSel.value=src.value||cur;
+    if(!modelSel.value&&src.value)modelSel.value=src.value;
+  }
+  new MutationObserver(syncModels).observe($('va-model'),{childList:true});
+  modelSel.addEventListener('change',()=>{
+    const src=$('va-model');
+    src.value=modelSel.value;
+    src.dispatchEvent(new Event('change'));
+  });
+
+  connectBtn.addEventListener('click',()=>$('va-connect').click());
+
+  consent.addEventListener('change',()=>{
+    const c=$('va-consent');
+    c.checked=consent.checked;
+    c.dispatchEvent(new Event('change'));
+  });
+  $('va-consent').addEventListener('change',()=>{consent.checked=$('va-consent').checked;});
+
+  runBtn.addEventListener('click',()=>$('va-run').click());
+
+  function syncStatus(){
+    const t=$('va-status').textContent;
+    if(t)statusEl.textContent=t;
+    runBtn.disabled=$('va-run').disabled;
+    // 공개 웹에서는 자동 연결 버튼이 꺼진 상태로 보이게 맞춘다 (안내는 ② 아래 문구).
+    connectBtn.disabled=$('va-connect').disabled;
+    modelSel.disabled=$('va-model').disabled;
+    // 모델·인덱스를 바꾸면 권한 체크가 풀리는 웹판 동작(resetPermission)을 그대로 비춘다.
+    if(consent.checked!==$('va-consent').checked)consent.checked=$('va-consent').checked;
+    if($('va-model').value!==modelSel.value)syncModels();
+  }
+  new MutationObserver(syncStatus).observe($('va-status'),{childList:true,characterData:true,subtree:true});
+  setInterval(syncStatus,700);
+  syncModels();syncStatus();
+
+  function showResult(){
+    const slot=($('va-slot')&&$('va-slot').value)||'a';
+    const f=$('vc-file-'+slot).files[0]||$('vc-file-a').files[0];
+    if(!f)return;
+    if(resultUrl)URL.revokeObjectURL(resultUrl);
+    resultUrl=URL.createObjectURL(f);
+    resultAudio.src=resultUrl;
+    download.href=resultUrl;
+    download.download=f.name||'converted.wav';
+    resultBox.style.display='block';
+  }
+  for(const slot of ['a','b'])$('vc-file-'+slot).addEventListener('change',showResult);
+})();
+
+
+// Simple 3-step record & train front-end (web port): proxies the existing
+// controls in the advanced block. Training itself starts only in the PC app.
+if(typeof document!=='undefined')(()=>{
+  const $=id=>document.getElementById(id);
+  const box=$('mg-train-simple');
+  if(!box||typeof MutationObserver==='undefined')return;
+  if(location.search==='?pipeline'&&window.parent!==window)return;
+  const consent=$('mg-train-consent'), recBtn=$('mg-train-record'), timerEl=$('mg-train-timer');
+  const summaryEl=$('mg-train-summary'), statusEl=$('mg-train-status'), filesIn=$('mg-train-files');
+  const nameIn=$('mg-train-name'), startBtn=$('mg-train-start'), resultEl=$('mg-train-result');
+
+  consent.addEventListener('change',()=>{
+    // 먼저 값을 잡아 둔다: 아래 change 전파가 이 체크를 되돌려 놓을 수 있다.
+    const target=consent.checked;
+    for(const id of ['consent','train-rights']){
+      const c=$(id);
+      if(c&&c.checked!==target){c.checked=target;c.dispatchEvent(new Event('change'));}
+    }
+    consent.checked=target;
+  });
+  for(const id of ['consent','train-rights']){
+    const c=$(id);
+    if(c)c.addEventListener('change',()=>{consent.checked=$('consent').checked&&(!$('train-rights')||$('train-rights').checked);});
+  }
+
+  recBtn.addEventListener('click',()=>{
+    if(!$('stop').disabled)$('stop').click();
+    else $('record').click();
+  });
+  filesIn.addEventListener('change',()=>{
+    if(!filesIn.files.length)return;
+    const dt=new DataTransfer();
+    for(const f of filesIn.files)dt.items.add(f);
+    const orig=$('files');
+    orig.files=dt.files;orig.dispatchEvent(new Event('change'));
+    filesIn.value='';
+  });
+
+  nameIn.addEventListener('input',()=>{$('train-name').value=nameIn.value;});
+  $('train-name').addEventListener('input',()=>{nameIn.value=$('train-name').value;});
+
+  startBtn.addEventListener('click',()=>{
+    if($('training-local').hidden){
+      resultEl.textContent='훈련은 PC판(바탕화면 MelodyGongbang)에서만 시작할 수 있어요. 웹에서는 녹음한 WAV를 저장해 PC판에서 훈련하세요.';
+      return;
+    }
+    $('train-name').value=nameIn.value;
+    $('train-start').click();
+  });
+  $('mg-train-check').addEventListener('click',()=>{
+    if($('training-local').hidden){resultEl.textContent='PC판을 켜고 이 화면을 열면 상태를 확인할 수 있어요.';return;}
+    $('train-check').click();
+  });
+  $('mg-train-models').addEventListener('click',()=>{
+    if($('va-connect').disabled){resultEl.textContent='모델 목록 새로고침은 PC 작업실에서만 됩니다. 공개 웹에서는 「확인」 탭에서 변환 파일을 직접 넣어 비교하세요.';return;}
+    $('va-connect').click();
+  });
+
+  function sync(){
+    const recording=!$('stop').disabled;
+    recBtn.textContent=recording?'■ 녹음 종료':'● 녹음 시작';
+    recBtn.disabled=recording?false:$('record').disabled;
+    filesIn.disabled=$('files').disabled;
+    timerEl.textContent=$('timer').textContent;
+    const s=$('summary').textContent;
+    summaryEl.textContent=s&&!s.startsWith('0개')?('준비된 녹음: '+s):'아직 녹음이 없어요. 반주 없이 조용한 곳에서 노래하세요 (최대 5분).';
+    const st=$('status').textContent;
+    if(st)statusEl.textContent=st;
+    statusEl.dataset.error=$('status').dataset.error||'false';
+    const ts=$('training-status').textContent;
+    if(ts)resultEl.textContent=ts;
+    startBtn.disabled=$('train-start').disabled;
+    if(document.activeElement!==nameIn&&$('train-name').value!==nameIn.value)nameIn.value=$('train-name').value;
+  }
+  for(const id of ['status','summary','timer','training-status']){
+    const el=$(id);
+    if(el)new MutationObserver(sync).observe(el,{childList:true,characterData:true,subtree:true});
+  }
+  setInterval(sync,500);
+  sync();
+})();
+
+
+// 4-tab layout: 보컬 대체 / 확인 / 저장 / 목소리 훈련 — one tab at a time.
+// Existing panels are moved (not copied), so every control and listener keeps
+// working, including web-only vm-compare / vm-husky / va-rights.
+if(typeof document!=='undefined')(()=>{
+  if(location.search==='?pipeline'&&window.parent!==window)return; // embedded flow unchanged
+  if(typeof document.querySelector!=='function'||typeof MutationObserver==='undefined')return;
+  const $=id=>document.getElementById(id);
+  const main=document.querySelector('main');
+  const adv=document.querySelector('details.mg-advanced');
+  if(!main||!adv||$('mg-tabs'))return;
+
+  const tabs=[
+    ['convert','🎤 보컬 대체','① 원음 불러오기 ② 내 목소리 모델 ③ 변환하기'],
+    ['check','🎧 확인','변환 결과를 듣고, 원본·A·B를 비교하세요.'],
+    ['save','💾 저장','변환 파일과 완성곡을 저장하세요.'],
+    ['train','🎙️ 목소리 훈련','① 녹음 ② 훈련 시작 ③ 완성 확인'],
+  ];
+  const bar=document.createElement('div');bar.id='mg-tabs';bar.setAttribute('role','tablist');
+  const panels={};
+  for(const [key,label,line] of tabs){
+    const b=document.createElement('button');b.type='button';b.id='mg-tab-'+key;
+    b.textContent=label;b.setAttribute('role','tab');b.dataset.tab=key;
+    b.setAttribute('aria-controls','mg-panel-'+key);
+    bar.appendChild(b);
+    const p=document.createElement('section');p.className='mg-tabpanel';p.id='mg-panel-'+key;
+    p.setAttribute('role','tabpanel');p.setAttribute('aria-labelledby','mg-tab-'+key);
+    const h=document.createElement('h2');h.textContent=label;p.appendChild(h);
+    const s=document.createElement('p');s.className='mg-oneline';s.textContent=line;p.appendChild(s);
+    panels[key]=p;
+  }
+  main.prepend(bar);
+  for(const [key] of tabs)main.appendChild(panels[key]);
+
+  const advBox=title=>{
+    const d=document.createElement('details');d.className='mg-advanced';
+    const s=document.createElement('summary');s.textContent=title;d.appendChild(s);
+    return d;
+  };
+  // Classify the old advanced block's children by heading / id.
+  const kids=[...adv.children].filter(el=>el.tagName!=='SUMMARY');
+  const heading=el=>{const h=el.querySelector('h2');return h?h.textContent:'';};
+  const pick=(...tests)=>kids.filter(el=>tests.some(t=>t(el)));
+  const byId=id=>el=>el.id===id;
+  const byHead=t=>el=>heading(el).includes(t);
+
+  const convertAdv=advBox('연결 · 분리 · 세부 설정');
+  for(const el of pick(el=>el.classList.contains('mg-easy'),byHead('AI 작곡 결과의 목소리 대체'),byId('voiceAuto'),byId('voiceSeparate'),byId('chain-box')))convertAdv.appendChild(el);
+
+  const trainAdv=advBox('학습 세부 설정 · 녹음 목록');
+  for(const el of pick(byHead('학습용 보컬 준비'),byId('training-local'),byHead('개인 보컬 모델 학습')))trainAdv.appendChild(el);
+  const recLayout=kids.find(el=>el.classList.contains('layout')); // 마이크 녹음 + 보컬 데이터 목록
+  if(recLayout)trainAdv.appendChild(recLayout);
+
+  const saveAdv=advBox('반주와 합치기 · 믹싱 세부 설정');
+  for(const el of pick(byId('voiceMix')))saveAdv.appendChild(el);
+  const compare=$('voiceCompare'); // grab before removing the old block
+  adv.remove();
+
+  // --- 보컬 대체 tab: simple 3-step only (+ advanced 펼치기)
+  panels.convert.appendChild($('mg-simple'));
+  panels.convert.appendChild(convertAdv);
+
+  // --- 확인 tab: result player + A/B compare only
+  const checkBox=document.createElement('div');checkBox.id='mg-check-result';
+  const checkTitle=document.createElement('b');checkTitle.textContent='변환 결과 듣기';
+  const checkHint=document.createElement('p');checkHint.id='mg-check-hint';
+  checkHint.textContent='아직 변환 결과가 없어요. 「보컬 대체」 탭에서 변환하면 여기에 나타납니다.';
+  checkBox.append(checkTitle,checkHint);
+  const resultBox=$('mg-simple-result');let savedDl=null;
+  if(resultBox){
+    savedDl=$('mg-simple-download'); // download moves to 저장 tab below
+    checkBox.appendChild(resultBox);
+    resultBox.querySelector('b').textContent='✅ 변환 완료 — 들어보세요';
+    if(savedDl)savedDl.remove();
+  }
+  panels.check.appendChild(checkBox);
+  if(compare){const stray=compare.querySelector('a.download');if(stray)stray.remove();panels.check.appendChild(compare);}
+
+  // --- 저장 tab: save buttons only (+ mix advanced 펼치기)
+  const saveBox=document.createElement('div');saveBox.id='mg-save-simple';
+  const saveHint=document.createElement('p');saveHint.id='mg-save-hint';
+  saveHint.textContent='변환이 끝나면 아래 버튼으로 저장할 수 있어요.';
+  saveBox.appendChild(saveHint);
+  const dl=savedDl;
+  if(dl){dl.classList.add('mg-bigbtn');dl.textContent='변환 파일 저장';saveBox.appendChild(dl);}
+  for(const id of ['vc-save','vc-mix']){
+    const el=$(id);if(el){el.classList.add('mg-bigbtn');saveBox.appendChild(el);}
+  }
+  for(const id of ['vm-download-mix','vm-download-vocal','vm-download-backing']){
+    const el=$(id);if(el){el.classList.add('mg-bigbtn');saveBox.appendChild(el);}
+  }
+  const mixLink=document.createElement('a');mixLink.className='download mg-bigbtn';
+  mixLink.href='../';mixLink.textContent='믹스·마스터링 작업실 열기';saveBox.appendChild(mixLink);
+  panels.save.appendChild(saveBox);
+  panels.save.appendChild(saveAdv);
+
+  // --- 목소리 훈련 tab: simple record/train only (+ advanced 펼치기)
+  panels.train.appendChild($('mg-train-simple'));
+  panels.train.appendChild(trainAdv);
+
+  function show(key,focus){
+    if(!panels[key])key='convert';
+    for(const [k] of tabs){
+      panels[k].classList.toggle('mg-on',k===key);
+      $('mg-tab-'+k).setAttribute('aria-selected',k===key?'true':'false');
+    }
+    try{history.replaceState(null,'','#'+key);}catch(e){}
+    if(focus)window.scrollTo({top:0});
+  }
+  bar.addEventListener('click',e=>{
+    const b=e.target.closest('button[data-tab]');if(b)show(b.dataset.tab,true);
+  });
+  // Deep links: #convert/#check/#save/#train, or an element id inside a tab.
+  const hash=location.hash.slice(1);
+  let start=tabs.some(([k])=>k===hash)?hash:'convert';
+  if(start==='convert'&&hash){
+    const target=$(hash);
+    if(target)for(const [k] of tabs)if(panels[k].contains(target))start=k;
+  }
+  show(start,false);
+
+  // When a conversion result appears, jump to 확인 and enable the save hint.
+  if(resultBox){
+    new MutationObserver(()=>{
+      if(resultBox.style.display==='block'){
+        checkHint.textContent='변환이 끝났어요. 아래에서 듣고, 마음에 들면 「저장」 탭에서 저장하세요.';
+        saveHint.textContent='변환 파일이 준비됐어요. 아래 버튼으로 저장하세요.';
+        show('check',true);
+      }
+    }).observe(resultBox,{attributes:true,attributeFilter:['style']});
+  }
+  window.mgShowVoiceTab=show;
+})();
+
