@@ -957,6 +957,33 @@ const App = (() => {
       $('o2t').value = p.target; $('o2t').oninput();
       $('o2warm').checked = p.warmth;
     };
+    // Optional level matching using decoded audio, without changing the source files.
+    const auto=document.createElement('button');auto.type='button';auto.className='btn';auto.textContent='보컬·반주 자동 음량 맞춤';
+    const status=document.createElement('span');status.className='hint';status.setAttribute('role','status');
+    $('b2go').before(auto,status);
+    let matching=false;
+    function rmsDb(buffer){
+      let sum=0,n=0;
+      for(let c=0;c<buffer.numberOfChannels;c++){
+        const a=buffer.getChannelData(c);
+        for(let i=0;i<a.length;i+=4){const v=a[i];if(Math.abs(v)>0.001){sum+=v*v;n++;}}
+      }
+      return n?10*Math.log10(sum/n):null;
+    }
+    auto.onclick=async()=>{
+      if(matching)return;
+      if(!fv||!fm){status.textContent='보컬과 반주 파일을 각각 선택하세요.';return;}
+      const vFile=fv,mFile=fm;matching=true;auto.disabled=true;status.textContent='음량 분석 중…';
+      try{
+        const v=rmsDb(await DSP.decodeFile(vFile)),m=rmsDb(await DSP.decodeFile(mFile));
+        if(fv!==vFile||fm!==mFile){status.textContent='파일이 바뀌었습니다. 다시 분석하세요.';return;}
+        if(v===null||m===null){status.textContent='무음 파일은 자동 조정할 수 없습니다.';return;}
+        const gain=Math.max(-6,Math.min(9,Math.round((m-v+2)*2)/2));
+        $('o2vd').value=gain;$('o2vd').oninput();$('o2md').value=0;$('o2md').oninput();
+        status.textContent='보컬 '+gain+' dB / 반주 0 dB 적용. RMS 기반 시작값이며 재생 후 조정하세요.';
+      }catch(e){status.textContent='음량 분석 실패: '+(e.message||e);}
+      finally{matching=false;auto.disabled=false;}
+    };
     $('b2go').onclick = async () => {
       $('b2go').disabled = true; const t0 = performance.now();
       try {
