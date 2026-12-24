@@ -27,6 +27,9 @@
   function fold(id,first,last,label){
     const group=document.createElement('details'),summary=document.createElement('summary');
     group.id=id;group.className='mg-fold';summary.textContent=label;
+    if(!first||!last||first.parentElement!==last.parentElement)return null;
+    let end=first;while(end&&end!==last)end=end.nextElementSibling;
+    if(!end)return null;
     first.before(group);group.append(summary);
     let n=first;
     while(n){const next=n.nextElementSibling;group.append(n);if(n===last)break;n=next;}
@@ -44,7 +47,7 @@
     @media print{.mg-drawer-close{display:none!important}.mg-fold.mg-drawer{position:static;width:auto;box-shadow:none}}
   `;
   document.head.append(drawerStyle);
-  const groups=[scoreSettings,mixSettings,lyrics];
+  const groups=[scoreSettings,mixSettings,lyrics].filter(Boolean);
   let activeDrawer=null;
   function closeDrawer(){if(!activeDrawer)return;const group=activeDrawer;activeDrawer=null;group.classList.remove('mg-drawer');group.open=false;group.querySelector('summary').focus({preventScroll:true});}
   for(const group of groups){
@@ -91,10 +94,10 @@
       const tab=key==='workshop'?document.querySelector('#tabs .on')?.dataset.tab||'t1':page[0];
       if(typeof App!=='undefined')App.showTab(tab);
       else $(tab).classList.add('on');
-      if(key==='workshop'){scoreSettings.open=mixSettings.open=lyrics.open=true;}
-      if(key==='score'&&!$('o1lyrtext').value){scoreSettings.open=lyrics.open=false;}
-      if(key==='mix')mixSettings.open=false;
-      if($('o1lyrtext').value)lyrics.open=true;
+      if(key==='workshop'){for(const group of groups)group.open=true;}
+      if(key==='score'&&!$('o1lyrtext').value){if(scoreSettings)scoreSettings.open=false;if(lyrics)lyrics.open=false;}
+      if(key==='mix'&&mixSettings)mixSettings.open=false;
+      if(lyrics&&$('o1lyrtext').value)lyrics.open=true;
       step.textContent=page[1];
       if(key==='library'&&!$('shared-songs'))step.textContent='웹 보관함을 열 수 없습니다. 브라우저 저장소 권한을 확인하세요.';
       window.scrollTo(0,0);
@@ -200,14 +203,15 @@
   });
   function rememberTab(id){
     const entry=Object.entries(pages).find(([,v])=>v[0]===id);
-    if(entry){step.textContent=entry[1][1];history.replaceState(null,'','#'+entry[0]);}
+    if(entry){step.textContent=entry[1][1];history.replaceState(null,'','#'+entry[0]);
+      for(const link of document.querySelectorAll('#mg-unified-nav a[href^="#"]')){if(link.getAttribute('href')===location.hash)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}}
   }
   for(const b of document.querySelectorAll('#tabs button[data-tab]'))b.addEventListener('click',()=>rememberTab(b.dataset.tab));
   for(const [id,tab] of [['b1to3','t3'],['b1to4','t4']])$(id).addEventListener('click',()=>rememberTab(tab));
   $('firstUseAgain').addEventListener('click',e=>{e.preventDefault();$('firstUse').classList.add('mg-help');});
   $('firstUseOk').addEventListener('click',()=>$('firstUse').classList.remove('mg-help'));
   $('f1').addEventListener('change',()=>{
-    if($('o1lyrtext').value)lyrics.open=true;
+    if(lyrics&&$('o1lyrtext').value)lyrics.open=true;
     if(location.hash==='#library')step.textContent='파일을 확인한 뒤 악보 만들기를 누르세요.';
   });
   window.addEventListener('hashchange',show);
