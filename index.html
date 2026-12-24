@@ -33,6 +33,13 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 #mg-unified-nav a:focus-visible{outline:3px solid #a9d4ff;outline-offset:2px}
 #mg-unified-nav small{color:#cbd5e1}
 </style>
+<style>
+#mg-track-workspace{margin:16px 0;padding:14px;border:1px solid #a7b9b5;border-radius:12px;background:#f0f6f4;min-width:0}
+#mg-track-workspace #studioTimeline{margin:0 0 12px;overflow-x:auto}
+#mg-track-workspace #studioTrackEditor{margin:0;min-width:0}
+#mg-track-workspace [hidden]{display:none!important}
+@media print{#mg-track-workspace{display:none!important}#mg-unified-nav{display:none!important}}
+</style>
 </head><body>
 <div id="mg-unified-nav" role="navigation" aria-label="통합 작업 메뉴">
 <a href="#home">홈</a><a href="#compose">AI 작곡</a><a href="#voice">목소리 대체</a><a href="#score">악보 · 음원 분리</a><a href="#arrange">자동 편곡 · MIDI</a><a href="#mix">믹싱 · 마스터링</a><a href="#player">반주기</a><a href="#library">웹 보관함</a><a href="#songs">내 음악</a><a href="#help">도움말</a><small>AI 작곡·목소리 대체: PC 연결 필요</small>
@@ -388,6 +395,20 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
     <div class="hint">Cubase용 악기별 MIDI와 WAV 스템은 카운트인을 제외하고 곡 시작점에 맞춰 저장해요. 같은 위치에 불러오세요.</div>
     <div class="row" id="b4stemFiles" style="margin-top:6px"></div>
 
+    <div id="mg-track-workspace" aria-label="통합 멀티트랙 작업 공간">
+      <h3>멀티트랙 작업 공간</h3>
+      <p class="hint">반주 만들기 후 파형 생성, 트랙 편집, 믹서 조정을 이어서 진행하세요.</p>
+      <section class="studio-timeline" id="studioTimeline" hidden aria-label="멀티트랙 타임라인">
+        <div class="row timeline-tools"><h4>멀티트랙 타임라인</h4>
+          <button type="button" class="btn" id="tlRender">악기별 파형 생성</button>
+          <button type="button" class="btn" id="tlPlay">▶ 믹스 재생</button>
+          <span id="tlTime">0:00 / 0:00</span>
+        </div>
+        <label class="timeline-seek">곡 재생 위치 <input type="range" id="tlSeek" min="0" max="1" value="0" step="0.01"></label>
+        <div id="tlRuler" class="timeline-ruler"></div>
+        <div id="tlRows"></div>
+        <div id="tlStatus" class="hint" role="status"></div>
+      </section>
     <section class="stembox studio-editor" id="studioTrackEditor" hidden aria-labelledby="teTitle">
       <div class="row studio-editor-heading"><h3 id="teTitle">악기별 트랙 편집</h3>
         <button type="button" class="btn" id="teUndo" disabled>실행 취소</button>
@@ -427,23 +448,14 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
       <div class="hint" id="teStatus" role="status" aria-live="polite"></div>
     </section>
 
+    </div>
     <!-- 🎛️ 악기별 트랙 믹서 · 이펙트 · 마스터링 · WAV/MP3 출력 -->
     <div id="t4MixerPanel" class="stembox" style="margin-top:12px">
       <div class="row" style="justify-content:space-between;align-items:center">
         <h3 style="margin:0">🎛️ 악기별 트랙 믹서 · 이펙트(EQ·리버브·딜레이) · 마스터링</h3>
         <label class="chk"><input type="checkbox" id="t4DryMode">Cubase용 Dry WAV (잔향·믹서 효과 제외)</label>
       </div>
-      <section class="studio-timeline" id="studioTimeline" hidden aria-label="멀티트랙 타임라인">
-        <div class="row timeline-tools"><h4>멀티트랙 타임라인</h4>
-          <button type="button" class="btn" id="tlRender">악기별 파형 생성</button>
-          <button type="button" class="btn" id="tlPlay">▶ 믹스 재생</button>
-          <span id="tlTime">0:00 / 0:00</span>
-        </div>
-        <label class="timeline-seek">곡 재생 위치 <input type="range" id="tlSeek" min="0" max="1" value="0" step="0.01"></label>
-        <div id="tlRuler" class="timeline-ruler"></div>
-        <div id="tlRows"></div>
-        <div id="tlStatus" class="hint" role="status"></div>
-      </section>
+
       <div class="row" style="margin-top:8px">
         <div class="field"><span>리버브 잔향 <b id="v4RevDec">1.8</b>s</span><input type="range" id="t4RevDec" min="0.5" max="4.0" step="0.1" value="1.8"></div>
         <div class="field"><span>리버브 리턴 <b id="v4RevRet">30</b>%</span><input type="range" id="t4RevRet" min="0" max="100" step="5" value="30"></div>
