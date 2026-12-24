@@ -42,12 +42,14 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 @media print{#mg-track-workspace{display:none!important}#mg-unified-nav{display:none!important}}
 </style>
 </head><body>
+<!-- home-start -->
 <div id="mg-unified-nav" role="navigation" aria-label="통합 작업 메뉴">
-<a href="#home">홈</a><a href="#compose">AI 작곡</a><a href="#voice">목소리 대체</a><a href="#score">악보 · 음원 분리</a><a href="#arrange">자동 편곡 · MIDI</a><a href="#mix">믹싱 · 마스터링</a><a href="#player">반주기</a><a href="#library">웹 보관함</a><a href="#songs">내 음악</a><a href="#help">도움말</a><small>AI 작곡·목소리 대체: PC 연결 필요</small>
+<a href="https://melodygongbang.com/">대표 홈</a><a href="#home">작업실 홈</a><a href="#compose">AI 작곡</a><a href="#voice">목소리 대체</a><a href="#score">악보 · 음원 분리</a><a href="#arrange">자동 편곡 · MIDI</a><a href="#mix">믹싱 · 마스터링</a><a href="#player">반주기</a><a href="#library">웹 보관함</a><a href="#songs">내 음악</a><a href="#help">도움말</a><small>AI 작곡·목소리 대체: PC 연결 필요</small>
 </div>
 <script>
 (()=>{const nav=document.getElementById('mg-unified-nav');function sync(){const hash=location.hash||'#home';for(const a of nav.querySelectorAll('a')){if(a.getAttribute('href')===hash)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}}window.addEventListener('hashchange',sync);document.addEventListener('click',()=>requestAnimationFrame(sync));sync();})();
 </script>
+<!-- home-end -->
 <!-- home-start -->
 <script>document.body.classList.add('mg-front')</script>
 <div id="mg-home">
@@ -97,7 +99,7 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
         <div id="mg-training"><p>목소리를 바꾸려면 Applio와 학습된 음성 모델이 필요합니다.</p><p>모델을 만들려면 PC 작업실에서 곡을 선택한 뒤 ‘목소리 대체 → 녹음 · 모델 학습’을 누르세요.</p></div>
       </details>
     </section>
-    <aside class="mg-edition"><b>지금은 웹 화면</b> 악보·편곡·믹싱·반주기는 이 화면에서 바로 돼요. AI 작곡·목소리 대체는 내 PC 프로그램이 필요해요.</aside>
+    <aside class="mg-edition"><b>상용화 전 무료 공개 베타</b> 악보·편곡·믹싱·반주기는 이 화면에서 바로 돼요. AI 작곡·목소리 대체는 내 PC 프로그램이 필요해요.</aside>
     <section class="mg-easy" aria-label="쉬운 시작 순서">
       <h2>이렇게 시작하세요</h2>
       <ol class="mg-easy-steps">

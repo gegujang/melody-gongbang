@@ -8,10 +8,14 @@ mg=src.split('<style id="mg-expand-btn">')[1].split('</style>')[0]
 home=src[src.index('<div id="mg-home">'):src.index('<section id="mg-entry"')]+src[src.index('<aside class="mg-edition">'):src.index('<div class="mg-bottom">')]
 home=home.replace('href="#home"','href="https://melodygongbang.com/"')
 home=re.sub('<button id="mg-open".*?</button>','<a id="mg-open" href="#score">악보 만들기 시작 →</a>',home)
+# The custom-domain worker deliberately forbids scripts. Send the connection step
+# to the existing workbench instead of exposing a nonfunctional button.
+home=re.sub(r'<button type="button" id="mg-connect-home".*?</button>', '<a id="mg-connect-home" href="#compose">🔴 PC 작업실 연결하기 →</a>',home)
+home=home.replace('아직 확인 안 함 — 버튼을 누르면 내 PC 작업실이 켜져 있는지 확인해요.','작업실 연결 화면에서 PC 작업실을 확인하세요.')
 home=home.replace('href="#','href="https://gegujang.github.io/melody-gongbang/#').replace('href="./','href="https://gegujang.github.io/melody-gongbang/')
 home=home.replace('노래 파일을 고르면 멜로디와 코드를 찾을 수 있어요.','악보 만들기를 열고 노래 파일을 선택하세요.')
 assert home.split('class="mg-grid">')[1].count('<a ')==8
-assert not re.search(r'<script|<iframe|<form|href="(?!https://)',home)
+assert not re.search(r'<script|<iframe|<form|<button|href="(?!https://)',home)
 page="""<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>멜로디공방 | AI 작곡, 악보와 반주, 믹싱</title>
 <link rel="canonical" href="https://melodygongbang.com/">

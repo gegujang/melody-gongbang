@@ -12,7 +12,7 @@ doc=doc.replace('</head>', '<style>'+read('style.css')+'\nheader a{display:none!
 doc=doc.replace('<head>',"""<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.9.0/build/opensheetmusicdisplay.min.js; style-src 'unsafe-inline'; img-src data: blob:; media-src blob: data:; font-src data:; base-uri 'none'; form-action 'none'">""")
 def inline(code):
     return '<script>'+code.replace('</script','<\\/script')+'</script>'
-doc=re.sub(r'<script src="([a-z_]+\.js)"></script>',lambda m:inline(read(m[1])),doc)
+doc=re.sub(r'<script src="([a-z_]+\.js)(?:\?v=[0-9]+)?"></script>',lambda m:inline(read(m[1])),doc)
 doc=doc.replace('</body>',inline((here/'classic-link.js').read_text())+'</body>')
 assert '<script src=' not in doc and 'mg-classic-ready' in doc and 'App.init' in doc
 bridge=here.parent/'ace-studio/local_bridge.py'

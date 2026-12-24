@@ -12,12 +12,12 @@ class El{
  addEventListener(k,fn){(this.events[k]??=[]).push(fn)}
  emit(k){for(const fn of this.events[k]||[])fn({target:this})}
  click(){this.clicked=true;this.emit('click')}
- append(){}before(){}closest(){return this}focus(){this.focused=true}
+ setAttribute(){}append(){}before(){}after(){}querySelector(){return new El()}closest(){return this}focus(){this.focused=true}
  showModal(){this.open=true}close(){this.open=false;this.emit('close')}
 }
 const window=new El(),els=Object.fromEntries(ids.map(k=>[k,new El()]));
 const get=k=>els[k],location={hash:''},body=new El();
-const document={getElementById:get,body,createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[]};
+const document={getElementById:get,body,head:new El(),addEventListener(){},createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[]};
 els['shared-songs']=new El();let tab;
 window.scrollTo=()=>{};
 vm.runInNewContext(fs.readFileSync(__dirname+'/home.js','utf8'),{document,window,location,history:{replaceState:(a,b,x)=>location.hash=x},App:{showTab:id=>tab=id}});

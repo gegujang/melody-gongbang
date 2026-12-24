@@ -102,6 +102,27 @@ body.mg-work #firstUse:not(.mg-help){display:none!important}
 #mg-home #mg-retry:disabled{opacity:.65;cursor:progress}
 #mg-home #release-note{padding:12px 0;color:#114f45;overflow-wrap:anywhere}
 @media(max-width:600px){#mg-home .mg-top{flex-wrap:wrap;gap:10px}#mg-home #mg-retry{display:block}}
+
+/* 쉬운 시작: 단계 안내 + 큰 연결 버튼 */
+.mg-easy{background:#fff;border:2px solid #b91c1c;border-radius:20px;padding:18px 22px;margin:18px 0 4px}
+.mg-easy h2{color:#b91c1c!important;font-size:26px!important}
+.mg-easy-steps{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:14px}
+.mg-easy-steps li{background:#fff7f7;border:1px solid #fecaca;border-radius:14px;padding:14px 16px;display:grid;gap:6px;align-content:start}
+.mg-easy-steps b{font-size:19px;color:#7f1d1d}
+.mg-easy-steps span{font-size:15px;color:#44403c;line-height:1.55}
+#mg-connect-home{background:#dc2626;color:#fff;border:0;border-radius:14px;padding:16px 18px;font:inherit;font-size:20px;font-weight:900;cursor:pointer;min-height:60px}
+#mg-connect-home:hover{background:#b91c1c}
+#mg-connect-home:disabled{opacity:.6;cursor:progress}
+#mg-home-status{margin:0!important;color:#7f1d1d!important;font-size:15px;font-weight:700;line-height:1.5}
+#mg-home-status.ok{color:#166534!important}
+.mg-voice-steps{margin:14px 0 6px;padding-left:22px;color:#e7f6ec;font-size:17px;line-height:1.7;text-align:left}
+.mg-voice-steps b{color:#fecaca}
+#mg-home #mg-retry{background:#dc2626;color:#fff;font-size:20px;font-weight:900;padding:16px 26px;border-radius:14px;min-height:60px}
+#mg-home #mg-retry:hover{background:#b91c1c}
+.mg-grid small.mg-now{color:#166534;font-weight:900}
+.mg-grid small.mg-need{color:#b91c1c;font-weight:900}
+.mg-rec{font-style:normal;background:#dc2626;color:#fff;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:900;justify-self:start}
+@media(max-width:820px){.mg-easy-steps{grid-template-columns:1fr}}
 </style><style id="mg-expand-btn">
 /* 펼치기/접기 버튼: 붉은 펼치기 글자 16px + 24px 화살표, 높이 44px */
 summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:6px 8px;border-radius:10px}
@@ -117,7 +138,17 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
       <a href="https://melodygongbang.com/" class="mg-logo"><svg aria-hidden="true" viewBox="0 0 40 40"><rect width="40" height="40" rx="13" fill="#116353"/><path d="M8 18v5m6-12v19m6-15v11m6-17v20m6-13v7" stroke="#c4f6cc" stroke-width="3" stroke-linecap="round"/></svg>멜로디공방</a>
       <div><a href="https://gegujang.github.io/melody-gongbang/#workshop">전체 도구</a><a class="mg-link" href="https://gegujang.github.io/melody-gongbang/guide/">사용법</a></div>
     </div>
-    <aside class="mg-edition"><b>웹으로 이용 중</b> AI 작곡은 PC 작업실을, 목소리 대체는 PC 작업실과 Applio를 실행하세요.</aside>
+    <aside class="mg-edition"><b>상용화 전 무료 공개 베타</b> 악보·편곡·믹싱·반주기는 이 화면에서 바로 돼요. AI 작곡·목소리 대체는 내 PC 프로그램이 필요해요.</aside>
+    <section class="mg-easy" aria-label="쉬운 시작 순서">
+      <h2>이렇게 시작하세요</h2>
+      <ol class="mg-easy-steps">
+        <li><b>① PC 작업실 연결</b><span>AI 작곡·목소리 대체만 필요해요. 악보·편곡·믹싱·반주기는 연결 없이 바로 됩니다.</span>
+          <a id="mg-connect-home" href="https://gegujang.github.io/melody-gongbang/#compose">🔴 PC 작업실 연결하기 →</a>
+          <p id="mg-home-status" role="status">작업실 연결 화면에서 PC 작업실을 확인하세요.</p></li>
+        <li><b>② 하고 싶은 작업 고르기</b><span>아래 카드에서 하나만 고르세요. 처음이면 <b>악보 만들기</b>부터 추천해요.</span></li>
+        <li><b>③ 파일 올리기</b><span>노래 파일(MP3·WAV)을 고르면 그다음은 화면 안내대로 누르기만 하면 돼요.</span></li>
+      </ol>
+    </section>
     <div class="mg-hero" id="mg-welcome">
       <div>
         <p class="mg-kicker">MELODY GONGBANG</p>
@@ -148,13 +179,13 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
     </details>
     <div class="mg-heading"><h2 tabindex="-1" id="mg-tasks">어떤 작업을 할까요?</h2><a href="https://gegujang.github.io/melody-gongbang/#help">처음 사용 안내 →</a></div>
     <div class="mg-grid">
-      <a href="https://gegujang.github.io/melody-gongbang/#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small>PC 엔진 필요</small></a>
-      <a href="https://gegujang.github.io/melody-gongbang/#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><span>노래에서 멜로디와 코드 찾기</span><small>웹에서 바로</small></a>
-      <a href="https://gegujang.github.io/melody-gongbang/#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡</strong><span>악보나 MIDI로 악기 반주 만들기</span><small>웹에서 바로</small></a>
-      <a href="https://gegujang.github.io/melody-gongbang/#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small>PC · Applio 필요</small></a>
-      <a href="https://gegujang.github.io/melody-gongbang/preview/?v=2026122201"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>파형 편집 · 트랙 이동 · 음량 조절</span><small>웹에서 바로</small></a>
-      <a href="https://gegujang.github.io/melody-gongbang/#player"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><strong>반주기</strong><span>키와 빠르기를 맞춰 노래 연습</span><small>웹에서 바로</small></a>
-      <a href="https://gegujang.github.io/melody-gongbang/#songs"><svg viewBox="0 0 24 24"><path d="M3 6V4h7l3 3h8v13H3zM3 10h18"/></svg><strong>내 음악</strong><span>저장한 곡이나 편집 프로젝트 열기</span><small>이 브라우저</small></a>
-      <a href="https://gegujang.github.io/melody-gongbang/preview/?v=2026122201#install"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><strong>PC 버전 설치</strong><span>설치 파일과 실행 방법 확인</span><small>Windows</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small class="mg-need">내 PC 프로그램 필요</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><em class="mg-rec">처음이면 이것부터</em><span>노래에서 멜로디와 코드 찾기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡</strong><span>악보나 MIDI로 악기 반주 만들기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small class="mg-need">내 PC + Applio 필요</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/preview/?v=2026122201"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>파형 편집 · 트랙 이동 · 음량 조절</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#player"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><strong>반주기</strong><span>키와 빠르기를 맞춰 노래 연습</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/#songs"><svg viewBox="0 0 24 24"><path d="M3 6V4h7l3 3h8v13H3zM3 10h18"/></svg><strong>내 음악</strong><span>저장한 곡이나 편집 프로젝트 열기</span><small>이 화면에서 바로</small></a>
+      <a href="https://gegujang.github.io/melody-gongbang/preview/?v=2026122201#install"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><strong>PC 버전 설치</strong><span>설치 파일과 실행 방법 확인</span><small>처음 한 번만 설치</small></a>
     </div>
     <div class="mg-bottom"><a href="https://gegujang.github.io/melody-gongbang/help/">문의 자동응답</a> <a href="https://gegujang.github.io/melody-gongbang/help/#report">오류 신고</a> <a href="https://gegujang.github.io/melody-gongbang/legal/">이용약관·개인정보 처리 안내</a>저장한 곡을 계속 사용할 수 있도록 편집기는 기존 작업실 주소에서 열립니다.</div></div></div></body></html>
