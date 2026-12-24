@@ -35,6 +35,31 @@
   const scoreSettings=fold('mg-score-options',$('o1audiorow'),$('o1title').closest('.row'),'음원 종류 · 가사 인식 · 음정 설정');
   const mixSettings=fold('mg-mix-options',$('o2vd').closest('.row'),$('o2preset').closest('.row'),'음량 · 음색 · 마스터링 설정');
   const lyrics=fold('mg-lyrics',$('o1lyrtext').closest('.lyrbox'),$('o1lyrtext').closest('.lyrbox'),'가사 입력 또는 확인 (선택)');
+  // Keep original controls in their original DOM positions; use a nonmodal settings drawer.
+  const drawerStyle=document.createElement('style');
+  drawerStyle.textContent=`
+    .mg-fold.mg-drawer{position:fixed;inset:0 0 0 auto;width:min(440px,94vw);max-height:100dvh;overflow:auto;z-index:1000;box-sizing:border-box;margin:0;padding:18px;background:#f6faf6;box-shadow:-8px 0 32px #0004;border-radius:12px 0 0 12px}
+    .mg-drawer-close{display:block;margin:0 0 12px auto;padding:10px 16px;cursor:pointer}
+    .mg-fold:not(.mg-drawer)>.mg-drawer-close{display:none}
+    @media print{.mg-drawer-close{display:none!important}.mg-fold.mg-drawer{position:static;width:auto;box-shadow:none}}
+  `;
+  document.head.append(drawerStyle);
+  const groups=[scoreSettings,mixSettings,lyrics];
+  let activeDrawer=null;
+  function closeDrawer(){if(!activeDrawer)return;const group=activeDrawer;activeDrawer=null;group.classList.remove('mg-drawer');group.open=false;group.querySelector('summary').focus({preventScroll:true});}
+  for(const group of groups){
+    const summary=group.querySelector('summary');
+    const close=document.createElement('button');close.type='button';close.className='mg-drawer-close';close.textContent='설정 닫기 ×';summary.after(close);
+    close.addEventListener('click',closeDrawer);
+    summary.addEventListener('click',e=>{
+      e.preventDefault();
+      if(activeDrawer===group){closeDrawer();return;}
+      closeDrawer();activeDrawer=group;group.open=true;group.classList.add('mg-drawer');close.focus({preventScroll:true});
+    });
+  }
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&activeDrawer){e.preventDefault();closeDrawer();}});
+  window.addEventListener('hashchange',closeDrawer);
+  for(const button of document.querySelectorAll('#tabs button[data-tab]'))button.addEventListener('click',closeDrawer);
   let selected=false;
   const workTitle='멜로디공방 · 음악 작업실',title=document.title;
   function show(){
