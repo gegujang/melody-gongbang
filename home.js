@@ -107,6 +107,18 @@
   }
   // Check only after an explicit PC action. No library, model or credential is requested.
   let attempt=0,checking='';
+  // One shared connection probe for both entry points; never transmit song data or credentials.
+  async function probeStudio(signal){
+    const r=await fetch('http://127.0.0.1:8765/studio-ready',{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal});
+    return r.ok&&(await r.text())==='MelodyGongbang/1';
+  }
+  function studioStatus(connected){
+    const nav=$('mg-unified-nav');
+    if(!nav)return;
+    let status=$('mg-studio-status');
+    if(!status){status=document.createElement('small');status.id='mg-studio-status';status.setAttribute('role','status');nav.append(status);}
+    status.textContent=connected?'PC 작업실 응답 확인됨 (엔진·모델은 별도 확인)':'PC 작업실 연결 확인 실패';
+  }
   async function enterPC(key){
     checking=key;const ticket=++attempt;
     if(!Object.hasOwn(entries,key))return;
@@ -117,10 +129,9 @@
     report.textContent='이 PC에서 실행 중인 작업실을 확인합니다…';
     const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),6000);
     try{
-      const r=await fetch('http://127.0.0.1:8765/studio-ready',{
-        credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal:stop.signal
-      });
-      if(!r.ok||await r.text()!=='MelodyGongbang/1'){
+      const ready=await probeStudio(stop.signal);
+      if(ticket===attempt)studioStatus(ready);
+      if(!ready){
         if(ticket===attempt)report.textContent='PC 작업실에 연결되지 않았습니다. 8765번에서 다른 응답이 왔습니다. 최신 설치판을 실행한 뒤 다시 연결하세요.';
         return;
       }
@@ -129,6 +140,7 @@
         location.assign('http://127.0.0.1:8765/?engine=starting#'+key);
       }
     }catch{
+      if(ticket===attempt)studioStatus(false);
       if(ticket===attempt)report.textContent=(stop.signal.aborted?'PC 응답이 늦습니다. ':'PC 작업실에 연결되지 않았습니다. ')+
         '설치판 실행 후 다시 연결하세요. 브라우저가 로컬 네트워크 접근을 물으면 이 사이트에 허용하세요.';
     }finally{
@@ -144,12 +156,13 @@
     homeStatus.textContent='내 PC 작업실이 켜져 있는지 확인하고 있어요…';
     const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),6000);
     try{
-      const r=await fetch('http://127.0.0.1:8765/studio-ready',{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal:stop.signal});
-      if(!r.ok||await r.text()!=='MelodyGongbang/1')throw Error('bad');
+      if(!await probeStudio(stop.signal))throw Error('bad');
+      studioStatus(true);
       homeStatus.className='ok';
       homeStatus.innerHTML='✅ 연결됐어요! 아래에서 AI 작곡이나 목소리 대체 카드를 누르세요.';
       homeBtn.textContent='✅ PC 작업실 연결됨 (다시 확인)';
     }catch{
+      studioStatus(false);
       homeStatus.textContent='❌ 아직 연결 안 됐어요 → 바탕화면 MelodyGongbang 아이콘을 두 번 클릭해 켠 뒤, 이 버튼을 다시 누르세요. (브라우저가 로컬 네트워크 접근을 물으면 허용)';
       homeBtn.textContent='🔴 PC 작업실 연결하기';
     }finally{clearTimeout(timer);homeBtn.disabled=false;}
