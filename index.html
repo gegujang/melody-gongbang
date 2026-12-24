@@ -26,7 +26,20 @@ summary:hover::after{background:#dc2626 url("data:image/svg+xml,%3Csvg xmlns='ht
 details[open]>summary::after{content:"접기";background:#dc2626 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17l9-9 9 9' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center/24px 24px;color:#fff}
 summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 </style>
+<style id="mg-unified-nav-style">
+#mg-unified-nav{position:sticky;top:0;z-index:80;display:flex!important;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 14px;background:#202936;color:#fff;border-bottom:1px solid #465364}
+#mg-unified-nav a{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border:1px solid #586779;border-radius:7px;color:#f1f5f9;text-decoration:none;font-size:14px;font-weight:700}
+#mg-unified-nav a:hover,#mg-unified-nav a[aria-current="page"]{background:#365e94;border-color:#8cb8ed}
+#mg-unified-nav a:focus-visible{outline:3px solid #a9d4ff;outline-offset:2px}
+#mg-unified-nav small{color:#cbd5e1}
+</style>
 </head><body>
+<div id="mg-unified-nav" role="navigation" aria-label="통합 작업 메뉴">
+<a href="#home">홈</a><a href="#compose">AI 작곡</a><a href="#voice">목소리 대체</a><a href="#score">악보 · 음원 분리</a><a href="#arrange">자동 편곡 · MIDI</a><a href="#mix">믹싱 · 마스터링</a><a href="#player">반주기</a><a href="#library">웹 보관함</a><a href="#songs">내 음악</a><a href="#help">도움말</a><small>AI 작곡·목소리 대체: PC 연결 필요</small>
+</div>
+<script>
+(()=>{const nav=document.getElementById('mg-unified-nav');function sync(){const hash=location.hash||'#home';for(const a of nav.querySelectorAll('a')){if(a.getAttribute('href')===hash)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}}window.addEventListener('hashchange',sync);document.addEventListener('click',()=>requestAnimationFrame(sync));sync();})();
+</script>
 <!-- home-start -->
 <script>document.body.classList.add('mg-front')</script>
 <div id="mg-home">
