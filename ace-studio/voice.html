@@ -16,7 +16,23 @@ button,summary{touch-action:manipulation;white-space:normal;overflow-wrap:anywhe
 .vc-grid>*,.panel label{min-width:0}
 audio{max-width:100%}
 }
-[hidden]{display:none!important}</style><style id="mg-expand-btn">
+[hidden]{display:none!important}
+.pipeline #voiceAuto,.pipeline #voiceSeparate{margin-bottom:8px}
+.pipeline #voiceAuto h2,.pipeline #voiceSeparate h2{font-size:17px;margin:0 0 8px}
+.pipeline #voice-connection-state{display:block;color:var(--muted);font-size:14px}
+.pipeline #voice-connection-state[data-connected=true]{color:var(--accent)}
+.pipeline #voice-key-settings,.pipeline #voice-model-settings,.pipeline #voice-separation-settings{margin:6px 0;border:1px solid var(--border);border-radius:8px;padding:0 8px}
+.pipeline #voice-key-settings summary,.pipeline #voice-model-settings summary,.pipeline #voice-separation-settings summary,.pipeline #voiceMix summary{min-height:34px;padding:4px;font-size:14px}
+.pipeline #voice-key-settings summary::after,.pipeline #voice-model-settings summary::after,.pipeline #voice-separation-settings summary::after,.pipeline #voiceMix summary::after{background:none;border:0;box-shadow:none;color:var(--accent);min-height:0;padding:4px;font-size:13px}
+.pipeline #voice-key-settings .layout,.pipeline #voice-model-settings .layout{gap:8px}
+.pipeline #voice-model-label,.pipeline #voiceSeparate>label{display:block;font-weight:650}
+.pipeline #voice-model-label select,.pipeline #voiceSeparate>label select{display:block;margin-top:4px;font-weight:400}
+.pipeline #va-status{margin:4px 0 8px;padding:7px;font-size:13px}
+.pipeline #va-connect{margin:5px 0!important}
+.pipeline #voiceAuto .check{margin:8px 0;font-size:14px}
+.pipeline #va-rights{display:block;font-size:12px}
+.pipeline #voiceMix{padding:10px}
+</style><style id="mg-expand-btn">
 /* 펼치기/접기 버튼: 붉은 펼치기 글자 16px + 24px 화살표, 높이 44px */
 summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;padding:6px 8px;border-radius:10px}
 summary::-webkit-details-marker{display:none}
@@ -158,4 +174,4 @@ details.mg-advanced>summary{font-size:16px;font-weight:700}
 <label for="vm-before" id="vm-before-label" hidden>보정 전 보컬</label><audio controls hidden id="vm-before" preload="metadata" style="width:100%"></audio>
 <label id="vm-after-label" for="vm-vocal-audio">보정 보컬만 미리 듣기</label><audio id="vm-vocal-audio" controls style="width:100%"></audio><div class="controls"><a class="download" id="vm-download-mix" hidden>완성곡 WAV</a><a class="download" id="vm-download-vocal" hidden>보컬 트랙 WAV</a><a class="download" id="vm-download-backing" hidden>반주 트랙 WAV</a></div><small>최대 6분, 파일당 100MB. 같은 길이의 개별 스테레오 PCM WAV를 출력하므로 Cubase에서 시작점(0초)을 맞춰 불러올 수 있습니다. 기본은 피크 보호만 적용합니다. 선택 시 K-weighting 기반 통합 음량 추정 및 공통 게인 보정을 적용합니다.</small></section><div class="layout"><section class="panel"><h2>마이크 녹음</h2><p>반주, 리버브, 다른 사람의 음성이 들어가지 않도록 녹음하세요. 고품질 자료는 Cubase 등에서 WAV로 녹음한 후 등록하는 것을 권장합니다.</p><div id="timer" class="timer" aria-label="녹음 시간">00:00</div><div class="controls"><button id="record" class="primary" disabled>녹음 시작</button><button id="stop" disabled>녹음 종료</button></div><div class="upload"><h2>기존 보컬 파일 등록</h2><label for="files">음원 선택 (WAV 권장)</label><input id="files" type="file" accept="audio/*,.wav,.flac,.mp3,.m4a,.ogg,.webm" multiple disabled><small>파일당 최대 100MB, 30분. 브라우저에서 읽을 수 있는 음원 형식만 지원합니다.</small></div><p id="status" class="status" role="status">녹음 또는 파일 등록 전 권한을 확인하세요.</p></section>
 <section class="panel"><h2>보컬 데이터 목록</h2><div id="summary" class="count">0개 · 0분 00초</div><p>음원을 들어보고 각 파일을 학습용 WAV로 저장하세요.</p><div id="takes"><p id="empty">아직 준비된 녹음이 없습니다.</p></div><p class="note">이 목록은 현재 창에서만 유지됩니다. 새로고침 전에 WAV를 다운로드하세요. 녹음 기능은 브라우저 지원 형식으로 녹음한 후 WAV로 변환하므로 무손실 원본 녹음이 필요한 경우 외부 WAV 녹음을 사용하세요.</p></section></div>
-</details></main><script src="voice.js?v=2026122903"></script></body></html>
+</details></main><script src="voice.js?v=2026122904"></script></body></html>

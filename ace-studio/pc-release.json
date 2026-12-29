@@ -1,9 +1,9 @@
 {
-  "version": 2026122903,
+  "version": 2026122904,
   "files": {
-    "ace-studio/voice.html": "8d1b7f2939bd2c2d474ee4e0518bb6ec19dd0f1f3dd24b23b8b6fd9d54387581",
-    "ace-studio/voice.js": "e0ada28013cf8707d10e7593d6785792fe0c731e5abfbdff910aebd7c09153bb",
-    "ace-studio/local_bridge.py": "e6b764bf5401d81b7d2b6c641482c3b980b979aa2a01898b49e08b149add2e75",
+    "ace-studio/voice.html": "f61e3251760148e7e22c4a96890f83cf9ec0cf8f8f2d286e5b69e6766c688987",
+    "ace-studio/voice.js": "35b3af22fa12b3878f4b006b9d80e41d2986b4af908bd8a0a11a820df03b6489",
+    "ace-studio/local_bridge.py": "ed1c3de71e4e439d996be79f64c492cf3c11653fdbb7639a42f7c06df45bd5a1",
     "ace-studio/start-windows-cpu.bat": "340480bec7204ce7c12fb98e5335b6ef74cd43a7f7952c4d75db6fc602fb065e",
     "ace-studio/start-windows.bat": "463c56edb5b892bee92786d72d6b2b9b3ac31b2111a2b5bd80dfd3b9bf1adaaf",
     "ace-studio/piano.js": "5e861501233b7687b2ec6124e1bd0607a4dd94e7c600a6e76600982a36319953",
@@ -13,7 +13,7 @@
     "ace-studio/timeline.js": "c6c1d4031964c4122b95ee4a5d2862cfac180daddba7304a5aadde7a9823a267",
     "ace-studio/production.js": "784c5e58915d48450409ad3027c271c4949df0c60f538b036c0431eeb7292441",
     "ace-studio/pc_install.py": "9b0375ecc8bf48a39b690a90cc3afe9910b6bf8237ff58898c7609d623be4bce",
-    "ace-studio/index.html": "6cf6a707c08fef84cae849dca933cc00c4fac62a9a1ceebde65a38cef1198234",
+    "ace-studio/index.html": "cac0e707795c382df11c6bead21726cb8e24ad668434c5e2e78b55113137384e",
     "ace-studio/pro.js": "6360c4454675ac49dd0b800e35e966a1079fd7471a6424ca39c4371293634c2e",
     "synth.js": "c7343efc15491c28ed0023e73f38d42058b0dfd9f15a4b62c139d0c4349d0bf6",
     "score.js": "901730e2d3392b0a87b5aa23de57b21566d310edcd449a561ab7d0e05924b768",

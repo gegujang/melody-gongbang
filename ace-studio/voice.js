@@ -643,6 +643,10 @@ if(typeof document!=='undefined')(()=>{
     $('vs-run').disabled=!local||busy||!connected||!$('vs-model').value||!$('vs-song').files.length||!$('va-consent').checked;
     for(const k of ['song','model','device'])$('vs-'+k).disabled=busy||!local;
     showKeyStatus();
+    if(embedded && $('voice-connection-state')){
+      $('voice-connection-state').textContent=busy?'처리 중…':connected?(savedForPort()?'Applio 연결됨 · API 키 저장됨':'Applio 연결됨'):savedForPort()?'저장된 API 키 있음':'Applio 연결 필요';
+      $('voice-connection-state').dataset.connected=String(connected);
+    }
   }
   function opts(select,values,empty){
     select.replaceChildren();
@@ -736,11 +740,16 @@ if(typeof document!=='undefined')(()=>{
     busy=true;connected=false;resetPermission();describe('로컬 Applio 모델 조회 중…');
     try{
       const data=await (await call('models',auth(true))).json();
-      if(data.mgKeySaved===true){savedAvailable=true;checkedPort=$('va-port').value;showKeyStatus();}
+      if(data.mgKeySaved===true){savedAvailable=true;checkedPort=$('va-port').value;if(embedded)$('va-key').value='';showKeyStatus();}
       if(!Array.isArray(data.models)||!Array.isArray(data.indexes))throw Error('이 Applio 버전의 모델 목록 형식이 다릅니다.');
       profiles=data.models.filter(p=>typeof p==='string'&&/\.pth$/i.test(p)&&!/^([GD])_/i.test(baseName(p)));
       indices=data.indexes.filter(p=>typeof p==='string'&&/\.index$/i.test(p));
-      opts(model,profiles,'모델 선택');
+      // Show ChamMuse first if present, but never select a voice model without the user.
+      if(embedded){
+        const rank=p=>/cham+m?us(?:e)?/i.test(p)?0:1;
+        profiles.sort((a,b)=>rank(a)-rank(b)||baseName(a).localeCompare(baseName(b)));
+      }
+      opts(model,profiles,'목소리 모델 선택');
       // Prefer the user's approved model only when its name or numbered checkpoint is unique.
       const preferred=[]; // 상용판: 출처 미확인 음성 모델 자동 선택 없음
       if(preferred.length===1)model.value=preferred[0];
@@ -748,9 +757,12 @@ if(typeof document!=='undefined')(()=>{
       describe(profiles.length+'개 모델을 조회했습니다. '+(preferred.length===1
         ?'모델 및 학습 임베더를 확인하세요.'+(index.value?'':' 인덱스 없음: 검색 보정 없이 변환합니다.')
         :'직접 모델을 선택하세요.')+(data.mgKeySaved===true?' · API 키 암호화 저장 완료':data.mgKeySaved===false?' · API 키 저장 실패 (이번 연결만 사용)':''));
-    }catch(e){describe('연결 실패: '+e.message);}
+    }catch(e){describe('연결 실패: '+e.message);if(embedded)$('voice-key-settings').open=true;}
     finally{busy=false;refresh();}
-    if(embedded&&connected){if(keep())describe('원곡 보컬 유지 · 분리와 믹싱만 진행합니다.');await loadSeparators();}
+    if(embedded&&connected){
+      if(savedForPort()&&!token())$('voice-key-settings').open=false;
+      await loadSeparators();
+    }
   });
   run.addEventListener('click',()=>convert());
   async function convert(){
@@ -812,6 +824,11 @@ if(typeof document!=='undefined')(()=>{
       separators=data.models.filter(m=>m?.downloaded===true&&typeof m.id==='string'&&Array.isArray(m.stems)&&m.stems.length===2&&m.stems.some(x=>stemType(x)==='vocal')&&m.stems.some(x=>stemType(x)==='backing'));
       for(const m of separators)sepModel.add(new Option(String(m.name||m.id),m.id));
       if(separators.length===1)sepModel.value=separators[0].id;
+      else if(embedded){
+        const preferred=separators.filter(m=>/^mdx[- ]net main$/i.test(String(m.name||'').trim()));
+        if(preferred.length===1)sepModel.value=preferred[0].id;
+      }
+      if(embedded)$('voice-separation-settings').open=!sepModel.value;
       sepStatus.textContent=separators.length?separators.length+'개 설치 모델을 찾았습니다.':'설치된 보컬/반주 2트랙 모델이 없습니다. Applio에서 먼저 설치하세요.';
     }catch(e){sepStatus.textContent='조회 실패: '+e.message;}
     finally{busy=false;resetPermission();}
@@ -867,9 +884,44 @@ if(typeof document!=='undefined')(()=>{
   const keep=()=>embedded&&$('keep-original').checked;
   if(embedded){
     $('keep-wrap').hidden=false;
+    if(window.frameElement?.id==='voice-work')$('keep-original').checked=false;
+    function makeDetails(id,title){
+      const el=document.createElement('details'),summary=document.createElement('summary');
+      el.id=id;summary.textContent=title;el.append(summary);return el;
+    }
+    const auto=$('voiceAuto'),keySettings=makeDetails('voice-key-settings','API 키 설정 · 변경 / 삭제');
+    const keyLayout=$('va-port').closest('.layout'),keyControls=connect.closest('.controls'),keyNote=keyControls.nextElementSibling;
+    auto.querySelector('h2').textContent='Applio 연결 및 목소리 선택';
+    auto.querySelector('p').hidden=true;
+    const connectionState=document.createElement('strong');
+    connectionState.id='voice-connection-state';connectionState.setAttribute('role','status');
+    auto.insertBefore(connectionState,keyLayout);
+    auto.insertBefore(keySettings,keyLayout);
+    keySettings.append(keyLayout,$('va-storage'),$('va-key-help'),keyNote);
+    // The main connect button remains visible even when key settings close.
+    keyControls.append(connect);
+    connect.textContent='Applio 연결 / 모델 새로고침';
+    keySettings.open=true;
+    const settings=$('conversion-settings'),voiceLabel=model.closest('label');
+    auto.insertBefore(voiceLabel,settings);
+    voiceLabel.id='voice-model-label';
+    voiceLabel.firstChild.textContent='내 목소리 모델 (ChamMuse 등)';
+    auto.insertBefore($('keep-wrap'),settings);
+    $('keep-wrap').lastChild.textContent='원곡 보컬 그대로 사용 (목소리 대체 안 함)';
+    const advanced=makeDetails('voice-model-settings','모델 세부 설정 · 인덱스 / 임베더');
+    settings.replaceWith(advanced);advanced.append(settings);
+    const separation=$('voiceSeparate'),sepDetails=makeDetails('voice-separation-settings','분리 세부 설정 · 연산 장치 / 모델 새로고침');
+    separation.querySelector('h2').textContent='보컬·반주 분리';
+    const sepLayout=sepModel.closest('.layout'),sepLabel=sepModel.closest('label');
+    separation.insertBefore(sepLabel,sepLayout);
+    sepLayout.replaceWith(sepDetails);sepDetails.append(sepLayout,$('vs-load').closest('.controls'),sepStatus,separation.querySelector('small'));
+    const consent=$('va-consent').closest('label');
+    auto.insertBefore(status,voiceLabel);
+    // Keep the actual permission checkbox visible in the main workflow.
+    auto.insertBefore(consent,advanced);
     function changeMode(){
-      $('conversion-settings').hidden=keep();
-      $('conversion-settings').style && ($('conversion-settings').style.display=keep()?'none':'');
+      $('voice-model-label').style.opacity=keep()?'.65':'1';
+      advanced.hidden=keep();
       if(connected)describe(keep()?'원곡 보컬 유지 · 분리와 믹싱만 진행합니다.':'보컬 모델과 학습 임베더를 확인하세요.');
       if(panel.querySelector){
         $('vm-formant').value=keep()?'0':'-0.5';
@@ -878,6 +930,7 @@ if(typeof document!=='undefined')(()=>{
       }
     }
     $('keep-original').addEventListener('change',changeMode);
+    model.addEventListener('change',()=>{if(model.value&&keep()){$('keep-original').checked=false;changeMode();resetPermission();}});
     document.body.classList.add('pipeline');
     if(panel.querySelector){
       const details=document.createElement('details'),summary=document.createElement('summary');
@@ -894,7 +947,7 @@ if(typeof document!=='undefined')(()=>{
       $('vm-status').textContent='작곡 후 보컬과 반주가 자동으로 들어옵니다.';
       details.addEventListener('input',()=>{preset.textContent='직접 조정한 설정으로 합성합니다.';});
       $('vm-husky').addEventListener('click',()=>{preset.textContent='허스키 중저음 · 포먼트 −0.8 · 목표 −16 LUFS';});
-      $('va-connect').textContent='Applio 연결 · 모델 불러오기';
+      $('va-connect').textContent='Applio 연결 / 모델 새로고침';
       changeMode();
       $('vm-status').textContent='작곡 후 보컬과 반주가 자동으로 들어옵니다.';
     }
@@ -982,7 +1035,13 @@ if(typeof document!=='undefined')(()=>{
 
   $('va-port').addEventListener('input',readKeyStatus);
   if(!local)describe('자동 연결은 PC 작업실에서만 가능합니다. 공개 웹에서는 「확인」 탭의 수동 비교 기능을 이용하세요.');
-  readKeyStatus();
+  readKeyStatus().then(()=>{
+    if(embedded&&savedForPort()&&!token()&&!busy){
+      $('voice-key-settings').open=false;
+      connect.click();
+    }
+    refresh();
+  });
   refresh();
 })();
 

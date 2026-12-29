@@ -3,7 +3,21 @@ const assert=require('node:assert/strict');
 module.exports=async browser=>{
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1200,height:850}});
   try{
-    await p.route('**/*',r=>new URL(r.request().url()).origin==='http://127.0.0.1:8765'?r.continue():r.abort());
+    let saved=false,autoConnected=false;
+    const errors=[];p.on('pageerror',e=>errors.push(e.message));
+    await p.route('**/*',r=>{
+      const u=new URL(r.request().url());
+      if(u.origin!=='http://127.0.0.1:8765')return r.abort();
+      if(u.pathname==='/voice-api/key-status')return r.fulfill({json:{supported:true,saved}});
+      if(u.pathname==='/voice-api/models'){
+        const h=r.request().headers();
+        if(h['x-melody-remember']==='1')saved=true;
+        if(h['x-melody-use-saved']==='1')autoConnected=true;
+        return r.fulfill({json:{models:['logs/Other/Other.pth','logs/ChamMuse/ChamMuse.pth'],indexes:['logs/ChamMuse/ChamMuse.index'],...(h.authorization?{mgKeySaved:true}:{})}});
+      }
+      if(u.pathname==='/voice-api/separation-models')return r.fulfill({json:{models:[{id:'mdx',name:'MDX-NET Main',downloaded:true,stems:['Vocals','Instrumental']},{id:'other',name:'Other',downloaded:true,stems:['Vocals','Instrumental']}] }});
+      return r.continue();
+    });
     await p.goto('http://127.0.0.1:8765/ace-studio/index.html#songs');
     await p.waitForFunction(()=>!document.querySelector('#mg-open').disabled);
     const rate=22050, length=rate*5*2,wav=Buffer.alloc(44+length);
@@ -13,6 +27,33 @@ module.exports=async browser=>{
     await p.locator('#open-voice').click();
     await p.waitForFunction(()=>typeof document.querySelector('#voice-work').contentWindow.reserveLocalMix==='function'&&!document.querySelector('#voice-start').disabled);
     assert(await p.locator('#voice-progress-panel').isHidden());
+    const f=p.frameLocator('#voice-work');
+    await f.locator('#va-key-state').waitFor({state:'visible'});
+    assert(await f.locator('#va-key').isVisible());
+    assert(await f.locator('#va-remember').isChecked());
+    assert(await f.locator('#va-model').isVisible());
+    assert(!(await f.locator('#keep-original').isChecked()));
+    await f.locator('#va-key').fill('local-fixture-only');
+    await f.locator('#va-connect').click();
+    await f.locator('#voice-connection-state[data-connected=true]').waitFor();
+    await p.waitForFunction(()=>document.querySelector('#voice-work').contentDocument.querySelector('#vs-model').value==='mdx');
+    assert(await f.locator('#va-key').isHidden());
+    assert.equal(await f.locator('#va-model option').nth(1).getAttribute('value'),'logs/ChamMuse/ChamMuse.pth');
+    assert.equal(await f.locator('#va-model').inputValue(),'');
+    await f.locator('#va-model').selectOption('logs/ChamMuse/ChamMuse.pth');
+    assert.equal(await f.locator('#va-index').inputValue(),'logs/ChamMuse/ChamMuse.index');
+    assert(!(await f.locator('#va-consent').isChecked()));
+    await f.locator('#va-consent').check();
+    await f.locator('#keep-original').check();
+    assert(await f.locator('#va-model').isVisible());
+    assert(!(await f.locator('#va-consent').isChecked()));
+    await f.locator('#keep-original').uncheck();
+    await p.evaluate(()=>document.querySelector('#voice-work').contentWindow.location.reload());
+    await p.waitForFunction(()=>document.querySelector('#voice-work').contentDocument.querySelector('#vs-model')?.value==='mdx');
+    assert(autoConnected);
+    assert(await f.locator('#va-key').isHidden());
+    assert.deepEqual(errors,[]);
+    console.log('PASS simplified PC voice screen: visible model, saved-key connection, ChamMuse first, explicit selection, automatic index/default separation, permission reset');
     await p.evaluate(()=>{
       const frame=document.querySelector('#voice-work').contentWindow;
       frame.reserveLocalMix=(signal,notify)=>({process:async file=>new Promise((resolve,reject)=>{
