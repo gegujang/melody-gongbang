@@ -4,6 +4,7 @@ const fs=require('node:fs');
 (async () => {
   const browser = await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {})});
   try {
+    await require('../ace-studio/tests/applio-auth-browser.cjs')(browser);
     await require('./beta-browser.cjs')(browser);
     const page = await browser.newPage({serviceWorkers:'block'});
     const errors = [];

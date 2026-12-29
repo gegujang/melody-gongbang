@@ -26,3 +26,6 @@ jobs:
       - run: node --check sep.js && node --check sep-worker.js && node tests/separation-regression.cjs
       - run: node tests/cubase-package.cjs
       - run: node --check studio_recovery.js && node tests/midi-input-regression.cjs
+
+      - run: node --check ace-studio/voice.js && node ace-studio/test-voice.cjs
+      - run: python3 ace-studio/tests/test_voice_bridge.py
