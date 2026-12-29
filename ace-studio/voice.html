@@ -7,7 +7,7 @@
 .pipeline #chain-box,.pipeline #voiceMix>.layout:first-of-type,.pipeline #voiceMix details #vm-run,.pipeline #va-slot{display:none}
 .pipeline #voiceAuto label:has(#va-slot){display:none}
 .pipeline summary{cursor:pointer;color:#6ee7c3}
-.pipeline main{padding:4px}.pipeline .panel{padding:14px}
+.pipeline main{max-width:none;width:100%;min-width:0;padding:4px}.pipeline .panel{padding:14px}
 @media(max-width:600px){
 button:not([hidden]),select,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),summary{min-height:44px}
 select,textarea,input:not([type=range]){font-size:16px;max-width:100%;box-sizing:border-box}
@@ -176,4 +176,4 @@ details.mg-advanced>summary{font-size:16px;font-weight:700}
 <label for="vm-before" id="vm-before-label" hidden>보정 전 보컬</label><audio controls hidden id="vm-before" preload="metadata" style="width:100%"></audio>
 <label id="vm-after-label" for="vm-vocal-audio">보정 보컬만 미리 듣기</label><audio id="vm-vocal-audio" controls style="width:100%"></audio><div class="controls"><a class="download" id="vm-download-mix" hidden>완성곡 WAV</a><a class="download" id="vm-download-vocal" hidden>보컬 트랙 WAV</a><a class="download" id="vm-download-backing" hidden>반주 트랙 WAV</a></div><small>최대 6분, 파일당 100MB. 같은 길이의 개별 스테레오 PCM WAV를 출력하므로 Cubase에서 시작점(0초)을 맞춰 불러올 수 있습니다. 기본은 피크 보호만 적용합니다. 선택 시 K-weighting 기반 통합 음량 추정 및 공통 게인 보정을 적용합니다.</small></section><div class="layout"><section class="panel"><h2>마이크 녹음</h2><p>반주, 리버브, 다른 사람의 음성이 들어가지 않도록 녹음하세요. 고품질 자료는 Cubase 등에서 WAV로 녹음한 후 등록하는 것을 권장합니다.</p><div id="timer" class="timer" aria-label="녹음 시간">00:00</div><div class="controls"><button id="record" class="primary" disabled>녹음 시작</button><button id="stop" disabled>녹음 종료</button></div><div class="upload"><h2>기존 보컬 파일 등록</h2><label for="files">음원 선택 (WAV 권장)</label><input id="files" type="file" accept="audio/*,.wav,.flac,.mp3,.m4a,.ogg,.webm" multiple disabled><small>파일당 최대 100MB, 30분. 브라우저에서 읽을 수 있는 음원 형식만 지원합니다.</small></div><p id="status" class="status" role="status">녹음 또는 파일 등록 전 권한을 확인하세요.</p></section>
 <section class="panel"><h2>보컬 데이터 목록</h2><div id="summary" class="count">0개 · 0분 00초</div><p>음원을 들어보고 각 파일을 학습용 WAV로 저장하세요.</p><div id="takes"><p id="empty">아직 준비된 녹음이 없습니다.</p></div><p class="note">이 목록은 현재 창에서만 유지됩니다. 새로고침 전에 WAV를 다운로드하세요. 녹음 기능은 브라우저 지원 형식으로 녹음한 후 WAV로 변환하므로 무손실 원본 녹음이 필요한 경우 외부 WAV 녹음을 사용하세요.</p></section></div>
-</details></main><script src="voice.js?v=2026122906"></script></body></html>
+</details></main><script src="voice.js?v=2026122907"></script></body></html>

@@ -313,6 +313,16 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     let classicId=null,port=null,timer,waiting=null,voiceRun=null,snapshot='',rendering=false;
     main.append(daw);
     $('master-shelf').hidden=false;
+    for(const prefix of ['classic','voice']){
+      const shell=$(prefix+'-frame-shell');
+      $(prefix+'-frame-expand').onclick=()=>{
+        const height=shell.getBoundingClientRect().height;
+        shell.style.height=Math.min(3000,Math.max(height+320,window.innerHeight+160))+'px';
+      };
+      $(prefix+'-frame-reset').onclick=()=>{
+        shell.style.width='';shell.style.height='';
+      };
+    }
     function note(text=''){msg.textContent=text;msg.hidden=!text;}
     function page(room,tab){
       $('mg-home').hidden=true;main.hidden=false;
@@ -394,7 +404,17 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
         if(!snapshot){
           const r=await fetch('/classic',{headers:{'X-Melody-Classic':'1'},redirect:'error',signal:AbortSignal.timeout(12000)});
           if(!r.ok)throw Error('로컬 서버를 재시작하세요.');
-          snapshot=await r.text();
+          snapshot=(await r.text()).replace('</head>',`<style id="mg-pc-workspace-fit">
+nav,main,footer{max-width:none;width:100%;min-width:0}
+main{padding-left:clamp(6px,1vw,16px);padding-right:clamp(6px,1vw,16px)}
+section,.ae-wrap,.ae-grid>*{min-width:0;max-width:100%}
+.ae-grid{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}
+.ae-piano,.ae-roll-wrap,.studio-roll-scroll,#scoreBox{min-width:0;max-width:100%}
+.ae-input{min-width:min(160px,100%);max-width:100%}
+.ae-ai{min-width:0;overflow-wrap:anywhere}
+@media(max-width:1100px){.ae-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.foldrow .rstyle{min-width:0;max-width:100%}.studio-events{grid-template-columns:repeat(auto-fill,minmax(min(185px,100%),1fr))}}
+</style></head>`);
         }
         if(waiting!==job||selectedTrack?.id!==t.id){clearClassic();return;}
         timer=setTimeout(()=>{clearClassic();status('classic-message','연결 시간 초과 · 악보 제작을 다시 누르세요.',true);},15000);
