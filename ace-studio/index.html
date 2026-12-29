@@ -100,6 +100,8 @@ summary{cursor:pointer}
 #classic-frame,#voice-work{width:100%;height:72vh;min-height:460px;border:0;border-radius:12px;margin-top:12px}
  #voice-actions{display:grid;grid-template-columns:auto minmax(200px,1fr);align-items:start;gap:16px}
  #voice-actions .row{margin:0}
+ #voice-permission-wrap{display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px}
+ #voice-permission-wrap input{width:auto;flex:none;accent-color:#6ee7c3}
  #voice-progress-panel{justify-self:end;width:min(100%,400px);padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#111b28;min-width:0;box-sizing:border-box}
  #voice-progress-panel[hidden]{display:none}
  #voice-progress-panel .voice-progress-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -235,7 +237,7 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
     <div class="mg-bottom"><a target="_blank" rel="noopener" href="https://gegujang.github.io/melody-gongbang/help/">문의 자동응답</a><a target="_blank" rel="noopener" href="https://gegujang.github.io/melody-gongbang/help/#report">오류 신고</a><a target="_blank" rel="noopener" href="https://gegujang.github.io/melody-gongbang/legal/">이용약관·개인정보 처리 안내</a></div></div></div><!-- /pc-landing --><header><div><small>MELODY GONGBANG</small><h1>멜로디공방</h1></div><a id="studio-home" href="../#home">← 홈</a><button id="pc-exit" hidden>작업실 종료</button></header><main id="workspace">
 <nav class="panel" id="pc-nav" hidden>
 <div class="hub-head"><button id="find-songs">내 음악</button><button id="quick-import" disabled>＋ 곡 불러오기</button>
-<strong id="hub-title">곡을 선택하세요</strong><small>PC 2026122904</small></div>
+<strong id="hub-title">곡을 선택하세요</strong><small>PC 2026122905</small></div>
 <div class="hub-tabs">
 <button id="pc-easy">AI 작곡</button><button id="open-score">악보 제작</button><button id="open-band">자동 편곡</button>
 <button id="open-voice">목소리 대체</button><button id="pc-full">믹싱·마스터링</button><button id="open-player">반주기</button><button id="pc-finish">완성 ZIP</button>
@@ -249,6 +251,7 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 <section hidden id="voice-room" class="panel">
 <div class="row"><h2>선택곡 목소리 대체</h2><a href="voice.html" target="_blank" rel="noopener">녹음 · 모델 학습</a></div>
 <p>Applio 연결 → 내 목소리 모델 선택 → 선택곡으로 시작. 원곡은 보관함에 유지합니다.</p>
+<label id="voice-permission-wrap"><input id="voice-permission" type="checkbox" disabled>선택한 음성·분리 모델과 음원을 사용할 권한이 있습니다.</label>
 <div id="voice-actions"><div class="row"><button id="voice-start" class="primary" disabled>선택곡으로 시작</button><button id="voice-cancel" disabled>중단</button></div>
  <div id="voice-progress-panel" hidden data-state="idle"><div class="voice-progress-head"><strong>제작 진행 상황</strong><small id="voice-progress-count">0/5 단계 완료</small></div><progress id="voice-progress-bar" max="5" value="0" aria-label="완료된 제작 단계"></progress><div id="voice-progress-stage" role="status">준비 중</div><small>완료된 단계 기준 · 엔진의 실시간 처리율 아님</small></div></div>
 <p id="voice-msg" role="status"></p>
@@ -404,7 +407,7 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 <p id="pitch-status" role="status"></p></details>
 <details id="daw" class="panel" hidden>
 <summary>선택한 곡 · 완성 ZIP과 Cubase 내보내기</summary>
-<p><small>PC 2026122904</small> · 대상 곡 · <strong id="daw-song">내 곡에서 선택하세요.</strong></p>
+<p><small>PC 2026122905</small> · 대상 곡 · <strong id="daw-song">내 곡에서 선택하세요.</strong></p>
 <fieldset id="daw-fields" style="border:0;padding:0;min-width:0">
 <details><summary>원곡 보컬을 포함하려면 · Applio 연결</summary>
 <div class="grid"><label>Applio 포트<input id="daw-port" type="number" value="3000"></label><label>Applio API 키<input id="daw-key" type="password" autocomplete="off"></label></div>
@@ -441,4 +444,4 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 </div><p id="detail-feedback" role="status"></p>
 </div>
 </aside>
-</div></div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="production.js"></script><script src="piano.js"></script><script src="timeline.js?v=2026122201"></script><script src="pro.js?v=2026122201"></script><script src="cubase.js?v=2026122201"></script><script src="studio.js?v=2026122904"></script></body></html>
+</div></div></section><footer><small>공개 음악 생성 엔진: <a href="https://github.com/ACE-Music/ACE-Step-1.5">ACE-Step 1.5</a> (MIT). 모델 및 구성요소의 라이선스와 입력물의 권리를 확인하세요. Flash 모델은 서비스용 별도 라이선스 조건으로 포함하지 않았습니다.</small></footer></main><script src="../dsp.js"></script><script src="../studio_tracks.js"></script><script src="../synth.js"></script><script src="../score.js"></script><script src="production.js"></script><script src="piano.js"></script><script src="timeline.js?v=2026122201"></script><script src="pro.js?v=2026122201"></script><script src="cubase.js?v=2026122201"></script><script src="studio.js?v=2026122905"></script></body></html>

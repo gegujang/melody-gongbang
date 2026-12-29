@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 module.exports=async browser=>{
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1200,height:850}});
   try{
-    let saved=false,autoConnected=false;
+    let saved=false,autoConnected=false,separatorCount=1;
     const errors=[];p.on('pageerror',e=>{
       // The unrelated, intentionally sandboxed classic editor cannot access service workers.
       if(!e.message.includes("Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag."))errors.push(e.message);
@@ -18,7 +18,7 @@ module.exports=async browser=>{
         if(h['x-melody-use-saved']==='1')autoConnected=true;
         return r.fulfill({json:{models:['logs/Other/Other.pth','logs/ChamMuse/ChamMuse.pth'],indexes:['logs/ChamMuse/ChamMuse.index'],...(h.authorization?{mgKeySaved:true}:{})}});
       }
-      if(u.pathname==='/voice-api/separation-models')return r.fulfill({json:{models:[{id:'mdx',name:'MDX-NET Main',downloaded:true,stems:['Vocals','Instrumental']},{id:'other',name:'Other',downloaded:true,stems:['Vocals','Instrumental']}] }});
+      if(u.pathname==='/voice-api/separation-models')return r.fulfill({json:{models:[{id:'mdx',name:'MDX-NET Main',downloaded:true,stems:['Vocals','Instrumental']},{id:'other',name:'Other',downloaded:true,stems:['Vocals','Instrumental']}].slice(0,separatorCount) }});
       return r.continue();
     });
     await p.goto('http://127.0.0.1:8765/ace-studio/index.html#songs');
@@ -28,8 +28,9 @@ module.exports=async browser=>{
     await p.locator('#import-file').setInputFiles({name:'progress-fixture.wav',mimeType:'audio/wav',buffer:wav});
     await p.waitForFunction(()=>document.querySelector('#import-info').textContent.includes('불러옴'));
     await p.locator('#open-voice').click();
-    await p.waitForFunction(()=>typeof document.querySelector('#voice-work').contentWindow.reserveLocalMix==='function'&&!document.querySelector('#voice-start').disabled);
+    await p.waitForFunction(()=>typeof document.querySelector('#voice-work').contentWindow.reserveLocalMix==='function');
     assert(await p.locator('#voice-progress-panel').isHidden());
+    assert(await p.locator('#voice-start').isDisabled());
     const f=p.frameLocator('#voice-work');
     await f.locator('#va-key-state').waitFor({state:'visible'});
     assert(await f.locator('#va-key').isVisible());
@@ -45,18 +46,34 @@ module.exports=async browser=>{
     assert.equal(await f.locator('#va-model').inputValue(),'');
     await f.locator('#va-model').selectOption('logs/ChamMuse/ChamMuse.pth');
     assert.equal(await f.locator('#va-index').inputValue(),'logs/ChamMuse/ChamMuse.index');
-    assert(!(await f.locator('#va-consent').isChecked()));
-    await f.locator('#va-consent').check();
+    assert(await f.locator('#voiceSeparate').isHidden());
+    assert(await f.locator('#va-consent').isHidden());
+    assert(await p.locator('#voice-permission').isVisible());
+    assert(!(await p.locator('#voice-permission').isChecked()));
+    assert(await p.locator('#voice-start').isDisabled());
+    await p.locator('#voice-permission').check();
+    assert(await f.locator('#va-consent').isChecked());
+    assert(await p.locator('#voice-start').isEnabled());
     await f.locator('#keep-original').check();
     assert(await f.locator('#va-model').isVisible());
-    assert(!(await f.locator('#va-consent').isChecked()));
+    assert(!(await p.locator('#voice-permission').isChecked()));
+    assert(await p.locator('#voice-start').isDisabled());
     await f.locator('#keep-original').uncheck();
+    separatorCount=2;
     await p.evaluate(()=>{const iframe=document.querySelector('#voice-work');iframe.contentDocument.body.dataset.beforeReload='1';iframe.contentWindow.location.reload();});
     await p.waitForFunction(()=>{const d=document.querySelector('#voice-work').contentDocument;return d?.body&&!d.body.dataset.beforeReload&&d.querySelector('#vs-model')?.value==='mdx';});
     assert(autoConnected);
     assert(await f.locator('#va-key').isHidden());
+    assert(await f.locator('#voiceSeparate').isVisible());
+    assert(await f.locator('#vs-model').isVisible());
+    await f.locator('#va-model').selectOption('logs/ChamMuse/ChamMuse.pth');
+    await p.locator('#voice-permission').check();
+    await f.locator('#vs-model').selectOption('other');
+    assert(!(await p.locator('#voice-permission').isChecked()));
+    assert(await p.locator('#voice-start').isDisabled());
+    await p.locator('#voice-permission').check();
     assert.deepEqual(errors,[]);
-    console.log('PASS simplified PC voice screen: visible model, saved-key connection, ChamMuse first, explicit selection, automatic index/default separation, permission reset');
+    console.log('PASS simplified PC voice screen: visible model, saved-key connection, ChamMuse first, explicit selection, automatic index/default separation, permission reset, single separator hidden, multiple selectable, permission by start');
     await p.evaluate(()=>{
       const frame=document.querySelector('#voice-work').contentWindow;
       frame.reserveLocalMix=(signal,notify)=>({process:async file=>new Promise((resolve,reject)=>{
