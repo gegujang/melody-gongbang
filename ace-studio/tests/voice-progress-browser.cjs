@@ -31,6 +31,10 @@ module.exports=async browser=>{
     await p.waitForFunction(()=>typeof document.querySelector('#voice-work').contentWindow.reserveLocalMix==='function');
     assert(await p.locator('#voice-progress-panel').isHidden());
     assert(await p.locator('#voice-start').isDisabled());
+    await p.locator('#voice-permission').check();
+    assert(await p.locator('#voice-permission').isChecked());
+    assert(await p.locator('#voice-start').isDisabled());
+    assert.match(await p.locator('#voice-permission-hint').textContent(),/Applio/);
     const f=p.frameLocator('#voice-work');
     await f.locator('#va-key-state').waitFor({state:'visible'});
     assert(await f.locator('#va-key').isVisible());
@@ -44,6 +48,9 @@ module.exports=async browser=>{
     assert(await f.locator('#va-key').isHidden());
     assert.equal(await f.locator('#va-model option').nth(1).getAttribute('value'),'logs/ChamMuse/ChamMuse.pth');
     assert.equal(await f.locator('#va-model').inputValue(),'');
+    await p.locator('#voice-permission').check();
+    assert(await p.locator('#voice-start').isDisabled());
+    assert.match(await p.locator('#voice-permission-hint').textContent(),/목소리 모델/);
     await f.locator('#va-model').selectOption('logs/ChamMuse/ChamMuse.pth');
     assert.equal(await f.locator('#va-index').inputValue(),'logs/ChamMuse/ChamMuse.index');
     assert(await f.locator('#voiceSeparate').isHidden());

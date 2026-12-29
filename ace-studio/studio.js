@@ -424,7 +424,8 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       const permission=voice.contentWindow?.voicePermission?.get();
       $('voice-permission').checked=!!permission?.checked;
       $('voice-permission').disabled=!!voiceRun||!permission||permission.disabled;
-      $('voice-start').disabled=!!voiceRun||!voice.contentWindow?.reserveLocalMix||!permission?.checked||permission.disabled;
+      $('voice-start').disabled=!!voiceRun||!voice.contentWindow?.reserveLocalMix||!permission?.checked||permission.disabled||!permission.ready;
+      $('voice-permission-hint').textContent=voiceRun?'제작 중':permission?.hint||'Applio 연결 대기 중';
     }
     $('voice-permission').onchange=()=>{
       voice.contentWindow?.voicePermission?.set($('voice-permission').checked);
