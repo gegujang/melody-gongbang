@@ -388,7 +388,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       port.onmessage=({data})=>{
         if(data!=='loaded'){clearClassic();status('classic-message','연결 실패 · 악보 제작을 다시 눌러 주세요.',true);return;}
         clearTimeout(timer);classicId=t.id;waiting=null;
-        status('classic-message','곡과 가사를 연결했습니다. 악보 만들기 또는 반주기 실행을 누르세요.');
+        status('classic-message',tab==='t3'?'곡과 가사를 연결했습니다. 분석 완료 후 재생을 누르세요.':'곡과 가사를 연결했습니다. 악보 만들기 또는 반주기를 선택하세요.');
       };
       port.postMessage({file:t.blob,title:t.name,filename:file(t).name,lyrics:t.request.lyrics||'',tab});
     });

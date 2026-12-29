@@ -3,7 +3,7 @@
   "files": {
     "ace-studio/voice.html": "fe3ec0df320c156b299c540ce1e036cc9957255047a536e6cda07dfce7b06722",
     "ace-studio/voice.js": "14231f5217e8af7ff51f182e5cb986f9c3f70068b85871647df9d57e86d47cab",
-    "ace-studio/local_bridge.py": "ed1c3de71e4e439d996be79f64c492cf3c11653fdbb7639a42f7c06df45bd5a1",
+    "ace-studio/local_bridge.py": "027abf435be6b89d9e78b91c65d9cd9b36dd213b40880fb6789e7ff8925ac246",
     "ace-studio/start-windows-cpu.bat": "340480bec7204ce7c12fb98e5335b6ef74cd43a7f7952c4d75db6fc602fb065e",
     "ace-studio/start-windows.bat": "463c56edb5b892bee92786d72d6b2b9b3ac31b2111a2b5bd80dfd3b9bf1adaaf",
     "ace-studio/piano.js": "5e861501233b7687b2ec6124e1bd0607a4dd94e7c600a6e76600982a36319953",
@@ -23,6 +23,6 @@
     "ace-studio/training.py": "58868727709b6cbcf7a59af6c9885edcf4981f13bca6f5e543aceb75da663c0d",
     "ace-studio/cloud.js": "b824ef25cc1764d02c2393bd4e43f694887aa95620960aad15d5ebaaa169ed8d",
     "dsp.js": "4c9a2559887d4c245c21ea8a3953c7f44008a7da7a628d4dd1920bcd918da962",
-    "ace-studio/studio.js": "71591ab79e264f8f48d7e417e7c7082fe137d81382c076e3d495dbf0ffc96451"
+    "ace-studio/studio.js": "cb9f25acb878149f3b05f0955f5d2061d6a0290ecd5ddc817513e1b282fd7f14"
   }
 }

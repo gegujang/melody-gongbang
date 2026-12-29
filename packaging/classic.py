@@ -1,6 +1,7 @@
 """Regenerate the offline classic snapshot in the existing update file list."""
 from pathlib import Path
 import re, gzip, base64, sys
+from classic_player import patch_player
 here=Path(__file__).resolve().parent
 root=Path(sys.argv[1]) if len(sys.argv)>1 else here.parent
 read=lambda name:(root/name).read_text(encoding='utf8')
@@ -13,6 +14,7 @@ doc=doc.replace('<head>',"""<head><meta http-equiv="Content-Security-Policy" con
 def inline(code):
     return '<script>'+code.replace('</script','<\\/script')+'</script>'
 doc=re.sub(r'<script src="([a-z_]+\.js)(?:\?v=[0-9]+)?"></script>',lambda m:inline(read(m[1])),doc)
+doc=patch_player(doc)
 doc=doc.replace('</body>',inline((here/'classic-link.js').read_text())+'</body>')
 assert '<script src=' not in doc and 'mg-classic-ready' in doc and 'App.init' in doc
 bridge=here.parent/'ace-studio/local_bridge.py'

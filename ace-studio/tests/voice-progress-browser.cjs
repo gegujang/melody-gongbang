@@ -29,6 +29,8 @@ module.exports=async browser=>{
     await p.waitForFunction(()=>!document.querySelector('#mg-open').disabled);
     const rate=22050, length=rate*5*2,wav=Buffer.alloc(44+length);
     wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(length,40);
+    // Original non-musical test tone with periodic amplitude changes.
+    for(let i=0;i<length/2;i++)wav.writeInt16LE(Math.round(6000*Math.sin(2*Math.PI*440*i/rate)*(i%(rate/2)<rate/5?1:.1)),44+2*i);
     await p.locator('#import-file').setInputFiles({name:'progress-fixture.wav',mimeType:'audio/wav',buffer:wav});
     await p.waitForFunction(()=>document.querySelector('#import-info').textContent.includes('불러옴'));
     await p.locator('#open-score').click();
@@ -70,7 +72,26 @@ module.exports=async browser=>{
     assert.equal(await shell.evaluate(el=>el.getBoundingClientRect().height),originalHeight);
     console.log('PASS wide PC workspace: real sandboxed score editor, four viewport sizes, no page-wide horizontal overflow, native drag/expand/reset');
     await p.setViewportSize({width:1200,height:850});
+    // Selected track is automatically analyzed when sent from the workspace to the player.
+    // All third-party requests are blocked, including the previously required SoundTouch CDN.
+    await p.locator('#open-player').click();
+    await classicDoc.locator('#r3').waitFor({state:'visible',timeout:45000});
+    await classicDoc.locator('#k3play').click();
+    await classicDoc.waitForFunction(()=>window.__cham.results.banjugiNow?.t>.25,{},{timeout:15000});
+    assert.equal(await classicDoc.locator('#k3play').textContent(),'❚❚ 멈춤');
+    assert(await classicDoc.locator('#r3 audio').evaluate(a=>!a.paused&&a.currentTime>0));
+    await classicDoc.locator('#k3ku').click();
+    await classicDoc.waitForFunction(()=>{const a=document.querySelector('#r3 audio');return !a.paused&&a.playbackRate<.97});
+    await classicDoc.locator('#k3tu').click();
+    assert(await classicDoc.locator('#r3 audio').evaluate(a=>a.playbackRate>.97&&a.preservesPitch));
+    await classicDoc.locator('#k3play').click();
+    assert(await classicDoc.locator('#r3 audio').evaluate(a=>a.paused));
+    await classicDoc.locator('#k3play').click();
+    await classicDoc.waitForFunction(()=>!document.querySelector('#r3 audio').paused);
     await p.locator('#open-voice').click();
+    await classicDoc.waitForFunction(()=>document.querySelector('#r3 audio').paused);
+    console.log('PASS imported selection to player: auto analysis, offline playback clock, pitch/tempo, pause and room change');
+
     await p.waitForFunction(()=>typeof document.querySelector('#voice-work').contentWindow.reserveLocalMix==='function');
     assert(await p.locator('#voice-progress-panel').isHidden());
     assert(await p.locator('#voice-start').isDisabled());
