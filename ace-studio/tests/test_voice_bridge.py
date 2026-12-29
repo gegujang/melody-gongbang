@@ -69,6 +69,23 @@ try:
  call('/voice-api/convert',body,{'Content-Type':'multipart/form-data; boundary=test'},403)
  call('/voice-api/jobs/redirect',expected=302)
  call('/voice-api/unknown',expected=404)
- print('PASS: mocked Applio model list, multipart conversion, polling, WAV download, host/origin/token/port restrictions and redirect rejection')
+ # Mock store on Linux; Windows DPAPI round trip is tested independently below.
+ vault={}
+ m.key_store_available=lambda: True
+ m.load_voice_key=lambda port:vault.get(port)
+ m.save_voice_key=lambda port,key:vault.__setitem__(port,key)
+ m.forget_voice_key=lambda port:vault.pop(port,None)
+ assert json.loads(call('/voice-api/key-status'))=={'supported':True,'saved':False}
+ call('/voice-api/models',extra={'Authorization':'Bearer invalid','X-Melody-Remember':'1'},expected=401)
+ assert not vault
+ data=json.loads(call('/voice-api/models',extra={'X-Melody-Remember':'1'}))
+ assert data['mgKeySaved'] and 'local-test-key' not in str(data)
+ state=json.loads(call('/voice-api/key-status'));assert state=={'supported':True,'saved':True}
+ assert json.loads(call('/voice-api/models',extra={'Authorization':'','X-Melody-Use-Saved':'1'}))['models']
+ call('/voice-api/key-forget',b'',{'Origin':'https://foreign.test'},403)
+ call('/voice-api/key-forget',b'',{'Origin':'http://'+m.HOST})
+ assert not vault
+ call('/voice-api/models',extra={'Authorization':'','X-Melody-Use-Saved':'1'},expected=401)
+ print('PASS: mocked Applio model list, multipart conversion, polling, WAV download, host/origin/token/port restrictions, redirect rejection and protected key workflow')
 finally:
  for s in (mock,bridge):s.shutdown();s.server_close()

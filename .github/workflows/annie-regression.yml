@@ -31,3 +31,12 @@ jobs:
       - run: python3 ace-studio/tests/test_voice_bridge.py
 
       - run: node ace-studio/tests/studio-flow.test.cjs
+
+  windows-key-store:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -X utf8 ace-studio/tests/test_windows_key_store.py

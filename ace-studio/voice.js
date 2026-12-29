@@ -630,6 +630,7 @@ if(typeof document!=='undefined')(()=>{
   const status=$('va-status'), model=$('va-model'), index=$('va-index'), connect=$('va-connect'), run=$('va-run');
   let flow=null;
   let connected=false,busy=false,profiles=[],indices=[],separators=[];
+  let savedAvailable=false,storeSupported=false,checkedPort='',keyStatusSeq=0;
   const describe=s=>status.textContent=s;
   const baseName=p=>p.split(/[\\/]/).pop();
   const folder=p=>p.replace(/\\/g,'/').split('/').slice(0,-1).join('/');
@@ -641,6 +642,7 @@ if(typeof document!=='undefined')(()=>{
     $('vs-load').disabled=!local||busy||!connected;
     $('vs-run').disabled=!local||busy||!connected||!$('vs-model').value||!$('vs-song').files.length||!$('va-consent').checked;
     for(const k of ['song','model','device'])$('vs-'+k).disabled=busy||!local;
+    showKeyStatus();
   }
   function opts(select,values,empty){
     select.replaceChildren();
@@ -650,11 +652,42 @@ if(typeof document!=='undefined')(()=>{
   // Accept either the raw key or a pasted Authorization value, exactly once.
   const token=()=>$('va-key').value.trim().replace(/^Bearer\s+/i,'').trim();
   const keyHelp='Applio의 API 및 워크플로에서 새 키 생성/회전 → 표시된 원문 키 복사 → 여기에 붙여넣기. 기존 키는 회전하면 무효가 됩니다. 설정 파일의 해시는 키가 아닙니다.';
-  const auth=()=>{
-    const key=token();
+  const keyHeaders=()=>({'X-Melody-Voice':'1','X-Applio-Port':$('va-port').value});
+  const savedForPort=()=>savedAvailable&&checkedPort===$('va-port').value;
+  const auth=(remember=false)=>{
+    const key=token(),headers=keyHeaders();
+    if(!key&&savedForPort())return {...headers,'X-Melody-Use-Saved':'1'};
     if(!/^[!-~]{1,128}$/.test(key))throw Error('API 키가 비어 있거나 형식이 잘못되었습니다. '+keyHelp);
-    return {'X-Melody-Voice':'1','X-Applio-Port':$('va-port').value,Authorization:'Bearer '+key};
+    return {...headers,Authorization:'Bearer '+key,...(remember&&storeSupported&&$('va-remember').checked?{'X-Melody-Remember':'1'}:{})};
   };
+  function showKeyStatus(){
+    $('va-storage').hidden=!local||!storeSupported;
+    $('va-forget').disabled=busy||!savedForPort();
+    $('va-remember').disabled=busy||!storeSupported;
+    $('va-key').placeholder=savedForPort()?'저장된 키 사용 · 새 키 입력 시 교체':'Applio API 키 입력';
+    $('va-key-state').textContent=savedForPort()?'이 PC에 암호화 저장된 키가 있습니다.':'연결 성공 후 Windows에 암호화 저장합니다.';
+  }
+  async function readKeyStatus(){
+    const seq=++keyStatusSeq,port=$('va-port').value;
+    savedAvailable=false;storeSupported=false;checkedPort=port;showKeyStatus();
+    if(!local)return;
+    try{
+      const r=await fetch('/voice-api/key-status',{headers:keyHeaders(),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});
+      if(!r.ok)return;
+      const data=await r.json();
+      if(seq!==keyStatusSeq)return;
+      storeSupported=data.supported===true;savedAvailable=storeSupported&&data.saved===true;
+    }catch{}finally{if(seq===keyStatusSeq)showKeyStatus();}
+  }
+  $('va-forget').addEventListener('click',async()=>{
+    if(!local||busy||!savedForPort())return;
+    try{
+      const r=await fetch('/voice-api/key-forget',{method:'POST',headers:keyHeaders(),cache:'no-store',redirect:'error'});
+      if(!r.ok)throw Error();
+      $('va-key').value='';$('va-key').dispatchEvent(new Event('input'));
+      await readKeyStatus();describe('저장된 API 키를 삭제했습니다.');
+    }catch{describe('저장된 키를 삭제하지 못했습니다.');}
+  });
   const keyLink=$('va-key-help');
   function updateKeyLink(){
     const port=$('va-port').value;
@@ -699,10 +732,11 @@ if(typeof document!=='undefined')(()=>{
   $('va-consent').addEventListener('change',refresh);
   connect.addEventListener('click',async()=>{
     if(busy||!local)return;
-    if(!token()){describe('Applio의 API 키를 입력하세요. '+keyHelp);return;}
+    if(!token()&&!savedForPort()){describe('Applio의 API 키를 입력하세요. '+keyHelp);return;}
     busy=true;connected=false;resetPermission();describe('로컬 Applio 모델 조회 중…');
     try{
-      const data=await (await call('models',auth())).json();
+      const data=await (await call('models',auth(true))).json();
+      if(data.mgKeySaved===true){savedAvailable=true;checkedPort=$('va-port').value;showKeyStatus();}
       if(!Array.isArray(data.models)||!Array.isArray(data.indexes))throw Error('이 Applio 버전의 모델 목록 형식이 다릅니다.');
       profiles=data.models.filter(p=>typeof p==='string'&&/\.pth$/i.test(p)&&!/^([GD])_/i.test(baseName(p)));
       indices=data.indexes.filter(p=>typeof p==='string'&&/\.index$/i.test(p));
@@ -713,7 +747,7 @@ if(typeof document!=='undefined')(()=>{
       pickIndex();connected=true;resetPermission();
       describe(profiles.length+'개 모델을 조회했습니다. '+(preferred.length===1
         ?'모델 및 학습 임베더를 확인하세요.'+(index.value?'':' 인덱스 없음: 검색 보정 없이 변환합니다.')
-        :'직접 모델을 선택하세요.'));
+        :'직접 모델을 선택하세요.')+(data.mgKeySaved===true?' · API 키 암호화 저장 완료':data.mgKeySaved===false?' · API 키 저장 실패 (이번 연결만 사용)':''));
     }catch(e){describe('연결 실패: '+e.message);}
     finally{busy=false;refresh();}
     if(embedded&&connected){if(keep())describe('원곡 보컬 유지 · 분리와 믹싱만 진행합니다.');await loadSeparators();}
@@ -946,7 +980,9 @@ if(typeof document!=='undefined')(()=>{
   cancel.addEventListener('click',()=>manualController?.abort());
   if(embedded)window.reserveLocalMix=reserve;
 
+  $('va-port').addEventListener('input',readKeyStatus);
   if(!local)describe('자동 연결은 PC 작업실에서만 가능합니다. 공개 웹에서는 「확인」 탭의 수동 비교 기능을 이용하세요.');
+  readKeyStatus();
   refresh();
 })();
 

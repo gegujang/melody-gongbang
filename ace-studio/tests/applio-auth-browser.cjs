@@ -2,14 +2,19 @@
 const assert=require('node:assert/strict');
 module.exports=async function(browser){
   const page=await browser.newPage({serviceWorkers:'block'});
-  let sent=[],status=401;
+  let sent=[],status=401,saved=false,usedSaved=false;
   try{
     await page.route('**/*',route=>{
       const u=new URL(route.request().url());
       if(u.origin!=='http://127.0.0.1:8765')return route.abort();
+      if(u.pathname==='/voice-api/key-status')return route.fulfill({json:{supported:true,saved}});
+      if(u.pathname==='/voice-api/key-forget'){saved=false;return route.fulfill({json:{saved:false}});}
       if(u.pathname==='/voice-api/models'){
-        sent.push(route.request().headers().authorization);
-        return route.fulfill({status,contentType:'application/json',body:JSON.stringify(status===200?{models:['logs/fixture/fixture.pth'],indexes:[]}:{error:'private upstream message'})});
+        const headers=route.request().headers();
+        sent.push(headers.authorization);
+        if(status===200&&headers['x-melody-remember']==='1')saved=true;
+        if(headers['x-melody-use-saved']==='1')usedSaved=true;
+        return route.fulfill({status,contentType:'application/json',body:JSON.stringify(status===200?{models:['logs/fixture/fixture.pth'],indexes:[], ...(saved&&headers.authorization?{mgKeySaved:true}:{})}:{error:'private upstream message'})});
       }
       return route.continue();
     });
@@ -39,7 +44,17 @@ module.exports=async function(browser){
     assert.equal(await page.locator('#va-model option').count(),2);
     assert.equal(await page.locator('#va-model').inputValue(),'');
     assert.equal(await page.evaluate(()=>Object.values(localStorage).some(v=>v.includes('fixture-only-key'))||Object.values(sessionStorage).some(v=>v.includes('fixture-only-key'))),false);
-    console.log('Applio auth browser: missing key, local link, 401 guidance, normalized Bearer, valid model listing, no storage PASS');
+    assert(saved);
+    await page.reload();
+    await page.waitForFunction(()=>document.querySelector('#va-key-state').textContent.includes('암호화 저장된 키'));
+    assert.equal(await page.locator('#va-key').inputValue(),'');
+    await page.locator('#mg-simple-connect').click();
+    await page.waitForFunction(()=>document.querySelector('#va-status').textContent.includes('1개 모델'));
+    assert(usedSaved);assert.equal(sent.at(-1),undefined);
+    await page.locator('#va-forget').click();
+    await page.waitForFunction(()=>document.querySelector('#va-status').textContent.includes('삭제했습니다'));
+    assert(!saved);
+    console.log('Applio auth browser: missing key, local link, 401, normalized Bearer, save and reuse without browser plaintext, forget PASS');
   }finally{await page.close();}
 };
 if(require.main===module)(async()=>{
