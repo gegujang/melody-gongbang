@@ -642,6 +642,20 @@ if(typeof document!=='undefined')(()=>{
     $('vs-load').disabled=!local||busy||!connected;
     $('vs-run').disabled=!local||busy||!connected||!$('vs-model').value||!$('vs-song').files.length||!$('va-consent').checked;
     for(const k of ['song','model','device'])$('vs-'+k).disabled=busy||!local;
+    if(selectedPipeline){
+      const ready=connected&&separators.some(m=>m.id===$('vs-model').value)&&(keep()||profiles.includes(model.value));
+      $('va-consent').disabled=busy||!!flow||!ready;
+      const one=connected&&separators.length===1&&$('vs-model').value===separators[0].id;
+      const section=$('voiceSeparate'),details=$('voice-separation-settings');
+      if(one){
+        if(details.parentElement!==$('voice-advanced-settings'))$('voice-advanced-settings').append(details);
+        section.hidden=true;
+      }else{
+        if(details.parentElement!==section)section.append(details);
+        section.hidden=false;
+      }
+      window.frameElement.dispatchEvent(new window.parent.Event('voice-permission'));
+    }
     showKeyStatus();
     if(embedded && $('voice-connection-state')){
       $('voice-connection-state').textContent=busy?'처리 중…':connected?(savedForPort()&&!token()?'Applio 연결됨 · API 키 저장됨':'Applio 연결됨'):savedForPort()?'저장된 API 키 있음':'Applio 연결 필요';
@@ -723,7 +737,7 @@ if(typeof document!=='undefined')(()=>{
   function resetPermission(){
     $('va-consent').checked=false;
     const selected=separators.find(x=>x.id===$('vs-model').value);
-    const names=[!keep()&&baseName(model.value),selected?.name||selected?.id].filter(Boolean);
+    const names=[!keep()&&baseName(model.value),!(selectedPipeline&&separators.length===1)&&(selected?.name||selected?.id)].filter(Boolean);
     $('va-rights').textContent=(names.length?names.join(' · ')+' — ':'')+
       '모델별 이용 조건을 확인하세요.';
     refresh();
@@ -816,7 +830,7 @@ if(typeof document!=='undefined')(()=>{
   $('vs-load').addEventListener('click',loadSeparators);
   async function loadSeparators(){
     if($('vs-load').disabled)return;
-    busy=true;refresh();sepStatus.textContent='설치된 분리 모델 조회 중…';separators=[];
+    busy=true;separators=[];refresh();sepStatus.textContent='설치된 분리 모델 조회 중…';
     sepModel.replaceChildren(new Option('모델 선택',''));
     try{
       const data=await (await call('separation-models',auth())).json();
@@ -880,11 +894,12 @@ if(typeof document!=='undefined')(()=>{
   }
   const panel=$('voiceMix'),chain=$('chain-run'),cancel=$('chain-stop'),report=$('chain-status');
   const embedded=local&&location.search==='?pipeline'&&window.parent!==window;
+  const selectedPipeline=embedded&&window.frameElement?.id==='voice-work';
   $('chain-box').hidden=!local;
   const keep=()=>embedded&&$('keep-original').checked;
   if(embedded){
     $('keep-wrap').hidden=false;
-    if(window.frameElement?.id==='voice-work')$('keep-original').checked=false;
+    if(selectedPipeline)$('keep-original').checked=false;
     function makeDetails(id,title){
       const el=document.createElement('details'),summary=document.createElement('summary');
       el.id=id;summary.textContent=title;el.append(summary);return el;
@@ -919,6 +934,19 @@ if(typeof document!=='undefined')(()=>{
     auto.insertBefore(status,voiceLabel);
     // Keep the actual permission checkbox visible in the main workflow.
     auto.insertBefore(consent,advanced);
+    if(selectedPipeline){
+      consent.hidden=true;
+      const extra=makeDetails('voice-advanced-settings','고급 설정');
+      advanced.replaceWith(extra);extra.append(advanced);
+      window.voicePermission={
+        get:()=>({checked:$('va-consent').checked,disabled:$('va-consent').disabled}),
+        set:value=>{
+          if(value&&$('va-consent').disabled)return;
+          $('va-consent').checked=!!value;
+          $('va-consent').dispatchEvent(new Event('change'));
+        }
+      };
+    }
     function changeMode(){
       $('voice-model-label').style.opacity=keep()?'.65':'1';
       advanced.hidden=keep();

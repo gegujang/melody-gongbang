@@ -419,9 +419,18 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       try{await saveMix(m.blob,m.title+' · 마스터',m.source);}
       catch(e){note(e.message);}finally{rendering=false;}
     };
+    let permissionTrack=null;
     function voiceReady(){
-      $('voice-start').disabled=!!voiceRun||!voice.contentWindow?.reserveLocalMix;
+      const permission=voice.contentWindow?.voicePermission?.get();
+      $('voice-permission').checked=!!permission?.checked;
+      $('voice-permission').disabled=!!voiceRun||!permission||permission.disabled;
+      $('voice-start').disabled=!!voiceRun||!voice.contentWindow?.reserveLocalMix||!permission?.checked||permission.disabled;
     }
+    $('voice-permission').onchange=()=>{
+      voice.contentWindow?.voicePermission?.set($('voice-permission').checked);
+      voiceReady();
+    };
+    voice.addEventListener('voice-permission',voiceReady);
     function voiceProgress(state,completed,message){
       const p=$('voice-progress-panel');
       p.hidden=false;p.dataset.state=state;
@@ -435,6 +444,10 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       if(selectedTrack.blob.size>100*1024*1024){note('Applio 목소리 대체는 100MB 이하만 지원합니다.');return;}
       page('voice','open-voice');
       if(!voice.getAttribute('src'))voice.src='voice.html?pipeline';
+      if(!voiceRun&&permissionTrack!==selectedTrack.id){
+        permissionTrack=selectedTrack.id;
+        voice.contentWindow?.voicePermission?.set(false);
+      }
       voiceReady();
       if(!voiceRun){
         $('voice-progress-panel').hidden=true;
