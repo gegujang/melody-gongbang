@@ -48,8 +48,8 @@ module.exports=async browser=>{
     assert(await f.locator('#va-model').isVisible());
     assert(!(await f.locator('#va-consent').isChecked()));
     await f.locator('#keep-original').uncheck();
-    await p.evaluate(()=>document.querySelector('#voice-work').contentWindow.location.reload());
-    await p.waitForFunction(()=>document.querySelector('#voice-work').contentDocument.querySelector('#vs-model')?.value==='mdx');
+    await p.evaluate(()=>{const iframe=document.querySelector('#voice-work');iframe.contentDocument.body.dataset.beforeReload='1';iframe.contentWindow.location.reload();});
+    await p.waitForFunction(()=>{const d=document.querySelector('#voice-work').contentDocument;return d?.body&&!d.body.dataset.beforeReload&&d.querySelector('#vs-model')?.value==='mdx';});
     assert(autoConnected);
     assert(await f.locator('#va-key').isHidden());
     assert.deepEqual(errors,[]);

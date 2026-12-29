@@ -644,7 +644,7 @@ if(typeof document!=='undefined')(()=>{
     for(const k of ['song','model','device'])$('vs-'+k).disabled=busy||!local;
     showKeyStatus();
     if(embedded && $('voice-connection-state')){
-      $('voice-connection-state').textContent=busy?'처리 중…':connected?(savedForPort()?'Applio 연결됨 · API 키 저장됨':'Applio 연결됨'):savedForPort()?'저장된 API 키 있음':'Applio 연결 필요';
+      $('voice-connection-state').textContent=busy?'처리 중…':connected?(savedForPort()&&!token()?'Applio 연결됨 · API 키 저장됨':'Applio 연결됨'):savedForPort()?'저장된 API 키 있음':'Applio 연결 필요';
       $('voice-connection-state').dataset.connected=String(connected);
     }
   }
