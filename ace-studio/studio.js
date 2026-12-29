@@ -422,6 +422,13 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     function voiceReady(){
       $('voice-start').disabled=!!voiceRun||!voice.contentWindow?.reserveLocalMix;
     }
+    function voiceProgress(state,completed,message){
+      const p=$('voice-progress-panel');
+      p.hidden=false;p.dataset.state=state;
+      $('voice-progress-bar').value=completed;
+      $('voice-progress-count').textContent=completed+'/5 단계 완료';
+      $('voice-progress-stage').textContent=message;
+    }
     voice.addEventListener('load',voiceReady);
     $('open-voice').onclick=()=>{
       if(!need())return;
@@ -429,20 +436,44 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       page('voice','open-voice');
       if(!voice.getAttribute('src'))voice.src='voice.html?pipeline';
       voiceReady();
-      if(!voiceRun)status('voice-msg','대상 · '+selectedTrack.name+' · 모델을 확인한 뒤 시작하세요.');
+      if(!voiceRun){
+        $('voice-progress-panel').hidden=true;
+        status('voice-msg','대상 · '+selectedTrack.name+' · 모델을 확인한 뒤 시작하세요.');
+      }
     };
-    $('voice-cancel').onclick=()=>voiceRun?.abort();
+    $('voice-cancel').onclick=()=>{
+      if(!voiceRun)return;
+      voiceRun.abort();
+      $('voice-cancel').disabled=true;
+      voiceProgress('cancelled',Number($('voice-progress-bar').value),'중단 요청 중 · 서버 작업은 계속될 수 있습니다.');
+    };
     $('voice-start').onclick=async()=>{
       if(voiceRun||!need())return;
       const t=selectedTrack,signal=(voiceRun=new AbortController()).signal;
       $('voice-cancel').disabled=false;voiceReady();
-      let job;
+      let job,completed=0;
+      voiceProgress('running',0,'1/5 · 모델 및 원본 확인 중');
       try{
-        job=voice.contentWindow.reserveLocalMix(signal,text=>status('voice-msg',t.name+' · '+text));
+        job=voice.contentWindow.reserveLocalMix(signal,text=>{
+          status('voice-msg',t.name+' · '+text);
+          if(signal.aborted)return;
+          const stage=/^([2-5])\/5 · (.+)$/.exec(text);
+          if(stage){
+            completed=Math.max(completed,Number(stage[1])-1);
+            voiceProgress('running',completed,text);
+          }
+        });
         const blob=await job.process(file(t));
         signal.throwIfAborted();
-        if(blob?.size)await saveMix(blob,t.name+' · 보컬 믹스',t);
-      }catch(e){status('voice-msg',e.message,true);}
+        if(!blob?.size)throw Error('완성 음원이 없습니다.');
+        $('voice-cancel').disabled=true;
+        voiceProgress('running',completed,'완성곡 보관함 저장 중');
+        await saveMix(blob,t.name+' · 보컬 믹스',t);
+        voiceProgress('done',5,'제작 완료 · 완성곡이 보관함에 추가되었습니다.');
+      }catch(e){
+        status('voice-msg',e.message,true);
+        voiceProgress(signal.aborted?'cancelled':'error',completed,signal.aborted?'중단됨 · 서버에서 시작한 작업은 계속될 수 있습니다.':'처리 실패 · '+e.message);
+      }
       finally{job?.release();voiceRun=null;$('voice-cancel').disabled=true;voiceReady();}
     };
     const landing=$('mg-home');
@@ -469,7 +500,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
     $('mg-open').disabled=libraryLoading||importing;
     const updateButton=$('check-release');
     updateButton.onclick=async()=>{
-      const info=$('release-note'),local=2026122201;
+      const info=$('release-note'),local=2026122902;
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
       info.hidden=false;info.textContent='배포 버전을 확인하고 있습니다…';updateButton.disabled=true;
       try{
