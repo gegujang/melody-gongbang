@@ -29,6 +29,65 @@ OPENER = build_opener(NoRedirect())
 VOICE_OPENER = build_opener(ProxyHandler({}), NoRedirect())
 CLOUD_OPENER = build_opener(NoRedirect())
 
+# Store only DPAPI ciphertext, scoped to the current Windows user and Applio port.
+def key_store_available():
+    return sys.platform == "win32" and bool(os.environ.get("LOCALAPPDATA"))
+
+def key_path(port):
+    if not key_store_available():
+        raise OSError("Windows key storage unavailable")
+    return Path(os.environ["LOCALAPPDATA"]) / "MelodyGongbang" / "StudioPC" / "credentials" / ("applio-" + str(int(port)) + ".dpapi")
+
+def dpapi(data, decrypt=False):
+    import ctypes
+    from ctypes import wintypes
+    class Blob(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
+    source = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+    inp = Blob(len(data), ctypes.cast(source, ctypes.POINTER(ctypes.c_ubyte)))
+    out = Blob()
+    crypt = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    fn = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
+    fn.argtypes = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(Blob)]
+    fn.restype = wintypes.BOOL
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel.LocalFree.restype = ctypes.c_void_p
+    if not fn(ctypes.byref(inp), None, None, None, None, 1, ctypes.byref(out)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        kernel.LocalFree(ctypes.cast(out.pbData, ctypes.c_void_p))
+
+def load_voice_key(port):
+    try:
+        path = key_path(port)
+        if path.stat().st_size > 8192:
+            return None
+        key = dpapi(path.read_bytes(), True).decode("ascii")
+        return key if re.fullmatch(r"Bearer [!-~]{1,128}", key) else None
+    except (OSError, ValueError, UnicodeError):
+        return None
+
+def save_voice_key(port, key):
+    import tempfile
+    if not re.fullmatch(r"Bearer [!-~]{1,128}", key):
+        raise ValueError("Invalid key")
+    path = key_path(port)
+    encrypted = dpapi(key.encode("ascii"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        temp = Path(f.name)
+        f.write(encrypted)
+    try:
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+def forget_voice_key(port):
+    key_path(port).unlink(missing_ok=True)
+
 class Handler(BaseHTTPRequestHandler):
     def send_bytes(self, code, mime, data):
         self.send_response(code)
@@ -59,12 +118,25 @@ class Handler(BaseHTTPRequestHandler):
         job = re.fullmatch(r"/voice-api/jobs/([A-Za-z0-9_-]{1,128})(/content|/artifacts(?:/[0-9]{1,3})?)?", path.path)
         if self.command == "GET" and job:
             target = "/v1/jobs/" + job.group(1) + (job.group(2) or "")
-        if not target or path.query:
+        if path.query:
             return self.fail(404, "Unknown voice route")
         port = self.headers.get("X-Applio-Port", "3000")
         key = self.headers.get("Authorization", "")
         if not re.fullmatch(r"[0-9]{1,5}", port) or not 1024 <= int(port) <= 65535 or int(port) in (8765, 8001):
             return self.fail(400, "Invalid local Applio port")
+        if self.command == "GET" and path.path == "/voice-api/key-status":
+            return self.send_bytes(200, "application/json", json.dumps({"supported": key_store_available(), "saved": bool(load_voice_key(port))}).encode())
+        if self.command == "POST" and path.path == "/voice-api/key-forget":
+            try:
+                forget_voice_key(port)
+                return self.send_bytes(200, "application/json", b'{"saved":false}')
+            except OSError:
+                return self.fail(503, "Windows key storage unavailable")
+        if not target:
+            return self.fail(404, "Unknown voice route")
+        supplied = bool(key)
+        if not supplied and self.headers.get("X-Melody-Use-Saved") == "1":
+            key = load_voice_key(port) or ""
         if not re.fullmatch(r"Bearer [!-~]{1,128}", key):
             return self.fail(401, "Missing or malformed local Applio Bearer key")
         body = None
@@ -94,9 +166,19 @@ class Handler(BaseHTTPRequestHandler):
                         return self.fail(502, "Expected WAV from Applio")
                     return self.send_bytes(response.status, "audio/wav", data)
                 try:
-                    json.loads(data)
+                    parsed = json.loads(data)
                 except (ValueError, UnicodeError):
                     return self.fail(502, "Expected Applio JSON response")
+                if (target == "/v1/applio/models" and supplied and
+                        self.headers.get("X-Melody-Remember") == "1" and
+                        isinstance(parsed, dict) and isinstance(parsed.get("models"), list) and
+                        isinstance(parsed.get("indexes"), list)):
+                    try:
+                        save_voice_key(port, key)
+                        parsed["mgKeySaved"] = True
+                    except (OSError, ValueError):
+                        parsed["mgKeySaved"] = False
+                    data = json.dumps(parsed).encode()
                 return self.send_bytes(response.status, "application/json", data)
         except HTTPError as error:
             # Fixed messages only: never relay a server's body (it may contain secrets).
