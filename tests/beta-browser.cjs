@@ -11,11 +11,15 @@ function checkRelease(){
   const sha=crypto.createHash('sha256').update(fs.readFileSync('preview/MelodyGongbang_Setup_x64.exe')).digest('hex');
   const preview=fs.readFileSync('preview/index.html','utf8');
   assert(preview.includes('SHA-256<br>'+sha));
-  assert(preview.includes('MelodyGongbang_Setup_x64.exe?v='+version+'"'));
+  // The preserved Windows Preview binary is versioned separately from opt-in
+  // StudioPC source updates. Keep checking its exact release and SHA-256.
+  const previewVersion=2026122201;
+  assert(version>=previewVersion);
+  assert(preview.includes('MelodyGongbang_Setup_x64.exe?v='+previewVersion+'"'));
   for(const f of ['index.html','deployment/home.html','ace-studio/index.html']){
-    assert(fs.readFileSync(f,'utf8').includes('preview/?v='+version+'#install'),f);
+    assert(fs.readFileSync(f,'utf8').includes('preview/?v='+previewVersion+'#install'),f);
   }
-  console.log('Verified installer, PC files and home links',version);
+  console.log('Verified preserved Preview installer',previewVersion,'and PC source files',version);
 }
 if(require.main===module)checkRelease();
 module.exports=async browser=>{
