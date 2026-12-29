@@ -65,6 +65,6 @@ void entry(void){
         if(SHGetFolderPathW(0,16,0,0,desktop)!=0||!join(path,desktop,SHORTCUT)||!write_new(path,launcher,sizeof(launcher)))
             MessageBoxW(0,L"바탕화면에 실행 파일을 추가하지 못했습니다. 시작 메뉴에서 실행하세요.",title,48);
     }
-    MessageBoxW(0,L"설치를 마쳤습니다.\n\nWindows 시작 메뉴에서 MelodyGongbang Preview를 검색해 실행하세요.\n새 아이콘으로 실행하고 홈에서 메뉴를 선택하세요. 사용 후 작업실 종료를 누르세요.",title,64);
+    MessageBoxW(0,L"설치를 마쳤습니다.\n\nWindows 시작 메뉴에서 MelodyGongbang Preview 뒤의 새 버전 숫자를 확인하여 실행하세요.\n이전 작업실이 열려 있다면 곡을 저장하고 먼저 작업실 종료를 누르세요. 사용 후 작업실 종료를 누르세요.",title,64);
     ExitProcess(0);
 }

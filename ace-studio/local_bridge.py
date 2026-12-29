@@ -474,13 +474,20 @@ class Handler(BaseHTTPRequestHandler):
     do_OPTIONS = do_GET = do_POST = handle_request
 
 
-def own_studio():
+def running_studio_page():
     try:
         with VOICE_OPENER.open("http://" + HOST + "/", timeout=2) as reply:
             page = reply.read(256 * 1024)
-        return all(k in page for k in (b"MELODY GONGBANG", b'id="endpoint"', b'id="song-library"'))
+        return page if all(k in page for k in (b"MELODY GONGBANG", b'id="endpoint"', b'id="song-library"')) else None
     except (OSError, ValueError, HTTPException):
-        return False
+        return None
+
+def own_studio():
+    return running_studio_page() is not None
+
+def studio_version(page):
+    match = re.search(rb"PC (\d{10})", page or b"")
+    return match.group(1).decode("ascii") if match else None
 
 engine_port=8001
 startup_mode="editor"
@@ -570,9 +577,19 @@ def run_studio(launch):
     try:
         server = StudioServer(("127.0.0.1", 8765), Handler)
     except OSError:
-        if not own_studio():
+        running_page = running_studio_page()
+        if running_page is None:
             print("Port 8765 is unavailable. Check the other application. No process was closed.")
             return 1
+        # Never stop another running Studio: warn about an older copy instead.
+        installed = studio_version((ROOT / "index.html").read_bytes())
+        running = studio_version(running_page)
+        if installed and running != installed:
+            message = f"현재 실행 중인 PC판: {running or '구버전'}\n새로 실행하려는 PC판: {installed}\n\n기존 곡을 저장하고 화면 오른쪽 위 '작업실 종료'를 누른 뒤 새 버전 아이콘을 다시 실행하세요. 기존 작업은 자동 종료하지 않습니다."
+            print(message, flush=True)
+            if os.name == "nt" and os.environ.get("MG_DESKTOP") == "1":
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(None, message, "멜로디공방 · 버전 전환", 0x40)
         # The first Studio process owns the active port, including any fallback.
         print("Opening the already running Studio. To switch versions, save and close it first.")
         webbrowser.open("http://" + HOST + "/")
