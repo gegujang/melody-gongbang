@@ -534,7 +534,7 @@ section,.ae-wrap,.ae-grid>*{min-width:0;max-width:100%}
     $('mg-open').disabled=libraryLoading||importing;
     const updateButton=$('check-release');
     updateButton.onclick=async()=>{
-      const info=$('release-note'),local=2026122903;
+      const info=$('release-note'),local=2026122908;
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
       info.hidden=false;info.textContent='배포 버전을 확인하고 있습니다…';updateButton.disabled=true;
       try{
@@ -554,7 +554,11 @@ section,.ae-wrap,.ae-grid>*{min-width:0;max-width:100%}
       finally{clearTimeout(timer);updateButton.disabled=false;}
     };
     $('welcome-exit').onclick=()=>exit.onclick();
-    $('studio-home').onclick=e=>{e.preventDefault();root();};
+    // Official site opens separately so ongoing local edits and playback survive.
+    const webHome=$('studio-home');
+    webHome.href='https://melodygongbang.com/';
+    webHome.target='_blank';webHome.rel='noopener noreferrer';
+    webHome.title='공식 웹 홈페이지 (새 탭)';
     const exit=$('pc-exit');
     exit.hidden=false;
     exit.onclick=async()=>{

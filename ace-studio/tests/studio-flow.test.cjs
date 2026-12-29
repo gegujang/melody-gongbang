@@ -201,7 +201,7 @@ function boot(){resetElements();vm.runInNewContext(js,{...context,indexedDB});}
  const clickEvent={preventDefault(){}};
  elements['tile-compose'].onclick(clickEvent);
  assert.equal(elements.workspace.dataset.room,'compose');assert(!elements.workspace.hidden);
- elements['studio-home'].onclick(clickEvent);assert(!elements['mg-home'].hidden);
+ assert.equal(elements['studio-home'].href,'https://melodygongbang.com/');assert.equal(elements['studio-home'].target,'_blank');assert.equal(elements['studio-home'].rel,'noopener noreferrer');assert(elements['mg-home'].hidden);
  elements['tile-songs'].onclick(clickEvent);assert(!elements.workspace.hidden);
  assert.equal(elements.workspace.dataset.room,'home');
  const chosen=elements.results.children.find(x=>x.children[0].textContent.includes('첫 곡'));
