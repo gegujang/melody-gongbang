@@ -10,9 +10,14 @@ window.addEventListener('DOMContentLoaded',()=>{
   $('o4synth').value='builtin';
   const {port1,port2}=new MessageChannel();
   let loaded=false;
+  function showSelected(tab){
+    App.showTab(tab==='t3'?'t3':'t1');
+    if(tab==='t3'&&!App.state.t3&&!$('b3go').disabled)$('b3go').click();
+    if(tab!=='t3')App.state.t3?.stop?.();
+  }
   port1.onmessage=({data})=>{
-    if(data.action==='pause'){for(const a of document.querySelectorAll('audio'))a.pause();return;}
-    if(data.action==='tab'){App.showTab(data.tab==='t3'?'t3':'t1');return;}
+    if(data.action==='pause'){App.state.t3?.stop?.();for(const a of document.querySelectorAll('audio'))a.pause();return;}
+    if(data.action==='tab'){showSelected(data.tab);return;}
     if(loaded||!(data.file instanceof Blob))return;
     try{
       $('o1title').value=data.title;
@@ -24,7 +29,7 @@ window.addEventListener('DOMContentLoaded',()=>{
         $(id).dispatchEvent(new Event('change'));
       }
       loaded=true;
-      App.showTab(data.tab==='t3'?'t3':'t1');
+      showSelected(data.tab);
       port1.postMessage('loaded');
     }catch{port1.postMessage('failed');}
   };

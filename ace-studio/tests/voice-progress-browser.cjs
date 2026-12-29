@@ -4,6 +4,9 @@ module.exports=async browser=>{
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1200,height:850}});
   try{
     let saved=false,autoConnected=false,separatorCount=1;
+    // Use the real packaged, sandboxed classic editor rather than a placeholder page.
+    const classicSnapshot=require('node:child_process').execFileSync('python3',['-c',
+      "import runpy,gzip,base64,sys; d=runpy.run_path('ace-studio/local_bridge.py'); sys.stdout.buffer.write(gzip.decompress(base64.b64decode(d['CLASSIC'])))"],{maxBuffer:2*1024*1024});
     const errors=[];p.on('pageerror',e=>{
       // The unrelated, intentionally sandboxed classic editor cannot access service workers.
       if(!e.message.includes("Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag."))errors.push(e.message);
@@ -11,6 +14,7 @@ module.exports=async browser=>{
     await p.route('**/*',r=>{
       const u=new URL(r.request().url());
       if(u.origin!=='http://127.0.0.1:8765')return r.abort();
+      if(u.pathname==='/classic')return r.fulfill({contentType:'text/plain; charset=utf-8',body:classicSnapshot});
       if(u.pathname==='/voice-api/key-status')return r.fulfill({json:{supported:true,saved}});
       if(u.pathname==='/voice-api/models'){
         const h=r.request().headers();
@@ -25,9 +29,76 @@ module.exports=async browser=>{
     await p.waitForFunction(()=>!document.querySelector('#mg-open').disabled);
     const rate=22050, length=rate*5*2,wav=Buffer.alloc(44+length);
     wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(length,40);
+    // Original non-musical test tone with periodic amplitude changes.
+    for(let i=0;i<length/2;i++)wav.writeInt16LE(Math.round(6000*Math.sin(2*Math.PI*440*i/rate)*(i%(rate/2)<rate/5?1:.1)),44+2*i);
     await p.locator('#import-file').setInputFiles({name:'progress-fixture.wav',mimeType:'audio/wav',buffer:wav});
     await p.waitForFunction(()=>document.querySelector('#import-info').textContent.includes('불러옴'));
+    await p.locator('#open-score').click();
+    await p.waitForFunction(()=>document.querySelector('#classic-message').textContent.includes('곡과 가사를 연결했습니다'));
+    const classic=(await p.locator('#classic-frame').elementHandle());
+    const classicDoc=await classic.contentFrame();
+    assert(classicDoc);
+    // Playwright waitForFunction evaluates a string in the sandbox, which is
+    // intentionally forbidden by CSP. Poll direct DevTools evaluations instead.
+    async function pollClassic(predicate, timeout=15000){
+      const until=Date.now()+timeout;
+      do { if(await classicDoc.evaluate(predicate))return; await p.waitForTimeout(100); }while(Date.now()<until);
+      throw Error('classic player condition did not become true: '+predicate);
+    }
+    for(const width of [1250,1600,800,390]){
+      await p.setViewportSize({width,height:850});
+      const geometry=await p.evaluate(()=>{
+        const main=document.querySelector('#workspace').getBoundingClientRect(),f=document.querySelector('#classic-frame').getBoundingClientRect();
+        return {w:innerWidth,main:main.width,frame:f.width,scroll:document.documentElement.scrollWidth};
+      });
+      assert(geometry.main>=width-40,JSON.stringify(geometry));
+      assert(geometry.frame>=width-(width>=791?100:75),JSON.stringify(geometry));
+      assert(geometry.scroll<=width+2,JSON.stringify(geometry));
+      const inner=await classicDoc.evaluate(()=>{
+        const d=document.documentElement,main=document.querySelector('main');
+        return {width:d.clientWidth,scroll:d.scrollWidth,main:main.getBoundingClientRect().width,style:!!document.querySelector('#mg-pc-workspace-fit')};
+      });
+      assert(inner.style&&inner.main>=inner.width-8,JSON.stringify(inner));
+      assert(inner.scroll<=inner.width+2,JSON.stringify(inner));
+    }
+    await p.setViewportSize({width:1250,height:850});
+    const shell=p.locator('#classic-frame-shell');
+    assert.equal(await shell.evaluate(el=>getComputedStyle(el).resize),'both');
+    const originalHeight=await shell.evaluate(el=>el.getBoundingClientRect().height);
+    await p.locator('#classic-frame-expand').click();
+    assert((await shell.evaluate(el=>el.getBoundingClientRect().height))>=originalHeight+300);
+    await p.locator('#classic-frame-reset').click();
+    assert.equal(await shell.evaluate(el=>el.getBoundingClientRect().height),originalHeight);
+    // The native resizer is at the lower-right corner; drag it upward and confirm height changes.
+    await p.evaluate(()=>{const r=document.querySelector('#classic-frame-shell').getBoundingClientRect();window.scrollBy(0,r.bottom-innerHeight+24);});
+    const grip=await shell.boundingBox();
+    await p.mouse.move(grip.x+grip.width-4,grip.y+grip.height-4);
+    await p.mouse.down();await p.mouse.move(grip.x+grip.width-4,grip.y+grip.height-104,{steps:8});await p.mouse.up();
+    assert((await shell.evaluate(el=>el.getBoundingClientRect().height))<originalHeight-40);
+    await p.locator('#classic-frame-reset').click();
+    assert.equal(await shell.evaluate(el=>el.getBoundingClientRect().height),originalHeight);
+    console.log('PASS wide PC workspace: real sandboxed score editor, four viewport sizes, no page-wide horizontal overflow, native drag/expand/reset');
+    await p.setViewportSize({width:1200,height:850});
+    // Selected track is automatically analyzed when sent from the workspace to the player.
+    // All third-party requests are blocked, including the previously required SoundTouch CDN.
+    await p.locator('#open-player').click();
+    await classicDoc.locator('#r3').waitFor({state:'visible',timeout:45000});
+    await classicDoc.locator('#k3play').click();
+    await pollClassic(()=>window.__cham.results.banjugiNow?.t>.25);
+    assert.equal(await classicDoc.locator('#k3play').textContent(),'❚❚ 멈춤');
+    assert(await classicDoc.locator('#r3 audio').evaluate(a=>!a.paused&&a.currentTime>0));
+    await classicDoc.locator('#k3ku').click();
+    await pollClassic(()=>{const a=document.querySelector('#r3 audio');return !a.paused&&a.playbackRate<.97});
+    await classicDoc.locator('#k3tu').click();
+    assert(await classicDoc.locator('#r3 audio').evaluate(a=>a.playbackRate>.97&&a.preservesPitch));
+    await classicDoc.locator('#k3play').click();
+    assert(await classicDoc.locator('#r3 audio').evaluate(a=>a.paused));
+    await classicDoc.locator('#k3play').click();
+    await pollClassic(()=>!document.querySelector('#r3 audio').paused);
     await p.locator('#open-voice').click();
+    await pollClassic(()=>document.querySelector('#r3 audio').paused);
+    console.log('PASS imported selection to player: auto analysis, offline playback clock, pitch/tempo, pause and room change');
+
     await p.waitForFunction(()=>typeof document.querySelector('#voice-work').contentWindow.reserveLocalMix==='function');
     assert(await p.locator('#voice-progress-panel').isHidden());
     assert(await p.locator('#voice-start').isDisabled());
