@@ -4,7 +4,10 @@ module.exports=async browser=>{
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1200,height:850}});
   try{
     let saved=false,autoConnected=false;
-    const errors=[];p.on('pageerror',e=>errors.push(e.message));
+    const errors=[];p.on('pageerror',e=>{
+      // The unrelated, intentionally sandboxed classic editor cannot access service workers.
+      if(!e.message.includes("Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag."))errors.push(e.message);
+    });
     await p.route('**/*',r=>{
       const u=new URL(r.request().url());
       if(u.origin!=='http://127.0.0.1:8765')return r.abort();
