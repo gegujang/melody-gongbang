@@ -88,7 +88,8 @@ module.exports=async browser=>{
     await classicDoc.locator('#k3scoreBox[data-renderer=local] svg ellipse').first().waitFor({timeout:45000});
     assert(await classicDoc.locator('#k3scoreWrap').isVisible());
     await classicDoc.locator('#k3scoreBox svg').click({position:{x:100,y:70}});
-    await classicDoc.locator('#k3playhead').waitFor({state:'visible'});
+    console.log('score seek diagnostics',await classicDoc.evaluate(()=>({pos:App.state.t3.getPos(),bars:App.state.t3.bars.slice(0,3).map(b=>({t0:b.t0,pm:b.pm})),mode:window.__cham.results.view3,playhead:document.querySelector('#k3playhead').style.cssText})));
+    await classicDoc.locator('#k3playhead').waitFor({state:'visible',timeout:5000});
     await classicDoc.locator('#k3play').click();
     await pollClassic(()=>window.__cham.results.banjugiNow?.t>.25);
     assert(await classicDoc.locator('#k3playhead').isVisible());

@@ -181,6 +181,13 @@ def patch_score(doc):
     # local view, but the local view must remain usable if offline.
     replace("        const fallback = box.firstChild;\n        box.innerHTML = '';","        box.innerHTML = '';")
     replace("        osmd3.render();\n        const scale", "        osmd3.render(); box.dataset.renderer='osmd';\n        const scale")
+    # The estimated score can contain a pickup measure preceding the first
+    # analyzed downbeat. Seek to the nearest mapped playable bar in that case.
+    replace("""        const target = bars.find(b => (b.pm ? b.pm - 1 : (parseInt(b.label, 10) || b.n) - 1) === pmIdx);
+        if (target) onSeek(target.t0);""","""        const printed = b => (b.pm ? b.pm - 1 : (parseInt(b.label, 10) || b.n) - 1);
+        const target = bars.find(b => printed(b) === pmIdx) ||
+          bars.reduce((best,b)=>!best||Math.abs(printed(b)-pmIdx)<Math.abs(printed(best)-pmIdx)?b:best,null);
+        if (target) onSeek(target.t0);""")
     # Recalculate score geometry when the user changes the panel width.
     replace("if (!force && renderedSemi === curSemi && renderedTempo === curTempo) return;",
             "if (!force && renderedSemi === curSemi && renderedTempo === curTempo && renderedWidth === wrap.clientWidth) return;")
