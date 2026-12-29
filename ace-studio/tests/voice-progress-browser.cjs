@@ -38,6 +38,13 @@ module.exports=async browser=>{
     const classic=(await p.locator('#classic-frame').elementHandle());
     const classicDoc=await classic.contentFrame();
     assert(classicDoc);
+    // Playwright waitForFunction evaluates a string in the sandbox, which is
+    // intentionally forbidden by CSP. Poll direct DevTools evaluations instead.
+    async function pollClassic(predicate, timeout=15000){
+      const until=Date.now()+timeout;
+      do { if(await classicDoc.evaluate(predicate))return; await p.waitForTimeout(100); }while(Date.now()<until);
+      throw Error('classic player condition did not become true: '+predicate);
+    }
     for(const width of [1250,1600,800,390]){
       await p.setViewportSize({width,height:850});
       const geometry=await p.evaluate(()=>{
@@ -77,19 +84,19 @@ module.exports=async browser=>{
     await p.locator('#open-player').click();
     await classicDoc.locator('#r3').waitFor({state:'visible',timeout:45000});
     await classicDoc.locator('#k3play').click();
-    await classicDoc.waitForFunction(()=>window.__cham.results.banjugiNow?.t>.25,{},{timeout:15000});
+    await pollClassic(()=>window.__cham.results.banjugiNow?.t>.25);
     assert.equal(await classicDoc.locator('#k3play').textContent(),'❚❚ 멈춤');
     assert(await classicDoc.locator('#r3 audio').evaluate(a=>!a.paused&&a.currentTime>0));
     await classicDoc.locator('#k3ku').click();
-    await classicDoc.waitForFunction(()=>{const a=document.querySelector('#r3 audio');return !a.paused&&a.playbackRate<.97});
+    await pollClassic(()=>{const a=document.querySelector('#r3 audio');return !a.paused&&a.playbackRate<.97});
     await classicDoc.locator('#k3tu').click();
     assert(await classicDoc.locator('#r3 audio').evaluate(a=>a.playbackRate>.97&&a.preservesPitch));
     await classicDoc.locator('#k3play').click();
     assert(await classicDoc.locator('#r3 audio').evaluate(a=>a.paused));
     await classicDoc.locator('#k3play').click();
-    await classicDoc.waitForFunction(()=>!document.querySelector('#r3 audio').paused);
+    await pollClassic(()=>!document.querySelector('#r3 audio').paused);
     await p.locator('#open-voice').click();
-    await classicDoc.waitForFunction(()=>document.querySelector('#r3 audio').paused);
+    await pollClassic(()=>document.querySelector('#r3 audio').paused);
     console.log('PASS imported selection to player: auto analysis, offline playback clock, pitch/tempo, pause and room change');
 
     await p.waitForFunction(()=>typeof document.querySelector('#voice-work').contentWindow.reserveLocalMix==='function');
