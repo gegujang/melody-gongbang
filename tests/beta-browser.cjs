@@ -65,6 +65,9 @@ module.exports=async browser=>{
     console.log('PASS Korean inquiry, local reply, FAQ, unknown input, clear, no network');
     await p.setViewportSize({width:1200,height:850});
     await p.goto(base+'ace-studio/voice.html');
+    // Current four-tab layout: exercise the same controls through the visible Save tab.
+    await p.locator('#mg-tab-save').click();
+    await p.locator('#mg-panel-save details.mg-advanced > summary').click();
     const rate=44100,wav=Buffer.alloc(44+rate*4);
     wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
     wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
