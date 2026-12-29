@@ -7,7 +7,8 @@ wav=b'RIFF'+b'\x00'*4+b'WAVE'+b'\x00'*40
 class Mock(BaseHTTPRequestHandler):
  def log_message(self,*a): pass
  def do_GET(self):
-  assert self.headers['Authorization']=='Bearer local-test-key'
+  if self.headers.get('Authorization')!='Bearer local-test-key':
+   self.send_response(401);self.end_headers();self.wfile.write(b'private upstream error');return
   if self.path=='/v1/applio/models': data=json.dumps({'models':['logs/A/A.pth'],'indexes':['logs/A/A.index']}).encode()
   elif self.path=='/v1/jobs/job-123': data=b'{"job":{"status":"done"}}'
   elif self.path=='/v1/jobs/job-123/content': data=wav
@@ -58,7 +59,13 @@ try:
  call('/voice-api/models',extra={'X-Melody-Voice':'0'},expected=403)
  call('/voice-api/models',extra={'Origin':'https://foreign.test'},expected=403)
  call('/voice-api/models',extra={'X-Applio-Port':'8765'},expected=400)
- call('/voice-api/models',extra={'Authorization':''},expected=401)
+ missing=json.loads(call('/voice-api/models',extra={'Authorization':''},expected=401))
+ assert missing['error']=='Missing or malformed local Applio Bearer key'
+ malformed=json.loads(call('/voice-api/models',extra={'Authorization':'Bearer Bearer local-test-key'},expected=401))
+ assert malformed['error']==missing['error']
+ rejected=json.loads(call('/voice-api/models',extra={'Authorization':'Bearer fake-key'},expected=401))
+ assert rejected['error']=='Applio rejected the Bearer key'
+ assert 'private upstream error' not in str(rejected)
  call('/voice-api/convert',body,{'Content-Type':'multipart/form-data; boundary=test'},403)
  call('/voice-api/jobs/redirect',expected=302)
  call('/voice-api/unknown',expected=404)

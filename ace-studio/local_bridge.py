@@ -65,8 +65,8 @@ class Handler(BaseHTTPRequestHandler):
         key = self.headers.get("Authorization", "")
         if not re.fullmatch(r"[0-9]{1,5}", port) or not 1024 <= int(port) <= 65535 or int(port) in (8765, 8001):
             return self.fail(400, "Invalid local Applio port")
-        if not re.fullmatch(r"Bearer [!-~]{1,512}", key):
-            return self.fail(401, "Applio API key required")
+        if not re.fullmatch(r"Bearer [!-~]{1,128}", key):
+            return self.fail(401, "Missing or malformed local Applio Bearer key")
         body = None
         headers = {"Authorization": key}
         if self.command == "POST":
@@ -99,6 +99,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.fail(502, "Expected Applio JSON response")
                 return self.send_bytes(response.status, "application/json", data)
         except HTTPError as error:
+            # Fixed messages only: never relay a server's body (it may contain secrets).
+            if error.code == 401:
+                return self.fail(401, "Applio rejected the Bearer key")
+            if error.code == 404:
+                return self.fail(404, "Applio Workflow API endpoint not found")
             return self.fail(error.code, "Applio HTTP error; check API key, version and job logs")
         except (URLError, TimeoutError, OSError):
             return self.fail(502, "Applio API not reachable")

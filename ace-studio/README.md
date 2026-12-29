@@ -53,6 +53,7 @@ ACE-Step 1.5 공식 REST API 연동. 기존 멜로디공방 기능과 별도 페
 
 - 공개 웹에서는 원본/변환 A/B 비교, 직접 보컬·MR 파일 선택 및 WAV 합성 기능만 사용합니다. 자동 API 연결 및 키 입력은 `http://127.0.0.1:8765/voice.html`에서만 활성화됩니다.
 - Applio Desktop의 `API 및 워크플로`에서 표시되는 로컬 포트(일반적으로 3000) 및 키를 로컬 스튜디오 입력칸에 넣으세요. 키는 저장하지 않습니다. 스크린샷, GitHub, 공개 URL에 키를 올리지 마세요. Bridge Mode 및 외부 포트 공개는 불필요합니다.
+- HTTP 401: 로컬 Applio API 화면 열기 → API 키 생성/회전을 직접 선택 → 새 키 원문을 즉시 복사 → 멜로디공방에 붙여넣기 → 모델 조회. 회전 시 기존 키를 쓰는 다른 앱의 인증도 무효가 됩니다. Applio는 설정에 `api_access.key_hash`(SHA-256)만 보관하므로 설정 파일에서 원문을 복구할 수 없습니다. `/docs`는 Desktop API 문서 경로가 아닙니다. 공식 [Applio 인증 구현](https://github.com/IAHispano/Applio-App/blob/688710b24c568cec9825fd6f97c5e0de5646cc2d/backend/rust-api/src/routes/integration_routes.rs#L247-L325)을 참고하세요. 이 변경은 키를 읽거나 생성하지 않으며 API 호출은 루프백으로 제한합니다.
 - 모델 목록 조회 → 설치된 보컬/반주 2트랙 모델 선택 → 곡 분리(CPU 우선) → 학습 보컬 모델 및 동일 임베더·인덱스 선택 → 변환 → A/B 비교 → MR 합성 및 개별 WAV 출력. 모델이 없으면 Applio에서 설치하고 다시 조회하세요. 원본과 같은 출발점의 음원을 사용하고 타이밍을 확인하세요.
 - 모델/음원은 본인 또는 사용 허락을 받은 것만 사용하세요. 상용 이용 전 개별 모델, 구성요소와 음원의 이용 조건을 확인하세요. 학습과 자동 변환 엔진은 PC에 별도로 설치해야 합니다.
 - 검증: `node ace-studio/tests/voice-workflow.test.cjs`, `python ace-studio/tests/test_voice_bridge.py` (모의 API 및 테스트 신호). 실제 Windows Desktop 버전의 호환성, 음질, 실행 시간은 사용 환경에서 별도 확인해야 합니다. 시험판을 실제 엔진의 성공 보장으로 해석하지 마세요.

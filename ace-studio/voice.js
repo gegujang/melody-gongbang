@@ -647,16 +647,34 @@ if(typeof document!=='undefined')(()=>{
     if(empty!==null)select.add(new Option(empty,''));
     for(const p of values)select.add(new Option(baseName(p)+' — '+folder(p),p));
   }
-  const auth=()=>({
-    'X-Melody-Voice':'1',
-    'X-Applio-Port':$('va-port').value,
-    Authorization:'Bearer '+$('va-key').value.trim()
-  });
+  // Accept either the raw key or a pasted Authorization value, exactly once.
+  const token=()=>$('va-key').value.trim().replace(/^Bearer\s+/i,'').trim();
+  const keyHelp='Applio의 API 및 워크플로에서 새 키 생성/회전 → 표시된 원문 키 복사 → 여기에 붙여넣기. 기존 키는 회전하면 무효가 됩니다. 설정 파일의 해시는 키가 아닙니다.';
+  const auth=()=>{
+    const key=token();
+    if(!/^[!-~]{1,128}$/.test(key))throw Error('API 키가 비어 있거나 형식이 잘못되었습니다. '+keyHelp);
+    return {'X-Melody-Voice':'1','X-Applio-Port':$('va-port').value,Authorization:'Bearer '+key};
+  };
+  const keyLink=$('va-key-help');
+  function updateKeyLink(){
+    const port=$('va-port').value;
+    const valid=local&&/^\d{1,5}$/.test(port)&&Number(port)>=1024&&Number(port)<=65535&&![8765,8001].includes(Number(port));
+    keyLink.hidden=!valid;
+    if(valid)keyLink.href='http://127.0.0.1:'+Number(port)+'/api-access';
+    else keyLink.removeAttribute?.('href');
+  }
+  $('va-port').addEventListener('input',updateKeyLink);
+  updateKeyLink();
   async function call(path,headers,body){
     const timeout=AbortSignal.timeout(130000);
     const signal=flow?AbortSignal.any([flow.signal,timeout]):timeout;
     const r=await fetch('/voice-api/'+path,{method:body?'POST':'GET',headers,body,cache:'no-store',redirect:'error',signal});
-    if(!r.ok)throw Error('HTTP '+r.status+' · Applio 실행, API 키, 포트 및 버전을 확인하세요.');
+    if(!r.ok){
+      if(r.status===401)throw Error('HTTP 401 · Applio API 인증 실패. '+keyHelp);
+      if(r.status===404)throw Error('HTTP 404 · Applio Workflow API 경로가 없습니다. Desktop 버전 및 포트를 확인하세요.');
+      if(r.status===502)throw Error('HTTP 502 · 로컬 Applio 서버 연결 또는 응답 오류. 실행 상태와 포트를 확인하세요.');
+      throw Error('HTTP '+r.status+' · Applio 실행, 포트 및 작업 로그를 확인하세요.');
+    }
     return r;
   }
   function pickIndex(){
@@ -681,7 +699,7 @@ if(typeof document!=='undefined')(()=>{
   $('va-consent').addEventListener('change',refresh);
   connect.addEventListener('click',async()=>{
     if(busy||!local)return;
-    if(!$('va-key').value.trim()){describe('Applio의 API 키를 입력하세요.');return;}
+    if(!token()){describe('Applio의 API 키를 입력하세요. '+keyHelp);return;}
     busy=true;connected=false;resetPermission();describe('로컬 Applio 모델 조회 중…');
     try{
       const data=await (await call('models',auth())).json();
@@ -976,7 +994,14 @@ if(typeof document!=='undefined')(()=>{
     src.dispatchEvent(new Event('change'));
   });
 
-  connectBtn.addEventListener('click',()=>$('va-connect').click());
+  connectBtn.addEventListener('click',()=>{
+    if(!$('va-key').value.trim()){
+      const details=$('voiceAuto').closest('details');
+      if(details)details.open=true;
+      $('va-key').focus();
+    }
+    $('va-connect').click();
+  });
 
   consent.addEventListener('change',()=>{
     const c=$('va-consent');
@@ -989,7 +1014,12 @@ if(typeof document!=='undefined')(()=>{
 
   function syncStatus(){
     const t=$('va-status').textContent;
+    const newStatus=t&&t!==statusEl.textContent;
     if(t)statusEl.textContent=t;
+    if(newStatus&&t.includes('HTTP 401')){
+      const details=$('voiceAuto').closest('details');
+      if(details)details.open=true;
+    }
     runBtn.disabled=$('va-run').disabled;
     // 공개 웹에서는 자동 연결 버튼이 꺼진 상태로 보이게 맞춘다 (안내는 ② 아래 문구).
     connectBtn.disabled=$('va-connect').disabled;
