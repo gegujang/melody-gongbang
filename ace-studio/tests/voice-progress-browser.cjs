@@ -83,8 +83,22 @@ module.exports=async browser=>{
     // All third-party requests are blocked, including the previously required SoundTouch CDN.
     await p.locator('#open-player').click();
     await classicDoc.locator('#r3').waitFor({state:'visible',timeout:45000});
+    assert(await classicDoc.locator('#k3vscore').isVisible());
+    await classicDoc.locator('#k3vscore').click();
+    await classicDoc.locator('#k3scoreBox[data-renderer=local] svg ellipse').first().waitFor({timeout:45000});
+    assert(await classicDoc.locator('#k3scoreWrap').isVisible());
+    await classicDoc.locator('#k3scoreBox svg').click({position:{x:100,y:70}});
+    await classicDoc.locator('#k3playhead').waitFor({state:'visible'});
     await classicDoc.locator('#k3play').click();
     await pollClassic(()=>window.__cham.results.banjugiNow?.t>.25);
+    assert(await classicDoc.locator('#k3playhead').isVisible());
+    const redline=await classicDoc.locator('#k3playhead').evaluate(el=>parseFloat(el.style.left));
+    await p.waitForTimeout(250);
+    assert.notEqual(await classicDoc.locator('#k3playhead').evaluate(el=>parseFloat(el.style.left)),redline);
+    assert.equal(await p.locator('#studio-home').getAttribute('href'),'https://melodygongbang.com/');
+    assert.equal(await p.locator('#studio-home').getAttribute('target'),'_blank');
+    assert.equal(await p.locator('#studio-home').getAttribute('rel'),'noopener noreferrer');
+    console.log('PASS directly selected audio staff: local transcription, visible notation, seek, moving playhead, web home link');
     assert.equal(await classicDoc.locator('#k3play').textContent(),'❚❚ 멈춤');
     assert(await classicDoc.locator('#r3 audio').evaluate(a=>!a.paused&&a.currentTime>0));
     await classicDoc.locator('#k3ku').click();
