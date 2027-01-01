@@ -170,3 +170,23 @@ console.log('Interval-aware Korean lyric alignment, bilingual tokens and silent 
   assert.equal(result.failedChunks,0);
   console.log('Lyric chunk coverage: short ending, partial frame, silence, padded final ASR window passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// If Whisper only recognizes one identical chorus, the earlier/later
+// audio timestamp must disambiguate it without changing the supplied text.
+const repeatUnits=fc.api.parseLyrics('[Chorus]\n가나다라\n[Chorus]\n가나다라').units;
+const voiceWindows=[[1,5],[10,14]];
+for(const start of [1,10]){
+  const asr=Array.from('가나다라',(s,i)=>({s,t0:start+i,t1:start+i+.5}));
+  const r=fc.api.timeUnits(repeatUnits,asr,voiceWindows,{dur:15});
+  assert.equal(r.units.map(u=>u.anch?'A':'-').join(''),start===1?'AAAA----':'----AAAA');
+  assert.equal(r.units.map(u=>u.s).join(''),'가나다라가나다라');
+  assert.ok(r.units.slice(0,4).every(u=>u.t0>=1&&u.t0<5));
+  assert.ok(r.units.slice(4).every(u=>u.t0>=10&&u.t0<14));
+}
+// Timing must not override a uniquely matching phrase even if it lies
+// unusually late in the performance.
+const unique=fc.api.parseLyrics('가나다라\n마바사아').units;
+const uniqueAsr=Array.from('가나다라',(s,i)=>({s,t0:10+i,t1:10+i+.5}));
+const uniqueResult=fc.api.timeUnits(unique,uniqueAsr,voiceWindows,{dur:15});
+assert.equal(uniqueResult.units.map(u=>u.anch?'A':'-').join(''),'AAAA----');
+console.log('Repeated Korean chorus: early/late anchors and missing line timing passed');
