@@ -14,6 +14,16 @@ const fs=require('node:fs');
     await page.goto('http://127.0.0.1:8765/#workshop', {waitUntil:'load'});
     await page.waitForFunction(() => typeof App !== 'undefined' && typeof AnnieEditor !== 'undefined' && window.__cham?.ready === true);
     assert.match(await page.title(), /멜로디공방/);
+    // Korean word normalization, instrumental gaps, and exported lyric text.
+    const lyricTiming = await page.evaluate(() => {
+      const notes=[{on:0,off:.5,pitch:60},{on:2,off:2.4,pitch:62},{on:2.5,off:3,pitch:64},{on:12,off:13,pitch:65}];
+      const syl=Score.toSyllables([{text:'가나',t0:2,t1:3},{text:'오류',t0:7,t1:8}]);
+      const placed=Score.alignSyllables(notes,syl);
+      const xml=Score.toMusicXML({title:'가사 시험',notes:notes.map(n=>({...n,u0:Math.round(n.on*4),u1:Math.round(n.off*4)})),chords:[],meter:4,bpm:120,fifths:0,mode:'major'});
+      const doc=new DOMParser().parseFromString(xml,'application/xml');
+      return {placed,lyric:notes.map(n=>n.lyric||'-').join(''),xmlLyrics:[...doc.querySelectorAll('lyric text')].map(n=>n.textContent).join(''),xmlError:!!doc.querySelector('parsererror')};
+    });
+    assert.deepEqual(lyricTiming,{placed:2,lyric:'-가나-',xmlLyrics:'가나',xmlError:false});
     for (const id of ['t2','t3','t4','t1']) {
       await page.locator('nav button[data-tab="'+id+'"]').click();
       assert.equal(await page.locator('section#'+id).evaluate(e=>e.classList.contains('on')),true);
