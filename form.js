@@ -106,16 +106,27 @@ const Form = (() => {
     return a.replace(/’/g, "'").toLowerCase() === b.replace(/’/g, "'").toLowerCase() ? 0 : 1;
   }
   /** units [{s}], syl [{s,t0,t1}] → pairs [[ui, si, cost]] (순서 유지 편집거리) */
-  function alignText(units, syl) {
-    const n = units.length, m = syl.length, D = new Float32Array((n + 1) * (m + 1)), B = new Uint8Array((n + 1) * (m + 1)), W = m + 1;
-    const DEL = 0.9, INS = 0.8;
-    for (let i = 1; i <= n; i++) { D[i * W] = i * DEL; B[i * W] = 1; }
+  function alignText(units, syl, positions = null) {
+    const n = units.length, m = syl.length, W = m + 1;
+    // Keep text edit distance the primary objective. Use integer costs to
+    // resolve genuinely equal paths deterministically, and only then use
+    // relative voiced time to distinguish identical repeated lyric phrases.
+    let D = new Int32Array(W), nextD = new Int32Array(W);
+    let T = new Float64Array(W), nextT = new Float64Array(W);
+    const B = new Uint8Array((n + 1) * W), DEL = 90, INS = 80;
     for (let j = 1; j <= m; j++) { D[j] = j * INS; B[j] = 2; }
-    for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) {
-      let best = D[(i - 1) * W + j - 1] + subCost(units[i - 1].s, syl[j - 1].s), b = 0;
-      const d = D[(i - 1) * W + j] + DEL; if (d < best) { best = d; b = 1; }
-      const s = D[i * W + j - 1] + INS; if (s < best) { best = s; b = 2; }
-      D[i * W + j] = best; B[i * W + j] = b;
+    for (let i = 1; i <= n; i++) {
+      nextD[0] = i * DEL; nextT[0] = 0; B[i * W] = 1;
+      for (let j = 1; j <= m; j++) {
+        let best = D[j - 1] + Math.round(100 * subCost(units[i - 1].s, syl[j - 1].s)), b = 0;
+        let tie = T[j - 1] + (Number.isFinite(positions?.[j - 1]) ? Math.abs((i - 0.5) / n - positions[j - 1]) : 0);
+        const d = D[j] + DEL;
+        if (d < best || (d === best && T[j] < tie - 1e-10)) { best = d; tie = T[j]; b = 1; }
+        const ins = nextD[j - 1] + INS;
+        if (ins < best || (ins === best && nextT[j - 1] < tie - 1e-10)) { best = ins; tie = nextT[j - 1]; b = 2; }
+        nextD[j] = best; nextT[j] = tie; B[i * W + j] = b;
+      }
+      [D, nextD] = [nextD, D]; [T, nextT] = [nextT, T];
     }
     const pairs = []; let i = n, j = m;
     while (i > 0 || j > 0) {
@@ -131,8 +142,22 @@ const Form = (() => {
     let nAnch = 0;
     // Exclude invalid ASR timings before choosing trusted lyric anchors.
     syl = (syl || []).filter(s => s && typeof s.s === 'string' && Number.isFinite(s.t0) && Number.isFinite(s.t1) && s.t0 >= 0 && s.t1 >= s.t0);
+    // Union valid sounding intervals: overlapping notes must not count twice.
+    const V = [];
+    for (const [a, b] of (voiced || []).filter(v => Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[0] >= 0 && v[1] > v[0]).sort((a, b) => a[0] - b[0])) {
+      const last = V[V.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else V.push([a, b]);
+    }
+    // Map recognition timestamps onto cumulative voiced time, excluding
+    // instrumental gaps. This is a *tie-breaker*, never a text override.
+    const active = V.reduce((sum, [a, b]) => sum + b - a, 0);
+    const positions = active > 0 ? syl.map(u => {
+      const mid = (u.t0 + u.t1) / 2;
+      const elapsed = V.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(mid, b) - a), 0);
+      return Math.max(0, Math.min(1, elapsed / active));
+    }) : null;
     if (syl.length) {
-      const pairs = alignText(units, syl).filter(p => p[2] <= 0.55);
+      const pairs = alignText(units, syl, positions).filter(p => p[2] <= 0.55);
             // 외톨이 짝은 버림: 글자·음절이 둘 이상 연달아 맞고 그중 하나는 똑같은 글자인 줄기만 기준점 (흔한 글자 '가' 하나가 엉뚱한 곳에 붙는 것 막기)
       const runs = []; let cur = [];
       for (const p of pairs) { const l = cur[cur.length - 1]; if (l && p[0] === l[0] + 1 && p[1] === l[1] + 1) cur.push(p); else { if (cur.length) runs.push(cur); cur = [p]; } }
@@ -143,12 +168,6 @@ const Form = (() => {
       }
       // 시각이 거꾸로 가는 기준점 정리
       let last = -1; for (const u of T) if (u.anch) { if (u.t0 < last) { u.anch = false; u.t0 = null; nAnch--; } else last = u.t0; }
-    }
-    // Union valid sounding intervals: overlapping notes must not count twice.
-    const V = [];
-    for (const [a, b] of (voiced || []).filter(v => Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[0] >= 0 && v[1] > v[0]).sort((a, b) => a[0] - b[0])) {
-      const last = V[V.length - 1];
-      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else V.push([a, b]);
     }
     const vAt = (a, b) => { const segs = []; for (const [x, y] of V) { const s = Math.max(a, x), e = Math.min(b, y); if (e > s + 0.02) segs.push([s, e]); } return segs; };
     const place = (idx, a, b) => { // idx 글자들을 [a,b] 안 노래 소리 시간에 고르게
@@ -172,8 +191,13 @@ const Form = (() => {
       // 빈 곳의 글자: 앞 기준점과 같은 줄이면 앞에 붙이고, 뒤 기준점과 같은 줄이면 뒤에 붙이고, 그 사이 줄(통째로 못 들은 줄)은 가운데 노래 소리에 고르게
       const grp = u => u.sec * 1000 + u.line, SYL = opts.syl ?? 0.45;
       const fillGap = (gap, prev, next) => {
-        let a = prev ? prev.t0 + 0.12 : Math.max(songA, next.t0 - Math.max(4, gap.length * 0.8));
-        let b = next ? next.t0 - 0.05 : Math.min(songB, prev.t0 + Math.max(4, gap.length * 0.8));
+        // A whole unrecognized earlier/later line (e.g. the other chorus)
+        // needs the full remaining voiced window, not the short same-line
+        // interpolation limit. Otherwise it collapses into the anchor's gap.
+        const earlierLine = !prev && next && gap.some(i => grp(T[i]) !== grp(next));
+        const laterLine = !next && prev && gap.some(i => grp(T[i]) !== grp(prev));
+        let a = prev ? (laterLine ? Math.max(prev.t0 + 0.12, prev.t1) : prev.t0 + 0.12) : earlierLine ? songA : Math.max(songA, next.t0 - Math.max(4, gap.length * 0.8));
+        let b = next ? next.t0 - 0.05 : laterLine ? songB : Math.min(songB, prev.t0 + Math.max(4, gap.length * 0.8));
         // Close anchors can leave less time than our normal padding. Use the
         // real anchor window rather than reversing time or shifting anchors.
         if (b < a) {
