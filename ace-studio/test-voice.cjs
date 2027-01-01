@@ -19,3 +19,12 @@ a.throws(()=>m.encodeVoiceExcerpt([l,r],sr,0,21));
 a.deepEqual(m.voiceInferenceSettings({indexRate:.9,pitch:0,f0Method:'rmvpe',embedderModel:'contentvec'}),{indexRate:.9,pitch:0,f0Method:'rmvpe',embedderModel:'contentvec'});
 a.throws(()=>m.voiceInferenceSettings({indexRate:2,pitch:0,f0Method:'rmvpe',embedderModel:'contentvec'}));
 console.log('20-second stereo preview and validated inference settings PASS');
+
+const signal=m.voiceSignalStats([new Float32Array(8000).fill(.2),new Float32Array(8000).fill(-.2)],8000);
+a.equal(signal.duration,1);a.ok(signal.rms>.19);a.equal(signal.clipRatio,0);
+a.equal(m.voiceResultCheck(signal,signal).fatal,'');
+a.match(m.voiceResultCheck(signal,m.voiceSignalStats([new Float32Array(8000)],8000)).fatal,/무음/);
+a.match(m.voiceResultCheck({...signal,duration:20},signal).fatal,/길이/);
+a.match(m.voiceResultCheck(signal,{...signal,clipRatio:.01}).label,/클리핑/);
+a.throws(()=>m.voiceSignalStats([Float32Array.of(NaN)],8000));
+console.log('local voice output signal checks PASS');

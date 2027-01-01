@@ -45,7 +45,31 @@ function voiceInferenceSettings({indexRate,pitch,f0Method,embedderModel}){
   return {indexRate,pitch,f0Method,embedderModel};
 }
 function durationLabel(s){s=Math.floor(Math.max(0,s));return Math.floor(s/60)+'분 '+String(s%60).padStart(2,'0')+'초';}
-if(typeof module!=='undefined')module.exports={encodeMonoWav,monoFromChannels,qualityMessage,durationLabel,encodeVoiceExcerpt,voiceInferenceSettings};
+// Inspect decoded samples locally, without changing volume or the selected model.
+function voiceSignalStats(channels,rate){
+  if(!Number.isFinite(rate)||rate<=0||!channels.length||!channels[0].length)throw Error('잘못된 음원 데이터');
+  const length=channels[0].length;let sum=0,clips=0;
+  for(const ch of channels){
+    if(ch.length!==length)throw Error('잘못된 채널 길이');
+    for(const x of ch){
+      if(!Number.isFinite(x))throw Error('잘못된 음원 샘플');
+      sum+=x*x;if(Math.abs(x)>=.999)clips++;
+    }
+  }
+  const count=length*channels.length;
+  return {duration:length/rate,rms:Math.sqrt(sum/count),clipRatio:clips/count};
+}
+function voiceResultCheck(input,output){
+  const warnings=[],delta=Math.abs(input.duration-output.duration);
+  let fatal='';
+  if(output.rms<.0001)fatal='변환 보컬이 거의 무음입니다. 모델과 입력 보컬을 확인하세요.';
+  else if(delta>Math.max(1,input.duration*.05))fatal='변환 보컬의 길이가 원본과 크게 다릅니다. 자동 합성을 중단했습니다.';
+  if(delta>Math.max(.2,input.duration*.01))warnings.push('길이 차이 '+delta.toFixed(2)+'초');
+  if(output.rms<.003)warnings.push('보컬 음량이 매우 낮음');
+  if(output.clipRatio>.001)warnings.push('클리핑 의심');
+  return {fatal,warnings,label:'길이 '+output.duration.toFixed(2)+'초'+(warnings.length?' · '+warnings.join(' · '):' · 기본 신호 검사 정상')};
+}
+if(typeof module!=='undefined')module.exports={encodeMonoWav,monoFromChannels,qualityMessage,durationLabel,encodeVoiceExcerpt,voiceInferenceSettings,voiceSignalStats,voiceResultCheck};
 if(typeof document!=='undefined')(()=>{
   const $=id=>document.getElementById(id);
   let stream=null,recorder=null,chunks=[],recordStart=0,timer=null,busy=false,takes=[];
@@ -835,6 +859,21 @@ if(typeof document!=='undefined')(()=>{
     }
   });
   run.addEventListener('click',()=>convert());
+  const voiceInspection=new WeakMap();
+  async function inspectVoiceResult(source,result){
+    const ctx=new AudioContext();
+    try{
+      const read=async file=>{
+        const b=await ctx.decodeAudioData(await file.arrayBuffer());
+        return voiceSignalStats(Array.from({length:b.numberOfChannels},(_,i)=>b.getChannelData(i)),b.sampleRate);
+      };
+      const input=await read(source),output=await read(result);
+      const check=voiceResultCheck(input,output);
+      if(check.fatal)throw Error(check.fatal);
+      voiceInspection.set(result,check);
+      return check;
+    }finally{await ctx.close().catch(()=>{});}
+  }
   async function convert(testSource=null){
     if(!testSource&&(run.disabled||flow?.quality))return;
     if(testSource&&(!flow?.quality||busy||!local||!connected||!$('va-consent').checked))return;
@@ -869,11 +908,13 @@ if(typeof document!=='undefined')(()=>{
       if(blob.size<12||blob.size>150*1024*1024)throw Error('변환 파일이 비어 있거나 너무 큽니다.');
       if(!testSource&&$('vc-file-original').files[0]!==source)throw Error('변환 중 원본 보컬이 변경되었습니다. Applio 작업 기록에서 결과를 확인하세요.');
       const result=new File([blob],baseName(pth).replace(/\.pth$/i,'')+'_converted.wav',{type:'audio/wav'});
+      const inspection=await inspectVoiceResult(source,result);
+      if(!testSource&&$('vc-file-original').files[0]!==source)throw Error('변환 중 원본 보컬이 변경되었습니다.');
       if(testSource)return result;
       const dt=new DataTransfer();dt.items.add(result);
       $('vc-name-'+slot).value=baseName(pth).replace(/\.pth$/i,'');
       $('vc-file-'+slot).files=dt.files;$('vc-file-'+slot).dispatchEvent(new Event('change'));
-      describe('변환 완료 · '+elapsed()+' · 비교 슬롯 '+slot.toUpperCase()+'에 등록했습니다. 원본과 타이밍을 비교한 뒤 합성하세요.');
+      describe('변환 완료 · '+elapsed()+' · 비교 슬롯 '+slot.toUpperCase()+'에 등록했습니다. '+inspection.label+' · 원본과 타이밍을 비교한 뒤 합성하세요.');
       return result;
     }catch(e){describe('변환 실패: '+e.message+(jobId?' · 작업 ID '+jobId:''));}
     finally{busy=false;refresh();}
@@ -1038,7 +1079,7 @@ if(typeof document!=='undefined')(()=>{
       const slot=qualityNext;qualityNext=slot==='a'?'b':'a';
       qualityResults[slot]={cfg,model:model.value,index:index.value,port:$('va-port').value};
       setQualityAudio('vq-'+slot,result);
-      $('vq-'+slot+'-info').textContent=baseName(model.value)+' · 인덱스 '+(index.value?cfg.indexRate:0)+' · 피치 '+cfg.pitch+' · '+cfg.f0Method+' · '+cfg.embedderModel;
+      $('vq-'+slot+'-info').textContent=baseName(model.value)+' · 인덱스 '+(index.value?cfg.indexRate:0)+' · 피치 '+cfg.pitch+' · '+cfg.f0Method+' · '+cfg.embedderModel+' · '+voiceInspection.get(result).label;
       $('vq-status').textContent='시험 완료 · '+slot.toUpperCase()+' 보컬을 비교하세요. 전체 곡은 아직 변경하지 않았습니다.';
     }catch(e){if(!qualityCache)qualityKey='';$('vq-status').textContent=controller.signal.aborted?'시험 중단 · 이미 시작한 Applio 작업은 계속될 수 있습니다.':'시험 실패: '+e.message;}
     finally{if(flow===state)flow=null;qualityAbort=null;refresh();}

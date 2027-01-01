@@ -1,8 +1,8 @@
 {
-  "version": 2027010113,
+  "version": 2027010114,
   "files": {
-    "ace-studio/voice.html": "3d3b989868d1c330d9dbb2fe558c8a6d951e17e1dd1caf0f120c79769520d401",
-    "ace-studio/voice.js": "aad9d57a25e7d75acde64d026cb64ca5a70a218d28d6b64d265cad581034b2a9",
+    "ace-studio/voice.html": "0135b8db2f93370f43dc170a56cdda37ac29e45c09d43e4e327e36c94bdb7918",
+    "ace-studio/voice.js": "3cd29ae453606c3c15342ecdc90afe246ead7b00b66469702b64714ac7e59077",
     "ace-studio/local_bridge.py": "68fa2be1669d8105085370a15cfc1fc5795c85cbcd14c4afe10c74a5c37e0bac",
     "ace-studio/start-windows-cpu.bat": "340480bec7204ce7c12fb98e5335b6ef74cd43a7f7952c4d75db6fc602fb065e",
     "ace-studio/start-windows.bat": "463c56edb5b892bee92786d72d6b2b9b3ac31b2111a2b5bd80dfd3b9bf1adaaf",
@@ -13,7 +13,7 @@
     "ace-studio/timeline.js": "c6c1d4031964c4122b95ee4a5d2862cfac180daddba7304a5aadde7a9823a267",
     "ace-studio/production.js": "784c5e58915d48450409ad3027c271c4949df0c60f538b036c0431eeb7292441",
     "ace-studio/pc_install.py": "9b0375ecc8bf48a39b690a90cc3afe9910b6bf8237ff58898c7609d623be4bce",
-    "ace-studio/index.html": "a94a12c1ddc0b75da3eb0e343e9f9437d2f34f6831f365137a001fe6a89140bc",
+    "ace-studio/index.html": "45c97abcf21c0933dd466330ad8e0ba46b5d9aba171f80faa73074e85d2833f3",
     "ace-studio/pro.js": "6360c4454675ac49dd0b800e35e966a1079fd7471a6424ca39c4371293634c2e",
     "synth.js": "c7343efc15491c28ed0023e73f38d42058b0dfd9f15a4b62c139d0c4349d0bf6",
     "score.js": "09dae1fb4c401ba7f11527b0bd3649eac637828c03b7a013c02afc752f59a47a",
@@ -23,6 +23,6 @@
     "ace-studio/training.py": "58868727709b6cbcf7a59af6c9885edcf4981f13bca6f5e543aceb75da663c0d",
     "ace-studio/cloud.js": "b824ef25cc1764d02c2393bd4e43f694887aa95620960aad15d5ebaaa169ed8d",
     "dsp.js": "98bd8abda5c36a2fca8cfa8faad0f740fc9177bb25367871ac60b1470c4ea751",
-    "ace-studio/studio.js": "882f4d315cc44d0962fb99fb2530edd8ee2f27bb901fe535b8d709c5cead75fb"
+    "ace-studio/studio.js": "563efdfc6627d3cb32d67ba5d0e770c4a377233e7acb9e51128774717b77e54d"
   }
 }

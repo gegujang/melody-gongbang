@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 module.exports=async browser=>{
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1200,height:850}});
   try{
-    let saved=false,autoConnected=false,separatorCount=1,previewSeparations=0;const conversions=[];
+    let saved=false,autoConnected=false,separatorCount=1,previewSeparations=0,badPreviewResult=false;const conversions=[];
     // Use the real packaged, sandboxed classic editor rather than a placeholder page.
     const classicSnapshot=require('node:child_process').execFileSync('python3',['-c',
       "import runpy,gzip,base64,sys; d=runpy.run_path('ace-studio/local_bridge.py'); sys.stdout.buffer.write(gzip.decompress(base64.b64decode(d['CLASSIC'])))"],{maxBuffer:2*1024*1024});
@@ -40,7 +40,7 @@ module.exports=async browser=>{
       if(u.pathname==='/voice-api/jobs/preview-sep/artifacts')return r.fulfill({json:{artifacts:[{name:'vocal.wav',url:'/v1/jobs/preview-sep/artifacts/0'},{name:'backing.wav',url:'/v1/jobs/preview-sep/artifacts/1'}]}});
       if(u.pathname.startsWith('/voice-api/jobs/preview-sep/artifacts/'))return r.fulfill({contentType:'audio/wav',body:wav});
       if(u.pathname==='/voice-api/jobs/preview-convert')return r.fulfill({json:{job:{status:'done'}}});
-      if(u.pathname==='/voice-api/jobs/preview-convert/content')return r.fulfill({contentType:'audio/wav',body:wav});
+      if(u.pathname==='/voice-api/jobs/preview-convert/content')return r.fulfill({contentType:'audio/wav',body:badPreviewResult?Buffer.concat([wav.subarray(0,44),Buffer.alloc(wav.length-44)]):wav});
       return r.continue();
     });
     await p.goto('http://127.0.0.1:8765/ace-studio/index.html#songs');
@@ -202,6 +202,14 @@ module.exports=async browser=>{
     assert.match(await f.locator('#vq-status').textContent(),/저장되었습니다/);
     assert(await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mg-voice-quality')).every(k=>!localStorage.getItem(k).includes('local-fixture-only'))));
     console.log('PASS quality preview: authorized 20s local sample, one separation cached, two actual multipart configs, A/B playback, settings saved, original slots and library unchanged');
+    const previousA=await f.locator('#vq-a').getAttribute('src');
+    assert.match(await f.locator('#vq-a-info').textContent(),/기본 신호 검사 정상/);
+    badPreviewResult=true;
+    await f.locator('#vq-test').click();
+    await f.locator('#vq-status').filter({hasText:'무음'}).waitFor({timeout:30000});
+    assert.equal(await f.locator('#vq-a').getAttribute('src'),previousA);
+    assert.equal(await f.locator('#vc-file-original').evaluate(el=>el.files.length),0);
+    badPreviewResult=false;
     separatorCount=2;
     await p.evaluate(()=>{const iframe=document.querySelector('#voice-work');iframe.contentDocument.body.dataset.beforeReload='1';iframe.contentWindow.location.reload();});
     await p.waitForFunction(()=>{const d=document.querySelector('#voice-work').contentDocument;return d?.body&&!d.body.dataset.beforeReload&&d.querySelector('#vs-model')?.value==='mdx';});
