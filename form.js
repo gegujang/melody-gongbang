@@ -63,7 +63,7 @@ const Form = (() => {
   /** 가사 글 → {sections:[{kind,num,label,lines:[[s]],n,instrumental,i0,i1}], units:[{s,sec,line}], hasTags} */
   function parseLyrics(text) {
     const secs = []; let hasTags = false; const cnt = {};
-    for (const raw of String(text || '').split(/\r?\n/)) {
+    for (const raw of String(text || '').normalize('NFC').split(/\r?\n/)) {
       const tg = tagOf(raw);
       let lyr = raw;
       if (tg) {
@@ -129,7 +129,9 @@ const Form = (() => {
   function timeUnits(units, syl, voiced, opts = {}) {
     const n = units.length, T = units.map((u, ui) => ({ ...u, ui, t0: null, anch: false }));
     let nAnch = 0;
-    if (syl && syl.length) {
+    // Exclude invalid ASR timings before choosing trusted lyric anchors.
+    syl = (syl || []).filter(s => s && typeof s.s === 'string' && Number.isFinite(s.t0) && Number.isFinite(s.t1) && s.t0 >= 0 && s.t1 >= s.t0);
+    if (syl.length) {
       const pairs = alignText(units, syl).filter(p => p[2] <= 0.55);
             // 외톨이 짝은 버림: 글자·음절이 둘 이상 연달아 맞고 그중 하나는 똑같은 글자인 줄기만 기준점 (흔한 글자 '가' 하나가 엉뚱한 곳에 붙는 것 막기)
       const runs = []; let cur = [];
@@ -142,10 +144,16 @@ const Form = (() => {
       // 시각이 거꾸로 가는 기준점 정리
       let last = -1; for (const u of T) if (u.anch) { if (u.t0 < last) { u.anch = false; u.t0 = null; nAnch--; } else last = u.t0; }
     }
-    const V = (voiced || []).slice().sort((a, b) => a[0] - b[0]);
+    // Union valid sounding intervals: overlapping notes must not count twice.
+    const V = [];
+    for (const [a, b] of (voiced || []).filter(v => Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[0] >= 0 && v[1] > v[0]).sort((a, b) => a[0] - b[0])) {
+      const last = V[V.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else V.push([a, b]);
+    }
     const vAt = (a, b) => { const segs = []; for (const [x, y] of V) { const s = Math.max(a, x), e = Math.min(b, y); if (e > s + 0.02) segs.push([s, e]); } return segs; };
     const place = (idx, a, b) => { // idx 글자들을 [a,b] 안 노래 소리 시간에 고르게
       if (!idx.length) return;
+      b = Math.max(a, b);
       const segs = vAt(a, b), tot = segs.reduce((s, x) => s + x[1] - x[0], 0);
       idx.forEach((ui, q) => {
         const f = (q + 0.5) / idx.length;
@@ -164,8 +172,15 @@ const Form = (() => {
       // 빈 곳의 글자: 앞 기준점과 같은 줄이면 앞에 붙이고, 뒤 기준점과 같은 줄이면 뒤에 붙이고, 그 사이 줄(통째로 못 들은 줄)은 가운데 노래 소리에 고르게
       const grp = u => u.sec * 1000 + u.line, SYL = opts.syl ?? 0.45;
       const fillGap = (gap, prev, next) => {
-        const a = prev ? prev.t0 + 0.12 : Math.max(songA, next.t0 - Math.max(4, gap.length * 0.8));
-        const b = next ? next.t0 - 0.05 : Math.min(songB, prev.t0 + Math.max(4, gap.length * 0.8));
+        let a = prev ? prev.t0 + 0.12 : Math.max(songA, next.t0 - Math.max(4, gap.length * 0.8));
+        let b = next ? next.t0 - 0.05 : Math.min(songB, prev.t0 + Math.max(4, gap.length * 0.8));
+        // Close anchors can leave less time than our normal padding. Use the
+        // real anchor window rather than reversing time or shifting anchors.
+        if (b < a) {
+          a = prev ? prev.t0 : Math.min(songA, next.t0);
+          b = next ? next.t0 : Math.max(songB, prev.t0);
+          b = Math.max(a, b);
+        }
         if (opts.plainGap) { place(gap, a, b); return; }
         const L = gap.filter(i => prev && grp(T[i]) === grp(prev)), R = gap.filter(i => next && grp(T[i]) === grp(next) && !(prev && grp(T[i]) === grp(prev)));
         const M = gap.filter(i => !L.includes(i) && !R.includes(i));
@@ -182,7 +197,12 @@ const Form = (() => {
       }
       if (gap.length) fillGap(gap, prev, null);
     }
-    for (let i = 1; i < n; i++) if (T[i].t0 <= T[i - 1].t0) T[i].t0 = T[i - 1].t0 + 0.02;
+    // Equality is safer than inventing time past a trusted anchor when there
+    // are more syllables than available attacks. Keep durations nonnegative.
+    for (let i = 0; i < n; i++) {
+      if (i && T[i].t0 < T[i - 1].t0) T[i].t0 = T[i - 1].t0;
+      T[i].t1 = Math.max(T[i].t0, T[i].t1);
+    }
     return { units: T, anchored: nAnch };
   }
   // ---------------- 구간 시작 마디
@@ -462,3 +482,4 @@ const Form = (() => {
   return { classify, tagOf, parseLyrics, alignText, timeUnits, sectionBars, addInstrumental, barSim, blockSim, findRepeats, fold, playbackOrder, lev };
 })();
 if (typeof module !== 'undefined') module.exports = Form;
+
