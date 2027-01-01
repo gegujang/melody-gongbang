@@ -1,9 +1,9 @@
 {
-  "version": 2027010112,
+  "version": 2027010113,
   "files": {
     "ace-studio/voice.html": "3d3b989868d1c330d9dbb2fe558c8a6d951e17e1dd1caf0f120c79769520d401",
     "ace-studio/voice.js": "aad9d57a25e7d75acde64d026cb64ca5a70a218d28d6b64d265cad581034b2a9",
-    "ace-studio/local_bridge.py": "2e2435e710f9cb6f586eb5c403db93229e330c7871a8075722e61b1ac3c31318",
+    "ace-studio/local_bridge.py": "68fa2be1669d8105085370a15cfc1fc5795c85cbcd14c4afe10c74a5c37e0bac",
     "ace-studio/start-windows-cpu.bat": "340480bec7204ce7c12fb98e5335b6ef74cd43a7f7952c4d75db6fc602fb065e",
     "ace-studio/start-windows.bat": "463c56edb5b892bee92786d72d6b2b9b3ac31b2111a2b5bd80dfd3b9bf1adaaf",
     "ace-studio/piano.js": "5e861501233b7687b2ec6124e1bd0607a4dd94e7c600a6e76600982a36319953",
@@ -13,16 +13,16 @@
     "ace-studio/timeline.js": "c6c1d4031964c4122b95ee4a5d2862cfac180daddba7304a5aadde7a9823a267",
     "ace-studio/production.js": "784c5e58915d48450409ad3027c271c4949df0c60f538b036c0431eeb7292441",
     "ace-studio/pc_install.py": "9b0375ecc8bf48a39b690a90cc3afe9910b6bf8237ff58898c7609d623be4bce",
-    "ace-studio/index.html": "2144e223f76de1ec7cd9a3fee22a19342397e3e4fc701dd5184706e382a3b7bb",
+    "ace-studio/index.html": "a94a12c1ddc0b75da3eb0e343e9f9437d2f34f6831f365137a001fe6a89140bc",
     "ace-studio/pro.js": "6360c4454675ac49dd0b800e35e966a1079fd7471a6424ca39c4371293634c2e",
     "synth.js": "c7343efc15491c28ed0023e73f38d42058b0dfd9f15a4b62c139d0c4349d0bf6",
-    "score.js": "6be2576574ed28141d113ba8df169c0c302172eacba7a75db39487ef39c79a00",
+    "score.js": "09dae1fb4c401ba7f11527b0bd3649eac637828c03b7a013c02afc752f59a47a",
     "mix.js": "d6618e658cd1abce0ea65542032bb6c5f1519e5a77debea5d67ef916061276c7",
     "studio_tracks.js": "46308e7ffa012652b10c7173372e13ef53390e26e8c9cb2613ef3e984da78fcc",
     "ace-studio/cubase.js": "54c19fdcb67d4286521cb23fa189f9d379e5b4985016235db3338f826c4142db",
     "ace-studio/training.py": "58868727709b6cbcf7a59af6c9885edcf4981f13bca6f5e543aceb75da663c0d",
     "ace-studio/cloud.js": "b824ef25cc1764d02c2393bd4e43f694887aa95620960aad15d5ebaaa169ed8d",
     "dsp.js": "98bd8abda5c36a2fca8cfa8faad0f740fc9177bb25367871ac60b1470c4ea751",
-    "ace-studio/studio.js": "6de470ef07c1fef827a5afb7b7010aca7651a2266267bcafe79051f387d9ed6e"
+    "ace-studio/studio.js": "882f4d315cc44d0962fb99fb2530edd8ee2f27bb901fe535b8d709c5cead75fb"
   }
 }

@@ -792,6 +792,69 @@ const Score = (() => {
     return Array.from({ length: Math.ceil(len / barQ) }, (_, i) => i * barQ);
   }
 
+  // Staff preview for a parsed MIDI: retain the real measure boundaries,
+  // including a partial final measure, and use sound ties for bar crossings.
+  // This is a read-only representation; the original performance is unchanged.
+  function toPreviewXML(sc, title) {
+    const div = 480, meter = sc.meter || 4, beatType = sc.beatType || 4, fifths = sc.fifths || 0;
+    const len = Number(sc.lengthQ);
+    if (!Number.isFinite(len) || len <= 0 || len / (meter * 4 / beatType) > 10000)
+      throw new Error('악보 길이 또는 마디 정보가 올바르지 않아요.');
+    const ms = arrangementBarStarts(sc);
+    const tick = q => Math.round(q * div);
+    const types = [[1920,'whole',0],[1440,'half',1],[960,'half',0],[720,'quarter',1],[480,'quarter',0],
+      [360,'eighth',1],[240,'eighth',0],[180,'16th',1],[120,'16th',0],[90,'32nd',1],[60,'32nd',0],[30,'64th',0]];
+    const typeXML = d => {
+      const t = types.find(v=>v[0]===d);
+      if (t) return '<type>'+t[1]+'</type>'+(t[2]?'<dot/>':'');
+      const trip = types.find(v=>!v[2]&&v[0]*2===d*3);
+      return trip ? '<type>'+trip[1]+'</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : '';
+    };
+    const split = d => {
+      if (typeXML(d) || d % 120 !== 0) return [d];
+      const out=[]; while(d>0){const v=types.find(t=>t[0]<=d && t[0]%120===0)[0];out.push(v);d-=v;}return out;
+    };
+    const limit=tick(len);
+    const ns=(sc.notes||[]).filter(n=>Number.isFinite(n.q0)&&Number.isFinite(n.q1)&&n.q1>n.q0&&Number.isInteger(n.pitch)&&n.pitch>=0&&n.pitch<=127)
+      .map(n=>({...n,a:Math.max(0,tick(n.q0)),b:Math.min(limit,tick(n.q1))})).sort((a,b)=>a.a-b.a||b.pitch-a.pitch)
+      .filter((n,i,A)=>n.b>n.a&&(!i||n.a!==A[i-1].a));
+    for(let i=0;i+1<ns.length;i++)ns[i].b=Math.min(ns[i].b,ns[i+1].a);
+    const cs=(sc.chords||[]).filter(c=>Number.isFinite(c.q4)&&c.q4>=0&&c.q4<len&&Number.isInteger(c.root)&&c.root>=0&&c.root<12&&Object.hasOwn(KIND,c.q)).sort((a,b)=>a.q4-b.q4);
+    let x='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><work><work-title>'+esc(title||sc.title||'악보')+'</work-title></work><part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list><part id="P1">';
+    const rest=(d,whole=false)=>whole?'<note><rest measure="yes"/><duration>'+d+'</duration></note>':split(d).map(v=>'<note><rest/><duration>'+v+'</duration>'+typeXML(v)+'</note>').join('');
+    let ni=0,ci=0;
+    ms.forEach((q,i)=>{
+      const a=tick(q),b=tick(ms[i+1]??len);
+      if(b<=a)return;
+      x+='<measure number="'+(i+1)+'">';
+      if(i===0)x+='<attributes><divisions>'+div+'</divisions><key><fifths>'+fifths+'</fifths><mode>'+(sc.mode==='minor'?'minor':'major')+'</mode></key><time><beats>'+meter+'</beats><beat-type>'+beatType+'</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><sound tempo="'+Math.round(sc.bpm||120)+'"/>';
+      while(ci<cs.length&&tick(cs[ci].q4)<b){
+        const c=cs[ci++],off=Math.max(0,tick(c.q4)-a),sp=spell(60+c.root,fifths);
+        x+='<harmony><root><root-step>'+sp.step+'</root-step>'+(sp.alter?'<root-alter>'+sp.alter+'</root-alter>':'')+'</root><kind text="'+c.q+'">'+KIND[c.q]+'</kind>'+
+          (c.q==='add9'?'<degree print-object="no"><degree-value>9</degree-value><degree-alter>0</degree-alter><degree-type>add</degree-type></degree>':'')+(off?'<offset>'+off+'</offset>':'')+'</harmony>';
+      }
+      while(ni<ns.length&&ns[ni].b<=a)ni++;
+      let cur=a;
+      for(let j=ni;j<ns.length&&ns[j].a<b;j++){
+        const n=ns[j],start=Math.max(a,n.a,cur),end=Math.min(b,n.b);
+        if(end<=start)continue;
+        if(start>cur)x+=rest(start-cur);
+        const ds=split(end-start),sp=spell(n.pitch,fifths);
+        ds.forEach((d,k)=>{
+          const stop=start>n.a||k>0,begin=end<n.b||k<ds.length-1;
+          x+='<note><pitch><step>'+sp.step+'</step>'+(sp.alter?'<alter>'+sp.alter+'</alter>':'')+'<octave>'+sp.octave+'</octave></pitch><duration>'+d+'</duration>'+
+            (stop?'<tie type="stop"/>':'')+(begin?'<tie type="start"/>':'')+typeXML(d)+
+            (stop||begin?'<notations>'+(stop?'<tied type="stop"/>':'')+(begin?'<tied type="start"/>':'')+'</notations>':'')+
+            (!stop&&n.lyric?'<lyric><text>'+esc(n.lyric)+'</text></lyric>':'')+'</note>';
+        });
+        cur=end;
+      }
+      if(cur<b)x+=rest(b-cur,cur===a);
+      x+='</measure>';
+    });
+    return x+'</part></score-partwise>';
+  }
+
   // chords from melody when the score has none: best diatonic triad per bar
   function chordsFromMelody(sc) {
     const minor = sc.mode === 'minor';
@@ -810,6 +873,6 @@ const Score = (() => {
     return out;
   }
 
-  return { chordIntervals, chordQuality, lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toPerformanceMIDI, toArrangementMIDI, arrangementFifths, parseMusicXML, parseMIDI, chordsFromMelody, arrangementBarStarts, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
+  return { chordIntervals, chordQuality, lyricTokens, lyricsFromScore, toSyllables, splitForSyllables, alignSyllables, fixOctaves, snapToKey, quantize, toMusicXML, toMIDI, toPerformanceMIDI, toArrangementMIDI, arrangementFifths, parseMusicXML, parseMIDI, toPreviewXML, chordsFromMelody, arrangementBarStarts, spell, pieces, restPieces, beamMarks, engravePrep, lastEngrave };
 })();
 

@@ -190,6 +190,24 @@ const fs=require('node:fs');
     assert.deepEqual(tieRoundTrip,{notes:[[0,2,60,'가'],[2,3,60,''],[3,4,62,'']],chords:[{q4:.5,root:0,q:'add9'}]});
     console.log('MusicXML structural add9 and explicit tie playback passed');
 
+
+    // Real MIDI file input: the generated staff must use the same measure
+    // boundaries as playback, preserve cross-bar notes, and retain chords.
+    const staffMidi=await page.evaluate(()=>Array.from(Score.toMIDI({title:'MIDI staff',bpm:120,meter:4,fifths:0,mode:'major',nBars:3,
+      notes:[{u0:14,u1:18,pitch:60,lyric:'가'},{u0:32,u1:36,pitch:64,lyric:'나'}],chords:[{u:16,root:0,q:'add9'}]})));
+    await page.locator('#f4').setInputFiles({name:'staff-preview.mid',mimeType:'audio/midi',buffer:Buffer.from(staffMidi)});
+    await page.waitForFunction(()=>App.state.t4?.sc.title==='MIDI staff'&&!!App.state.t4.xml4);
+    const staff=await page.evaluate(()=>{
+      const S=App.state.t4,parsed=Score.parseMusicXML(S.xml4);
+      return {starts:parsed.measureStarts,length:parsed.lengthQ,notes:parsed.notes.map(n=>[n.q0,n.q1,n.pitch,n.lyric]),chords:parsed.chords};
+    });
+    assert.deepEqual(staff,{starts:[0,4,8],length:12,notes:[[3.5,4.5,60,'가'],[8,9,64,'나']],chords:[{q4:4,root:0,q:'add9'}]});
+    const compound=await page.evaluate(()=>Score.parseMusicXML(Score.toPreviewXML({title:'Compound',meter:6,beatType:8,bpm:100,fifths:0,mode:'major',lengthQ:7,
+      notes:[{q0:2.5,q1:3.5,pitch:62}],chords:[]})));
+    assert.equal(compound.meter,6);assert.equal(compound.beatType,8);assert.equal(compound.lengthQ,7);assert.deepEqual(compound.measureStarts,[0,3,6]);
+    assert.equal(compound.notes.length,1);assert.equal(compound.notes[0].q1,3.5);
+    console.log('Real MIDI import staff: complete bars, boundary tie, chord and compound meter passed');
+
     // Real UI workflow: MusicXML import, section guitar, edit, undo/redo, MIDI and Dry WAV, project save/load.
     const xml = `<?xml version="1.0"?><score-partwise version="4.0"><work><work-title>Studio test</work-title></work><part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><direction-type><rehearsal>Intro</rehearsal></direction-type><sound tempo="120"/></direction><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric><text>가</text></lyric></note></measure><measure number="2"><direction><direction-type><rehearsal>Verse</rehearsal></direction-type></direction><note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric><text>나</text></lyric></note></measure></part></score-partwise>`;
     await page.locator('#f4').setInputFiles({name:'studio-test.musicxml',mimeType:'application/xml',buffer:Buffer.from(xml)});
@@ -367,5 +385,6 @@ const fs=require('node:fs');
     console.log('Chromium startup, four workspace tabs, genre choices and built-in audio render passed (offline smoke)');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
 
 
