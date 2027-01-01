@@ -54,6 +54,13 @@ const fs=require('node:fs');
       return result;
     });
     assert.deepEqual(contourQuality,[{pitches:[57,62],timing:true},{pitches:[57,57,57,57],timing:true}]);
+    const rhythmEdges=await page.evaluate(()=>{
+      const g=DSP.makeGrid([.4,.8,1.2,2,2.8]);
+      const quiet=DSP.tempoFine(new Float32Array(10),43.066);
+      return {start:g.pos(0),end:g.pos(3.6),tail:g.time(5),empty:DSP.makeGrid([]).time(2),bpm:quiet.bpm,fallback:quiet.info.fallback};
+    });
+    assert.ok(Math.abs(rhythmEdges.start+1)<1e-9&&Math.abs(rhythmEdges.end-5)<1e-9&&Math.abs(rhythmEdges.tail-3.6)<1e-9);
+    assert.equal(rhythmEdges.empty,1);assert.equal(rhythmEdges.bpm,100);assert.equal(rhythmEdges.fallback,true);
     for (const id of ['t2','t3','t4','t1']) {
       await page.locator('nav button[data-tab="'+id+'"]').click();
       assert.equal(await page.locator('section#'+id).evaluate(e=>e.classList.contains('on')),true);
