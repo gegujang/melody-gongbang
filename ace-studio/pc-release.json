@@ -1,9 +1,9 @@
 {
-  "version": 2027010109,
+  "version": 2027010110,
   "files": {
     "ace-studio/voice.html": "3d3b989868d1c330d9dbb2fe558c8a6d951e17e1dd1caf0f120c79769520d401",
     "ace-studio/voice.js": "aad9d57a25e7d75acde64d026cb64ca5a70a218d28d6b64d265cad581034b2a9",
-    "ace-studio/local_bridge.py": "b8fdfd728c12b1aaf8cfc0017acaf60cb39675d873e8407888853b510b6a16bf",
+    "ace-studio/local_bridge.py": "f6f0c404664c55c5fbb15bfc705a391e6432c9a9f76ded6ccc5e87c8c575ee95",
     "ace-studio/start-windows-cpu.bat": "340480bec7204ce7c12fb98e5335b6ef74cd43a7f7952c4d75db6fc602fb065e",
     "ace-studio/start-windows.bat": "463c56edb5b892bee92786d72d6b2b9b3ac31b2111a2b5bd80dfd3b9bf1adaaf",
     "ace-studio/piano.js": "5e861501233b7687b2ec6124e1bd0607a4dd94e7c600a6e76600982a36319953",
@@ -13,7 +13,7 @@
     "ace-studio/timeline.js": "c6c1d4031964c4122b95ee4a5d2862cfac180daddba7304a5aadde7a9823a267",
     "ace-studio/production.js": "784c5e58915d48450409ad3027c271c4949df0c60f538b036c0431eeb7292441",
     "ace-studio/pc_install.py": "9b0375ecc8bf48a39b690a90cc3afe9910b6bf8237ff58898c7609d623be4bce",
-    "ace-studio/index.html": "362a46b1fd17b7a84a431271d7b8717ede448f6d92c2d2c0e2a5b3462789e588",
+    "ace-studio/index.html": "257fbc6c42da3d26779e07618727ea95d0e7e8592e79f3306481e4a5f87316d6",
     "ace-studio/pro.js": "6360c4454675ac49dd0b800e35e966a1079fd7471a6424ca39c4371293634c2e",
     "synth.js": "c7343efc15491c28ed0023e73f38d42058b0dfd9f15a4b62c139d0c4349d0bf6",
     "score.js": "4cbd02ba38b6e342a34115f199ddaa923ffcc00161efade5bf744c630ae603b6",
@@ -23,6 +23,6 @@
     "ace-studio/training.py": "58868727709b6cbcf7a59af6c9885edcf4981f13bca6f5e543aceb75da663c0d",
     "ace-studio/cloud.js": "b824ef25cc1764d02c2393bd4e43f694887aa95620960aad15d5ebaaa169ed8d",
     "dsp.js": "98bd8abda5c36a2fca8cfa8faad0f740fc9177bb25367871ac60b1470c4ea751",
-    "ace-studio/studio.js": "dc1800b7adc8bee8328f78f37dd07c3d4a62484ea032075bb7f05061fd27cd7e"
+    "ace-studio/studio.js": "932f38dd55663669d62d34d05b7000a6a35d7eafaf33aa24be2b577dbb464c96"
   }
 }

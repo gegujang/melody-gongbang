@@ -49,10 +49,16 @@ const Lyrics = (() => {
   }
   /** 소리 나는 구간을 찾아 28초 이하 덩어리로 묶음 (쉼표 자리에서 자름). x: 16 kHz */
   function vocalChunks(x, sr = 16000, opt = {}) {
-    const hop = Math.round(sr * 0.05), nf = Math.floor(x.length / hop);
-    const db = new Float32Array(nf);
-    for (let f = 0; f < nf; f++) { let s = 0; for (let i = f * hop; i < (f + 1) * hop; i++) s += x[i] * x[i]; db[f] = 10 * Math.log10(s / hop + 1e-12); }
-    const sorted = Array.from(db).sort((a, b) => a - b), top = sorted[Math.floor(nf * 0.95)] || -20;
+    if (!x.length || !Number.isFinite(sr) || sr <= 0) return [];
+    const hop = Math.max(1, Math.round(sr * 0.05)), step = hop / sr, duration = x.length / sr;
+    const nf = Math.ceil(x.length / hop), db = new Float32Array(nf);
+    // Include a partial final frame instead of truncating the last syllable.
+    for (let f = 0; f < nf; f++) {
+      const start = f * hop, end = Math.min(x.length, start + hop);
+      let s = 0; for (let i = start; i < end; i++) s += x[i] * x[i];
+      db[f] = 10 * Math.log10(s / (end - start) + 1e-12);
+    }
+    const sorted = Array.from(db).sort((a, b) => a - b), top = sorted[Math.floor(nf * 0.95)] ?? -20;
     const thr = Math.max(top - (opt.range || 30), -60);
     // voiced regions, small gaps merged
     const reg = []; let a = -1;
@@ -62,16 +68,19 @@ const Lyrics = (() => {
       if (!on && a >= 0) { reg.push([a, f]); a = -1; }
     }
     const merged = [];
-    for (const r of reg) { const l = merged[merged.length - 1]; if (l && (r[0] - l[1]) * 0.05 < 0.35) l[1] = r[1]; else merged.push(r.slice()); }
-    const voiced = merged.filter(r => (r[1] - r[0]) * 0.05 >= 0.25).map(r => [Math.max(0, r[0] * 0.05 - 0.2), Math.min(x.length / sr, r[1] * 0.05 + 0.25)]);
+    for (const r of reg) { const l = merged[merged.length - 1]; const run = r[1] - r[0]; if (l && (r[0] - l[1]) * step < 0.35) { l[1] = r[1]; l[2] = Math.max(l[2], run); } else merged.push([r[0], r[1], run]); }
+    // Two consecutive energy frames can be a short Korean syllable. Keep
+    // them, but continue excluding isolated single-frame clicks/noise.
+    const voiced = merged.filter(r => r[2] >= 2 && Math.min(duration, r[1] * step) - r[0] * step >= 0.075)
+      .map(r => [Math.max(0, r[0] * step - 0.2), Math.min(duration, r[1] * step + 0.25)]);
     // pack into chunks ≤ maxLen; split inside a long region only if needed (at the quietest frame)
-    const maxLen = opt.maxLen || 28, chunks = [];
+    const maxLen = Math.max(1, Math.min(28, Number(opt.maxLen) || 28)), chunks = [];
     let cur = null;
     for (let [s, e] of voiced) {
       while (e - s > maxLen) { // very long region: cut at quietest point in the last third
-        const lo = Math.floor((s + maxLen * 0.6) / 0.05), hi = Math.floor((s + maxLen) / 0.05);
+        const lo = Math.floor((s + maxLen * 0.6) / step), hi = Math.floor((s + maxLen) / step);
         let q = lo; for (let f = lo; f < hi && f < nf; f++) if (db[f] < db[q]) q = f;
-        const cut = q * 0.05;
+        const cut = q * step;
         if (cur) { chunks.push(cur); cur = null; }
         chunks.push([s, cut]); s = cut;
       }
@@ -87,6 +96,13 @@ const Lyrics = (() => {
     let device = 'wasm';
     if (await hasGPU() && size !== 'tiny' && opt.device !== 'wasm') device = 'webgpu';
     if (size === 'turbo' && device !== 'webgpu' && mobile() && !opt.allowTurboCPU) size = 'small'; // 태블릿 CPU에선 메모리 부족 위험
+    const sr = 16000, words = []; let text = '';
+    const chunks = opt.fixed ? Array.from({ length: Math.ceil(audio16k.length / sr / 30) }, (_, i) => [i * 30, Math.min(audio16k.length / sr, (i + 1) * 30)]) : vocalChunks(audio16k, sr);
+    if (!chunks.length) {
+      onp && onp('가사 듣는 중', 1, '');
+      if (!opt.keep) release();
+      return { words, text, model: size, device, chunks: 0, failedChunks: 0, secs: 0 };
+    }
     let asr;
     try { asr = await load(size, (f, a, b) => onp && onp('가사 인식 모델 내려받기 (처음 한 번만)', f, `${(a / 1e6).toFixed(0)} / ${(b / 1e6).toFixed(0)} MB`), device); }
     catch (e) {
@@ -94,15 +110,16 @@ const Lyrics = (() => {
       console.log('[cham] whisper webgpu fail → wasm', e.message); device = 'wasm'; if (size === 'turbo' && mobile() && !opt.allowTurboCPU) size = 'small';
       asr = await load(size, (f, a, b) => onp && onp('가사 인식 모델 내려받기', f, `${(a / 1e6).toFixed(0)} / ${(b / 1e6).toFixed(0)} MB`), device);
     }
-    const sr = 16000, words = []; let text = '';
-    const chunks = opt.fixed ? Array.from({ length: Math.ceil(audio16k.length / sr / 30) }, (_, i) => [i * 30, Math.min(audio16k.length / sr, (i + 1) * 30)]) : vocalChunks(audio16k, sr);
     const total = chunks.reduce((s, c) => s + c[1] - c[0], 0); let done = 0, failedChunks = 0; const t0 = performance.now();
     for (let i = 0; i < chunks.length; i++) {
       const [cs, ce] = chunks[i];
       const el = (performance.now() - t0) / 1000, eta = done > 0 ? el / done * (total - done) : 0;
       onp && onp(`가사 듣는 중 (${size}${device === 'webgpu' ? ' · 그래픽카드' : ''})`, done / total, `${Math.round(cs)}초 / ${Math.round(audio16k.length / sr)}초` + (eta ? ` · 남은 시간 약 ${eta >= 60 ? Math.floor(eta / 60) + '분 ' : ''}${Math.round(eta % 60)}초` : ''));
-      const seg = audio16k.slice(Math.floor(cs * sr), Math.min(audio16k.length, Math.floor(ce * sr)));
-      if (seg.length < sr * 0.5) { done += ce - cs; continue; }
+      let seg = audio16k.slice(Math.floor(cs * sr), Math.min(audio16k.length, Math.floor(ce * sr)));
+      if (!seg.length) { done += ce - cs; continue; }
+      // The final fixed-size chunk or an isolated syllable can be shorter
+      // than 0.5s. Pad the model input, but keep the real time bounds below.
+      if (seg.length < sr * 0.5) { const padded = new Float32Array(sr * 0.5); padded.set(seg); seg = padded; }
       let out;
       for (let attempt = 0; attempt < 2; attempt++) {
         try { out = await asr(seg, { language: 'korean', task: 'transcribe', return_timestamps: 'word' }); break; }
