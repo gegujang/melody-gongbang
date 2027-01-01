@@ -371,3 +371,5 @@ footer{padding:0 16px 20px;font-size:.8rem}
 .stem-midi-body input[type=number]{width:110px}
 .stem-midi-body progress{width:min(240px,100%)}
 .stem-midi-body a[download]{display:inline-block;padding:6px 8px;font-weight:700}
+
+.stem-step-nav{display:flex;flex-wrap:wrap;gap:8px}.stem-step-nav button{padding:9px 13px;border-radius:8px;border:1px solid #8295aa;background:#eef3f8;color:#18364f;cursor:pointer}.stem-step-nav button[aria-pressed=true]{background:#1b6e68;color:#fff;border-color:#1b6e68}.stem-midi-body [data-step]{padding:10px 0;min-width:0}.stem-midi-body [hidden]{display:none!important}.stem-midi-body audio{height:34px;max-width:100%;min-width:160px}
