@@ -54,15 +54,16 @@
         filter(id);
       }catch{msg.textContent='이 브라우저에서 보관함을 열 수 없습니다.';}
     }
-    $('shared-use').onclick=async()=>{
-      if(!list.value||loading){if(!loading)msg.textContent='웹 AI 작곡 또는 아래 노래 파일에서 곡을 추가하세요.';return;}
+    async function useSong(id, direct=false){
+      if(!id||loading){if(!loading)msg.textContent='웹 AI 작곡 또는 아래 노래 파일에서 곡을 추가하세요.';return;}
       if((input||$('o1lyrtext').value||$('o3lyrtext').value||$('f3').files.length)&&!confirm('입력한 노래와 가사를 교체할까요?'))return;
       if($('f1x').files.length){msg.textContent='악보 파일을 먼저 빼세요.';return;}
       loading=true;
       try{
-        const s=await store(o=>o.get(list.value));
+        const s=await store(o=>o.get(id));
         if(!s?.blob?.size)throw Error();
         $('o1title').value=s.name;
+        if(direct&&$('o1pitchMode'))$('o1pitchMode').value='preserve';
         $('o1lyrtext').value=$('o3lyrtext').value=s.request.lyrics||'';
         for(const id of ['f1','f3']){
           const dt=new DataTransfer();
@@ -73,7 +74,8 @@
         App.showTab('t1');msg.textContent='악보와 반주기에 연결됨 · '+s.name;
       }catch{msg.textContent='곡을 다시 선택하세요.';await refresh();}
       finally{loading=false;}
-    };
+    }
+    $('shared-use').onclick=()=>useSong(list.value);
     $('shared-save').onclick=async()=>{
       if(loading)return;
       const f=input,format=f?.name.split('.').pop().toLowerCase();
@@ -91,7 +93,13 @@
       }catch{msg.textContent='저장하지 못했습니다. 저장 공간을 확인하세요.';}
       finally{loading=false;}
     };
-    refresh();
+    refresh().then(async()=>{
+      let id;try{id=sessionStorage.getItem('mg-score-handoff');if(id)sessionStorage.removeItem('mg-score-handoff');}catch{}
+      if(!id||location.hash!=='#score')return;
+      if(!catalog.some(s=>s.id===id)){msg.textContent='선택곡을 보관함에서 찾을 수 없습니다. 직접 선택하세요.';return;}
+      list.value=id;
+      await useSong(id,true);
+    });
     window.addEventListener('pageshow',e=>{if(e.persisted)refresh();});
   });
 })();
