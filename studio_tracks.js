@@ -506,6 +506,14 @@ const StemMidi=(()=>{
     function step(name){for(const panel of host.querySelectorAll('[data-step]'))panel.hidden=panel.dataset.step!==name;for(const b of host.querySelectorAll('[data-show]'))b.setAttribute('aria-pressed',String(b.dataset.show===name));}
     for(const b of host.querySelectorAll('[data-show]'))b.onclick=()=>step(b.dataset.show);
     const drumParts=[['Kick','킥',36],['Snare','스네어',38],['HiHat','하이햇',42],['Toms','탐',45],['Cymbals','심벌',49]];
+    function splitKitTracks(tracks){
+      const kit=tracks.find(t=>t.kind==='drums');
+      if(!kit?.notes.length)return null;
+      const parts=drumParts.map(([label,,pitch])=>({label,kind:'drums',notes:kit.notes.filter(n=>n.pitch===pitch)}));
+      // Keep the original export available if an unfamiliar percussion key is introduced.
+      if(parts.reduce((n,t)=>n+t.notes.length,0)!==kit.notes.length)return null;
+      return tracks.flatMap(t=>t===kit?parts:[t]);
+    }
     const drumInputs=drumParts.map(([id,name,pitch])=>{const label=document.createElement('label'),el=document.createElement('input');el.type='file';el.accept='audio/*,.wav,.mp3';label.textContent=name;label.append(el);q('drum-inputs').append(label);return {id,name,pitch,el};});
     async function drumNotes(x,pitch,signal){
       const hop=128,window=256,n=Math.ceil(x.length/hop),notes=[];let prev=0,avg=0,last=-1;
@@ -718,13 +726,18 @@ const StemMidi=(()=>{
         check(signal);if(!tracks.some(t=>t.notes.length))throw Error('검출된 음표가 없습니다.');
         const entries=tracks.map((t,i)=>({name:'stem_'+String(i+1).padStart(2,'0')+'_'+t.kind+'.mid',data:Score.toStemMIDI([t],bpm,duration)}));
         const combined=Score.toStemMIDI(tracks,bpm,duration);entries.push({name:'All_Tracks.mid',data:combined},{name:'stem_info.json',data:JSON.stringify({bpm,duration,tracks:details,estimated:true},null,2)});
-        const zip=await StudioTracks.zipStore(entries);check(signal);
+        const expanded=splitKitTracks(tracks);
+        const splitName='All_Tracks_Drum_Parts.mid';
+        const splitMidi=expanded?Score.toStemMIDI(expanded,bpm,duration,{splitDrums:true}):null;
+        if(splitMidi)entries.push({name:splitName,data:splitMidi});
+        const zip=await StudioTracks.zipStore(entries,signal);check(signal);
         const panel=q('results'),title=document.createElement('p');title.textContent=tracks.length+'개 MIDI · '+stems.length+'개 음원 · 공통 '+bpm+' BPM · 원곡 시작점 유지';panel.append(title);
         bundleButton(panel,entries,stems.map((s,i)=>{
           const j=midiStems.indexOf(s);
           return {base:j<0?'audio_only_'+(i+1)+'_'+s.kind:entries[j].name.slice(0,-4),blob:s.blob};
         }),'Stems_Audio_MIDI.zip');
         link(panel,zip,'Stem_MIDI.zip','전체 MIDI ZIP 저장');link(panel,new Blob([combined],{type:'audio/midi'}),'All_Tracks.mid','멀티트랙 MIDI 저장');
+        if(splitMidi)link(panel,new Blob([splitMidi],{type:'audio/midi'}),splitName,'Cubase용 전체 악기 + 드럼 5파트 MIDI 저장');
         tracks.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const name=document.createElement('b');name.textContent=t.label+' · '+names[t.kind]+' · '+t.notes.length+'음';row.append(name);link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,'MIDI');link(row,midiStems[i].blob,midiStems[i].manual?(midiStems[i].blob.name||'stem_audio'):'stem_'+(i+1)+'_'+t.kind+'.wav','음원');panel.append(row);});
         if(!q('vocal-midi').checked)for(const [i,s]of stems.entries())if(s.kind==='vocals'){const row=document.createElement('div');row.className='row';const b=document.createElement('b');b.textContent=s.label+' · 음원만';row.append(b);link(row,s.blob,s.manual?s.blob.name:'stem_'+(i+1)+'_vocals.wav','음원');panel.append(row);}
         step('result');q('progress').value=1;status('변환 완료 · '+tracks.filter(t=>!t.notes.length).length+'개 무음/미검출 트랙 · 결과를 확인하세요.');
