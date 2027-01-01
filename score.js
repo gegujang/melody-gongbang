@@ -674,7 +674,16 @@ const Score = (() => {
             const step = p.querySelector('step').textContent, alt = +(p.querySelector('alter')?.textContent || 0), oct = +p.querySelector('octave').textContent;
             const midi = (oct + 1) * 12 + STEP_PC[STEPS.indexOf(step)] + alt;
             const ties = [...el.querySelectorAll('tie')].map(t => t.getAttribute('type'));
-            const lys = {}; for (const ly of el.querySelectorAll('lyric')) { const t = (ly.querySelector('text')?.textContent || '').trim(), num = ly.getAttribute('number') || '1'; if (t && !/^[-_~—–]$/.test(t)) lys[num] = t; else if (ly.querySelector('extend') && !(num in lys)) lys[num] = ''; }
+            const lys = {};
+            for (const ly of el.querySelectorAll('lyric')) {
+              const raw = (ly.getAttribute('number') || '').trim() || '1';
+              if (!/^\d+$/.test(raw) || !Number.isSafeInteger(+raw) || +raw < 1) continue;
+              const num = String(+raw);
+              if (num in lys) continue;
+              const t = [...ly.querySelectorAll('text')].map(x => x.textContent).join('').trim().normalize('NFC');
+              if (t && !/^[-_~—–]$/.test(t)) lys[num] = t;
+              else if (ly.querySelector('extend')) lys[num] = '';
+            }
             notes.push({ q0: start, q1: start + dur, pitch: midi, lys, tieStart: ties.includes('start'), tieStop: ties.includes('stop') });
           }
         }
@@ -694,7 +703,8 @@ const Score = (() => {
       for (const n of m.notes) {
         const keys = Object.keys(n.lys);
         let ly = n.lys[String(pass)];
-        if (ly == null) ly = keys.length > 1 ? (pass === 1 ? n.lys[keys[0]] : '') : (keys.length === 1 && (keys[0] === '1' || keys[0] === String(pass)) ? n.lys[keys[0]] : '');
+        // Only a lone first verse is shared across repeats. Later verses may start on a rest in verse one.
+        if (ly == null) ly = keys.length === 1 && keys[0] === '1' ? n.lys['1'] : '';
         // 2절 가사가 있는 음은 이음줄을 끊고 다시 부름
         const prev = notes[notes.length - 1], s0 = pos + n.q0;
         // A stop without a matching start is not evidence of a tie.
