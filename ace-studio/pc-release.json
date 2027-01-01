@@ -1,5 +1,5 @@
 {
-  "version": 2027010104,
+  "version": 2027010105,
   "files": {
     "ace-studio/voice.html": "3d3b989868d1c330d9dbb2fe558c8a6d951e17e1dd1caf0f120c79769520d401",
     "ace-studio/voice.js": "aad9d57a25e7d75acde64d026cb64ca5a70a218d28d6b64d265cad581034b2a9",
@@ -13,7 +13,7 @@
     "ace-studio/timeline.js": "c6c1d4031964c4122b95ee4a5d2862cfac180daddba7304a5aadde7a9823a267",
     "ace-studio/production.js": "784c5e58915d48450409ad3027c271c4949df0c60f538b036c0431eeb7292441",
     "ace-studio/pc_install.py": "9b0375ecc8bf48a39b690a90cc3afe9910b6bf8237ff58898c7609d623be4bce",
-    "ace-studio/index.html": "bafd2ab8cb506605e7308d5656543f2e8a580a7a73edfc55f5a6c3fd4657a4e7",
+    "ace-studio/index.html": "4bb54c1c187199dca812262ca3c224aa2fdf6a75341ba97a5d0c38a0b0017921",
     "ace-studio/pro.js": "6360c4454675ac49dd0b800e35e966a1079fd7471a6424ca39c4371293634c2e",
     "synth.js": "c7343efc15491c28ed0023e73f38d42058b0dfd9f15a4b62c139d0c4349d0bf6",
     "score.js": "baf6302dd037b24cc2d49c27069283c30bba18a7fed4f17e794fc065f0e178b5",
@@ -22,7 +22,7 @@
     "ace-studio/cubase.js": "54c19fdcb67d4286521cb23fa189f9d379e5b4985016235db3338f826c4142db",
     "ace-studio/training.py": "58868727709b6cbcf7a59af6c9885edcf4981f13bca6f5e543aceb75da663c0d",
     "ace-studio/cloud.js": "b824ef25cc1764d02c2393bd4e43f694887aa95620960aad15d5ebaaa169ed8d",
-    "dsp.js": "5bca1b686909cea2a6b8236bc371b9726dd41637ea20e3955ebb391562fc43fa",
-    "ace-studio/studio.js": "a7fa980dcb766a88ff00581cc15775e14155c11f415257bb7369dd3175cd536e"
+    "dsp.js": "98bd8abda5c36a2fca8cfa8faad0f740fc9177bb25367871ac60b1470c4ea751",
+    "ace-studio/studio.js": "7e3baa14914c5f5c2fe0936773034d3ba935db3b354098a3781227de29c7afc6"
   }
 }
