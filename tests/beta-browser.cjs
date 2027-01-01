@@ -96,7 +96,7 @@ module.exports=async browser=>{
       const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('melodygongbang-ace-songs',1);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
       const blob=new Blob([Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))],{type:'audio/wav'});
       await new Promise((resolve,reject)=>{const tx=db.transaction('songs','readwrite'),s=tx.objectStore('songs');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
-        for(const [id,name,lyrics,date] of [['test-target','선택한 곡','[Verse]\\n원래 가사','2026-12-29'],['test-other','다른 곡','다른 가사','2026-12-30']])
+        for(const [id,name,lyrics,date] of [['test-target','선택한 곡','[Verse]\n원래 가사','2026-12-29'],['test-other','다른 곡','다른 가사','2026-12-30']])
           s.put({id,name,blob,model:'fixture',bpm:90,key:'G Major',createdAt:date,request:{prompt:'fixture',lyrics,audio_format:'wav',audio_duration:2}});
       });db.close();localStorage.setItem('mg-song-id','test-other');
     },wav.toString('base64'));
@@ -106,7 +106,7 @@ module.exports=async browser=>{
     await p.waitForURL(base+'#score');
     await p.waitForFunction(()=>document.querySelector('#shared-msg')?.textContent.includes('선택한 곡'));
     const handoff=await p.evaluate(()=>({title:document.querySelector('#o1title').value,lyrics:document.querySelector('#o1lyrtext').value,player:document.querySelector('#o3lyrtext').value,audio:document.querySelector('#f1').files[0]?.name,mode:document.querySelector('#o1pitchMode').value,query:location.search,marker:sessionStorage.getItem('mg-score-handoff')}));
-    assert.deepEqual(handoff,{title:'선택한 곡',lyrics:'[Verse]\\n원래 가사',player:'[Verse]\\n원래 가사',audio:'선택한 곡.wav',mode:'preserve',query:'',marker:null});
+    assert.deepEqual(handoff,{title:'선택한 곡',lyrics:'[Verse]\n원래 가사',player:'[Verse]\n원래 가사',audio:'선택한 곡.wav',mode:'preserve',query:'',marker:null});
     console.log('PASS one-click web composition-to-score handoff with local audio and original lyrics');
     for(const path of ['deployment/home.html','']){
       await p.goto(base+path);
