@@ -175,6 +175,21 @@ const fs=require('node:fs');
       return Score.parseMusicXML(Score.toMusicXML(s)).chords.map(c=>c.q);
     });
     assert.deepEqual(qualityRoundTrip,['sus2','m6','9','m7b5','dim7','add9']);
+
+    // Exercise actual browser XML parsing, including structural add9
+    // without display text and an orphan stop following a real tie chain.
+    const tieRoundTrip=await page.evaluate(()=>{
+      const s={title:'Tie and degree test',bpm:100,meter:4,fifths:0,mode:'major',
+        notes:[{u0:0,u1:4,pitch:60,lyric:'가',tieNext:true},{u0:4,u1:8,pitch:60,tiePrev:true},
+          {u0:8,u1:12,pitch:60,tiePrev:true},{u0:12,u1:16,pitch:62}],
+        chords:[{u:2,root:0,q:'add9'}]};
+      const xml=Score.toMusicXML(s,{engrave:false}).replace('<kind text="add9">','<kind>');
+      const parsed=Score.parseMusicXML(xml);
+      return {notes:parsed.notes.map(n=>[n.q0,n.q1,n.pitch,n.lyric]),chords:parsed.chords};
+    });
+    assert.deepEqual(tieRoundTrip,{notes:[[0,2,60,'가'],[2,3,60,''],[3,4,62,'']],chords:[{q4:.5,root:0,q:'add9'}]});
+    console.log('MusicXML structural add9 and explicit tie playback passed');
+
     // Real UI workflow: MusicXML import, section guitar, edit, undo/redo, MIDI and Dry WAV, project save/load.
     const xml = `<?xml version="1.0"?><score-partwise version="4.0"><work><work-title>Studio test</work-title></work><part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><direction-type><rehearsal>Intro</rehearsal></direction-type><sound tempo="120"/></direction><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric><text>가</text></lyric></note></measure><measure number="2"><direction><direction-type><rehearsal>Verse</rehearsal></direction-type></direction><note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><lyric><text>나</text></lyric></note></measure></part></score-partwise>`;
     await page.locator('#f4').setInputFiles({name:'studio-test.musicxml',mimeType:'application/xml',buffer:Buffer.from(xml)});
@@ -352,4 +367,5 @@ const fs=require('node:fs');
     console.log('Chromium startup, four workspace tabs, genre choices and built-in audio render passed (offline smoke)');
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
 
