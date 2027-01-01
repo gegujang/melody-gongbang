@@ -51,7 +51,7 @@ module.exports=async browser=>{
     for(let i=0;i<length/2;i++)wav.writeInt16LE(Math.round(6000*Math.sin(2*Math.PI*440*i/rate)*(i%(rate/2)<rate/5?1:.1)),44+2*i);
     await p.locator('#import-file').setInputFiles({name:'progress-fixture.wav',mimeType:'audio/wav',buffer:wav});
     await p.waitForFunction(()=>document.querySelector('#import-info').textContent.includes('불러옴'));
-    await p.locator('#open-score').click();
+    await p.locator('#detail-score').click();
     await p.waitForFunction(()=>document.querySelector('#classic-message').textContent.includes('곡과 가사를 연결했습니다'));
     const classic=(await p.locator('#classic-frame').elementHandle());
     const classicDoc=await classic.contentFrame();
