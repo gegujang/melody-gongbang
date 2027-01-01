@@ -397,6 +397,7 @@ const ready=active&&available.includes(val('model'));$('connect').disabled=busy;
       const t=selectedTrack;
       if(classicId&&classicId!==t.id&&!confirm('다른 곡으로 바꾸면 현재 악보 편집이 초기화됩니다. 저장 후 계속하세요.'))return;
       page('classic',tab==='t3'?'open-player':'open-score');$('classic-title').textContent=t.name;
+      $('stem-midi-pc').hidden=tab==='t3';
       if(classicId===t.id){port.postMessage({action:'tab',tab});return;}
       clearClassic();const job=waiting={t,tab};
       status('classic-message','기존 작업실을 여는 중…');
@@ -534,7 +535,7 @@ section,.ae-wrap,.ae-grid>*{min-width:0;max-width:100%}
     $('mg-open').disabled=libraryLoading||importing;
     const updateButton=$('check-release');
     updateButton.onclick=async()=>{
-      const info=$('release-note'),local=2027010118;
+      const info=$('release-note'),local=2027010119;
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
       info.hidden=false;info.textContent='배포 버전을 확인하고 있습니다…';updateButton.disabled=true;
       try{

@@ -428,11 +428,11 @@ const DSP = (() => {
 
   // Recover a quiet but periodic isolated phrase only when it rises clearly
   // above its nearby noise floor. Never relax the gate on a mixed song.
-  function recoverQuietPitch(m, P, gate, fps) {
+  function recoverQuietPitch(m, P, gate, fps, minPitchHz=55) {
     const { f0, conf, rms } = P, n = m.length, q = new Float32Array(n);
     const low = Math.max(.0004, gate * .18), side = Math.max(2, Math.round(.16 * fps));
     for (let i=0;i<n;i++)
-      if (!m[i] && f0[i]>=55 && f0[i]<1100 && conf[i]>=.83 && rms[i]>=low)
+      if (!m[i] && f0[i]>=minPitchHz && f0[i]<1100 && conf[i]>=.83 && rms[i]>=low)
         q[i]=69+12*Math.log2(f0[i]/440);
     const minLen=Math.max(5,Math.ceil(.09*fps));
     for(let a=0;a<n;){
@@ -500,8 +500,9 @@ const DSP = (() => {
     const m = new Float32Array(N);
     const A = P.act, vad = opts.vad || 0;
     const actAt = i => { if (!A || !vad) return 1; const t = (i * hop + (P.centered ? 0 : 256)) / sr; const k = Math.round((t - A.off) * A.fps); return A.v[Math.max(0, Math.min(A.v.length - 1, k))]; };
-    for (let i = 0; i < N; i++) m[i] = (f0[i] >= (opts.preserve ? 55 : 65) && f0[i] < 1100 && conf[i] > 0.6 && rms[i] > gate && actAt(i) >= vad) ? 69 + 12 * Math.log2(f0[i] / 440) : 0;
-    if(opts.preserve && opts.recoverQuiet && !vad && gate>0)recoverQuietPitch(m,P,gate,fps);
+    const minPitchHz=opts.preserve?Math.max(35,Math.min(65,Number(opts.minPitchHz)||55)):65;
+    for (let i = 0; i < N; i++) m[i] = (f0[i] >= minPitchHz && f0[i] < 1100 && conf[i] > 0.6 && rms[i] > gate && actAt(i) >= vad) ? 69 + 12 * Math.log2(f0[i] / 440) : 0;
+    if(opts.preserve && opts.recoverQuiet && !vad && gate>0)recoverQuietPitch(m,P,gate,fps,minPitchHz);
     const octaveGuard=opts.preserve&&opts.octaveEvidence&&!vad?recoverOctaveIslands(m,P,fps):null;
     // tuning offset
     const fr = []; for (const v of m) if (v) fr.push(v - Math.round(v));

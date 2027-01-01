@@ -367,3 +367,26 @@ console.log('MIDI staff: compound meter, bar-crossing ties, short final bar and 
   }
   console.log('Octave evidence diagnostic notes: '+matchedBefore+'/'+expected+' before, '+matchedAfter+'/'+expected+' after; real octave jumps and silence retained');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Stem MIDI: independent diagnostic tones, shared time origin, exact MIDI channels.
+(async()=>{
+ const c={setTimeout,TextEncoder,TextDecoder,Blob};
+ vm.runInNewContext(['dsp.js','score.js','studio_tracks.js'].map(p=>fs.readFileSync(p,'utf8')).join('\n')+'\nglobalThis.stemAPI={StemMidi,Score};',c);
+ const {StemMidi:S,Score}=c.stemAPI;
+ const model={id:'demucs',downloaded:true,stems:['Vocals','Drums','Bass','Other']};
+ assert.equal(S.multiModels({models:[model,{...model,id:'two',stems:['Vocals','Instrumental']},{...model,downloaded:false}]}).length,1);
+ const sr=11025,tone=(freqs)=>Float32Array.from({length:sr*2},(_,i)=>i>=sr*.3&&i<sr*1.45?freqs.reduce((v,f)=>v+.14*Math.sin(2*Math.PI*f*i/sr),0):0);
+ const bass=await S.pitchNotes(tone([41.2034]),'bass',null,()=>{});
+ assert(bass.some(n=>n.pitch===28),JSON.stringify(bass));
+ const piano=await S.pitchNotes(tone([261.6256,329.6276]),'piano',null,()=>{});
+ assert(piano.some(n=>n.pitch===60)&&piano.some(n=>n.pitch===64),JSON.stringify(piano));
+ const drum=await S.pitchNotes(tone([90]),'drums',null,()=>{});
+ assert(drum.some(n=>n.pitch===36));
+ const midi=Score.toStemMIDI([{label:'Bass',kind:'bass',program:33,notes:[{pitch:28,on:.5,off:1}]},{label:'Drums',kind:'drums',notes:[{pitch:36,on:.5,off:.6}]}],120,2);
+ assert.equal(midi[9],1);assert.equal(midi[11],3);
+ assert(Buffer.from(midi).includes(Buffer.from([0xc0,33])));
+ assert(Buffer.from(midi).includes(Buffer.from([0x99,36])));
+ const solo=Score.parseMIDI(Score.toStemMIDI([{label:'Bass',kind:'bass',program:33,notes:[{pitch:28,on:.5,off:1}]}],120,2));
+ assert.equal(solo.notes[0].pitch,28);assert.equal(solo.notes[0].q0,1);assert.equal(solo.notes[0].q1,2);
+ console.log('PASS batch stem MIDI: model filtering, low E bass, polyphonic diagnostic chord, drum channel, aligned MIDI ticks');
+})().catch(e=>{console.error(e);process.exitCode=1});

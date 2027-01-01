@@ -14,6 +14,29 @@ const fs=require('node:fs');
     await page.goto('http://127.0.0.1:8765/#workshop', {waitUntil:'load'});
     await page.waitForFunction(() => typeof App !== 'undefined' && typeof AnnieEditor !== 'undefined' && window.__cham?.ready === true);
     assert.match(await page.title(), /멜로디공방/);
+    // Manual stems: real audio decoding and MIDI/ZIP through the score UI.
+    const diagnosticWav=freq=>{
+      const rate=22050,n=rate*2,b=Buffer.alloc(44+n*2);
+      b.write('RIFF');b.writeUInt32LE(b.length-8,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);
+      for(let i=0;i<n;i++)if(i>rate*.3&&i<rate*1.4)b.writeInt16LE(Math.round(5000*Math.sin(2*Math.PI*freq*i/rate)),44+2*i);
+      return b;
+    };
+    const batch=page.locator('#stem-midi-web');
+    await batch.locator('summary').click();
+    await batch.locator('[data-stems]').setInputFiles([{name:'Bass.wav',mimeType:'audio/wav',buffer:diagnosticWav(55)},{name:'Piano.wav',mimeType:'audio/wav',buffer:diagnosticWav(261.6256)}]);
+    await batch.locator('[data-manual]').click();
+    assert.match(await batch.locator('[data-status]').textContent(),/사용 권한/);
+    await batch.locator('[data-consent]').check();
+    await batch.locator('[data-bpm]').fill('120');
+    await batch.locator('[data-manual]').click();
+    await page.waitForFunction(()=>document.querySelector('#stem-midi-web [data-status]').textContent.includes('변환 완료'));
+    const batchFiles=await batch.evaluate(async el=>{
+      const read=async name=>new Uint8Array(await (await fetch(el.querySelector('a[download="'+name+'"]').href)).arrayBuffer());
+      const midi=await read('All_Tracks.mid'),zip=await read('Stem_MIDI.zip');
+      return {tracks:midi[11],header:String.fromCharCode(...midi.slice(0,4)),zip:[...zip.slice(0,4)],count:el.querySelectorAll('a[download]').length};
+    });
+    assert.deepEqual(batchFiles,{tracks:3,header:'MThd',zip:[80,75,3,4],count:6});
+    await batch.locator('summary').click();
     // Korean word normalization, instrumental gaps, and exported lyric text.
     const lyricTiming = await page.evaluate(() => {
       const notes=[{on:0,off:.5,pitch:60},{on:2,off:2.4,pitch:62},{on:2.5,off:3,pitch:64},{on:12,off:13,pitch:65}];
