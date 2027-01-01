@@ -138,8 +138,20 @@ console.log('Interval-aware Korean lyric alignment, bilingual tokens and silent 
     calls.push('load');
     return async seg=>{
       calls.push(seg.length);
-      if(seg.length===480000)return {chunks:[]};
-      return {chunks:[{text:'끝',timestamp:[.02,.4]},{text:'가짜',timestamp:[.3,.4]}]};
+      if(seg.length===464000)return {chunks:[
+        {text:'경계',timestamp:[27.65,28.15]},
+        {text:'연결',timestamp:[27.9,28.25]}]};
+      if(seg.length===51200)return {chunks:[
+        {text:'경계',timestamp:[.67,1.14]},
+        {text:'연결',timestamp:[.91,1.26]},
+        {text:'[배경',timestamp:[1.3,1.35]},
+        {text:' 음악]',timestamp:[1.35,1.4]},
+        {text:'(사랑)',timestamp:[1.4,1.6]},
+        {text:'[음',timestamp:[1.7,1.8]},
+        {text:'음',timestamp:[1.9,2.0]},
+        {text:'끝',timestamp:[3.02,3.4]},
+        {text:'가짜',timestamp:[3.3,3.4]}]};
+      return {chunks:[{text:'짧게',timestamp:[.02,.4]},{text:'가짜',timestamp:[.3,.4]}]};
     };
   }};
   vm.runInNewContext(raw.slice(0,a)+'  async function load(){return mockLoad();}\n'+raw.slice(b)+'\nglobalThis.api=Lyrics;',lc);
@@ -163,12 +175,20 @@ console.log('Interval-aware Korean lyric alignment, bilingual tokens and silent 
   assert.equal(silent.chunks,0);assert.equal(calls.length,0);
   const fixed=new Float32Array(sr*30+sr/5);
   const result=await L.transcribe(fixed,'tiny',null,{fixed:true});
-  assert.equal(JSON.stringify(calls),JSON.stringify(['load',480000,8000]));
-  assert.equal(result.words.length,1);
-  assert.equal(result.words[0].text,'끝');assert.ok(Math.abs(result.words[0].t0-30.02)<1e-8);
-  assert.ok(Math.abs(result.words[0].t1-30.2)<1e-8);
+  assert.equal(JSON.stringify(calls),JSON.stringify(['load',464000,51200]));
+  assert.equal(result.words.map(w=>w.text).join(' '),'경계 연결 사랑 음 음 끝');
+  assert.ok(Math.abs(result.words.at(-1).t0-30.02)<1e-8);
+  assert.ok(Math.abs(result.words.at(-1).t1-30.2)<1e-8);
   assert.equal(result.failedChunks,0);
-  console.log('Lyric chunk coverage: short ending, partial frame, silence, padded final ASR window passed');
+  const tiny=await L.transcribe(new Float32Array(sr/5),'tiny',null,{fixed:true});
+  assert.equal(calls.at(-1),8000);
+  assert.equal(tiny.text,'짧게');
+  const windows=L.recognitionWindows(new Float32Array(sr*60),sr,true);
+  assert.equal(windows.length,3);
+  assert.ok(windows.every(w=>w.readEnd-w.readStart<=30&&w.readStart<=w.start&&w.readEnd>=w.end));
+  const rescued=L.mergeTimedCandidates(L.timedCandidates([{text:'살려',timestamp:[27.9,28.4]}],windows[0],0));
+  assert.equal(rescued[0].text,'살려');
+  console.log('Lyric chunk coverage: overlapping ASR context, duplicate boundary, annotation and repeated lyrics, short padded ending passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
 // If Whisper only recognizes one identical chorus, the earlier/later
