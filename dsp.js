@@ -275,8 +275,8 @@ const DSP = (() => {
   function chordTemplates() {
     const T = [];
     for (let r = 0; r < 12; r++) {
-      for (const [q, iv] of [['', [0, 4, 7]], ['m', [0, 3, 7]], ['7', [0, 4, 7, 10]]]) {
-        const v = new Float32Array(12); iv.forEach((x, i) => v[(r + x) % 12] = i === 0 ? 1.2 : 1); T.push({ root: r, q, v: norm(v) });
+      for (const [q, iv] of [['', [0, 4, 7]], ['m', [0, 3, 7]], ['7', [0, 4, 7, 10]], ['maj7', [0, 4, 7, 11]], ['m7', [0, 3, 7, 10]], ['dim', [0, 3, 6]], ['m7b5', [0, 3, 6, 10]], ['sus4', [0, 5, 7]], ['sus2', [0, 2, 7]]]) {
+        const v = new Float32Array(12); iv.forEach((x, i) => v[(r + x) % 12] = i === 0 ? 1.2 : 1); T.push({ root: r, q, v: norm(v), iv });
       }
     }
     return T;
@@ -292,7 +292,13 @@ const DSP = (() => {
       obs.push(T.map((t, k) => {
         let s = 0; for (let j = 0; j < 12; j++) s += c[j] * t.v[j];
         s += 0.35 * b[t.root];
-        if (t.q === '7') s -= 0.05;
+        if (t.iv.length > 3) {
+          // Prefer a triad unless the extra seventh is actually supported.
+          const tones = t.iv.map(i => c[(t.root + i) % 12]);
+          const strongest = Math.max(...tones);
+          s -= .05;
+          if (tones[3] < .4 * strongest) s -= .18;
+        } else if (t.q === 'sus4' || t.q === 'sus2' || t.q === 'dim') s -= .02;
         s += 0.06 * inKey[k];
         return s;
       }));
@@ -321,18 +327,18 @@ const DSP = (() => {
     const n = chords.length, last = chords.slice(-Math.min(8, n)), first = chords.slice(0, Math.min(8, n));
     for (let t = 0; t < 12; t++) for (const mode of ['major', 'minor']) {
       const maj = mode === 'major' ? t : (t + 3) % 12;
-      const dia = { [maj]: '', [(maj + 2) % 12]: 'm', [(maj + 4) % 12]: 'm', [(maj + 5) % 12]: '', [(maj + 7) % 12]: '', [(maj + 9) % 12]: 'm' };
+      const dia = { [maj]: '', [(maj + 2) % 12]: 'm', [(maj + 4) % 12]: 'm', [(maj + 5) % 12]: '', [(maj + 7) % 12]: '', [(maj + 9) % 12]: 'm', [(maj + 11) % 12]: 'dim' };
       if (mode === 'minor') dia[(t + 7) % 12 + 100] = ''; // harmonic-minor V (E in Am)
       let s = 0;
       for (const c of chords) {
-        const q = c.q === '7' ? '' : c.q;
+        const q = ['7','maj7'].includes(c.q) ? '' : c.q === 'm7' ? 'm' : c.q === 'm7b5' ? 'dim' : c.q;
         if (dia[c.root] === q) s += 1; else if (mode === 'minor' && c.root === (t + 7) % 12 && q === '') s += 0.8;
         if (c.root === t && (q === (mode === 'major' ? '' : 'm'))) s += 0.35;
         if (c.root === (t + 7) % 12 && q === '') s += 0.15;
       }
       s /= n;
-      const fin = last.filter(c => c.root === t && (c.q === (mode === 'major' ? '' : 'm'))).length / last.length;
-      const ini = first.filter(c => c.root === t && (c.q === (mode === 'major' ? '' : 'm'))).length / first.length;
+      const fin = last.filter(c => c.root === t && ((mode === 'major' ? ['', 'maj7'].includes(c.q) : ['m', 'm7'].includes(c.q)))).length / last.length;
+      const ini = first.filter(c => c.root === t && ((mode === 'major' ? ['', 'maj7'].includes(c.q) : ['m', 'm7'].includes(c.q)))).length / first.length;
       const prof = (mode === 'major' ? KMAJ : KMIN).map((_, i, P) => P[(i - t + 12) % 12]);
       const sc = s + 0.25 * fin + 0.1 * ini + 0.3 * corr(chroma, prof);
       if (!best || sc > best.sc) best = { tonic: t, mode, sc };
@@ -613,7 +619,8 @@ const DSP = (() => {
     return out;
   }
 
-  return { onsetEnvelope, tempoFine, beatBpm, keyFromNotes, checkKeyWithMelody, highpass, decodeFile, decodeArrayBuffer, channels, resampleMono, resampleArray, centerVocal, fft, ifft, stftMag, analyzeHarmony, barChords, yinPitch, segmentNotes, makeGrid, median, keyName, keyFifths, pcName, detectKey, sleep0, NAMES_S, NAMES_F };
+  return { detectChords, onsetEnvelope, tempoFine, beatBpm, keyFromNotes, checkKeyWithMelody, highpass, decodeFile, decodeArrayBuffer, channels, resampleMono, resampleArray, centerVocal, fft, ifft, stftMag, analyzeHarmony, barChords, yinPitch, segmentNotes, makeGrid, median, keyName, keyFifths, pcName, detectKey, sleep0, NAMES_S, NAMES_F };
 })();
+
 
 
