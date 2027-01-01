@@ -3,7 +3,7 @@
   "files": {
     "ace-studio/voice.html": "0135b8db2f93370f43dc170a56cdda37ac29e45c09d43e4e327e36c94bdb7918",
     "ace-studio/voice.js": "3cd29ae453606c3c15342ecdc90afe246ead7b00b66469702b64714ac7e59077",
-    "ace-studio/local_bridge.py": "ab2abc4c40a1bf0bef9f65935b19c00f47633fc88ba676a3cd0222f35895d480",
+    "ace-studio/local_bridge.py": "aaa67a1dbb4de1aa513d14bfb8adc833b94f059fbabe6924c362c315aad0789a",
     "ace-studio/start-windows-cpu.bat": "340480bec7204ce7c12fb98e5335b6ef74cd43a7f7952c4d75db6fc602fb065e",
     "ace-studio/start-windows.bat": "463c56edb5b892bee92786d72d6b2b9b3ac31b2111a2b5bd80dfd3b9bf1adaaf",
     "ace-studio/piano.js": "5e861501233b7687b2ec6124e1bd0607a4dd94e7c600a6e76600982a36319953",

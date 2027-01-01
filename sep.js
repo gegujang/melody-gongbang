@@ -52,6 +52,21 @@ const Sep = (() => {
     await cache.put(MODEL.url,new Response(bytes,{headers:{'content-type':'application/octet-stream'}}));
     return true;
   }
+  // Also offer manual registration to users of the existing score/mix workflow.
+  function offerModelFile(){
+    if(typeof document==='undefined'||!document.body||document.getElementById('sep-model-help'))return;
+    const dialog=document.createElement('dialog');dialog.id='sep-model-help';
+    dialog.style.cssText='max-width:min(440px,85vw);padding:22px;border:1px solid #aaa;border-radius:14px';
+    dialog.innerHTML='<strong>분리 모델을 자동으로 받지 못했어요</strong><p><a target="_blank" rel="noopener noreferrer">① 제작자 저장소에서 모델 받기 (약 67MB)</a></p><label>② 받은 UVR-MDX-NET-Voc_FT.onnx 선택 <input type="file" accept=".onnx"></label><p role="status">검증된 모델은 이 브라우저에 저장됩니다.</p><button type="button">닫기</button>';
+    dialog.querySelector('a').href=MODEL.mirror;
+    const input=dialog.querySelector('input'),status=dialog.querySelector('[role=status]');
+    input.onchange=async()=>{const file=input.files[0];if(!file)return;input.disabled=true;
+      try{await installModel(file);status.textContent='모델 등록 완료 · 닫고 다시 분리를 실행하세요.';}
+      catch(e){status.textContent=e.message;}finally{input.disabled=false;}
+    };
+    dialog.querySelector('button').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);try{dialog.showModal();}catch{dialog.remove();}
+  }
   /** buf: AudioBuffer 44.1k. onp(stage, fraction, text). returns {vocal:[L,R], acc:[L,R], ep, secs} */
   async function separate(buf, onp, opt = {}) {
     if (active) throw new Error('이미 AI 음원 분리 중이에요. 작업이 끝난 뒤 다시 시도해 주세요.');
@@ -103,6 +118,9 @@ const Sep = (() => {
         try { w.postMessage({ type: 'separate', L, R, url: MODEL.url, mb: MODEL.mb, ep, overlap }, [L.buffer, R.buffer]); }
         catch (err) { failed(err, true); }
       });
+    } catch(err) {
+      if(!task.cancelled&&/모델 내려받기 실패/.test(err.message))offerModelFile();
+      throw err;
     } finally { if (active === task) { active = null; closeWorker(); } }
   }
   function cancel() {
