@@ -61,6 +61,14 @@ const fs=require('node:fs');
     });
     assert.ok(Math.abs(rhythmEdges.start+1)<1e-9&&Math.abs(rhythmEdges.end-5)<1e-9&&Math.abs(rhythmEdges.tail-3.6)<1e-9);
     assert.equal(rhythmEdges.empty,1);assert.equal(rhythmEdges.bpm,100);assert.equal(rhythmEdges.fallback,true);
+    const extendedHarmony=await page.evaluate(()=>{
+      const chroma=Array(12).fill(.02),bass=Array(12).fill(.01);
+      chroma[0]=1.2;chroma[4]=1;chroma[7]=1;chroma[11]=1;bass[0]=1;
+      const c=DSP.detectChords([chroma],[bass],{tonic:0,mode:'major'})[0];
+      const xml=Score.toMusicXML({title:'Harmony fixture',meter:4,bpm:120,fifths:0,mode:'major',notes:[],chords:[{u:0,root:c.root,q:c.q}]});
+      return {name:c.name,quality:new DOMParser().parseFromString(xml,'application/xml').querySelector('harmony kind')?.textContent,intervals:Score.chordIntervals(c.q)};
+    });
+    assert.deepEqual(extendedHarmony,{name:'Cmaj7',quality:'major-seventh',intervals:[0,4,7,11]});
     for (const id of ['t2','t3','t4','t1']) {
       await page.locator('nav button[data-tab="'+id+'"]').click();
       assert.equal(await page.locator('section#'+id).evaluate(e=>e.classList.contains('on')),true);
