@@ -410,6 +410,38 @@ const DSP = (() => {
   }
   function median(arr) { const a = Array.from(arr).sort((p, q) => p - q); return a.length ? a[a.length >> 1] : 0; }
 
+  // Recover a quiet but periodic isolated phrase only when it rises clearly
+  // above its nearby noise floor. Never relax the gate on a mixed song.
+  function recoverQuietPitch(m, P, gate, fps) {
+    const { f0, conf, rms } = P, n = m.length, q = new Float32Array(n);
+    const low = Math.max(.0004, gate * .18), side = Math.max(2, Math.round(.16 * fps));
+    for (let i=0;i<n;i++)
+      if (!m[i] && f0[i]>=55 && f0[i]<1100 && conf[i]>=.83 && rms[i]>=low)
+        q[i]=69+12*Math.log2(f0[i]/440);
+    const minLen=Math.max(5,Math.ceil(.09*fps));
+    for(let a=0;a<n;){
+      if(!q[a]){a++;continue;}
+      let b=a+1;while(b<n&&q[b])b++;
+      if(b-a>=minLen){
+        let stable=0;
+        for(let j=a+1;j<b;j++)if(Math.abs(q[j]-q[j-1])<=.55)stable++;
+        const levels=Array.from(rms.slice(a,b)).sort((x,y)=>x-y), signal=levels[Math.floor(levels.length*.75)];
+        // Both ends need evidence of a lower local background, except a
+        // phrase that actually touches the start/end of the recording.
+        const floor=(start,end)=>{
+          let best=Infinity;
+          for(let j=Math.max(0,start);j<Math.min(n,end);j++)best=Math.min(best,rms[j]);
+          return best;
+        };
+        const left=a<=Math.round(.04*fps)?0:floor(a-side,a);
+        const right=n-b<=Math.round(.04*fps)?0:floor(b,b+side);
+        if(stable/(b-a-1)>=.8 && Math.max(left,right)<signal*.4)
+          for(let j=a;j<b;j++)m[j]=q[j];
+      }
+      a=b;
+    }
+  }
+
   // segment f0 into notes (seconds)
   function segmentNotes(P, opts = {}) {
     const { f0, conf, rms, hop, sr } = P, fps = sr / hop, N = f0.length;
@@ -419,6 +451,7 @@ const DSP = (() => {
     const A = P.act, vad = opts.vad || 0;
     const actAt = i => { if (!A || !vad) return 1; const t = (i * hop + (P.centered ? 0 : 256)) / sr; const k = Math.round((t - A.off) * A.fps); return A.v[Math.max(0, Math.min(A.v.length - 1, k))]; };
     for (let i = 0; i < N; i++) m[i] = (f0[i] >= (opts.preserve ? 55 : 65) && f0[i] < 1100 && conf[i] > 0.6 && rms[i] > gate && actAt(i) >= vad) ? 69 + 12 * Math.log2(f0[i] / 440) : 0;
+    if(opts.preserve && opts.recoverQuiet && !vad && gate>0)recoverQuietPitch(m,P,gate,fps);
     // tuning offset
     const fr = []; for (const v of m) if (v) fr.push(v - Math.round(v));
     let tune = 0; if (fr.length) { let bs = 1e9; for (let t = -0.5; t < 0.5; t += 0.02) { let s = 0; for (const v of fr) { let d = v - t; d -= Math.round(d); s += d * d; } if (s < bs) { bs = s; tune = t; } } }

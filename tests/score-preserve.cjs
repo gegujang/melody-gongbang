@@ -278,3 +278,46 @@ console.log('MIDI staff: compound meter, bar-crossing ties, short final bar and 
   }
   console.log('Wide vibrato vs intentional trill: '+count+' exact pitch/onset/offset diagnostic notes passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+
+// Compare actual YIN analysis in clean-vocal preservation mode; faint
+// periodic notes must survive, but noise and the mixed-audio gate stay put.
+(async()=>{
+  const c=vm.createContext({setTimeout});
+  vm.runInNewContext(fs.readFileSync('dsp.js','utf8')+'\nglobalThis.api=DSP;',c);
+  const D=c.api,sr=11025;
+  let seed=12345;const noise=()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296*2-1;};
+  const fixtures=[
+    {name:'isolated quiet note',seq:[[.1,.5,57,.6],[.55,.9,60,.015],[1,1.5,62,.6]]},
+    {name:'quiet note in longer gap',seq:[[.1,.45,57,.6],[.7,1.15,60,.012],[1.4,1.8,62,.6]]},
+    {name:'quiet beginning and ending',seq:[[0,.34,45,.014],[.5,.9,57,.7],[1.1,1.55,60,.014]]},
+    {name:'quiet note in noise',seq:[[.1,.45,57,.65],[.65,1.05,60,.018],[1.35,1.8,62,.65]],random:.004},
+    {name:'random noise rejected',seq:[[.12,.48,57,.6],[1.3,1.7,62,.6]],random:.016},
+    {name:'steady bleed not recovered',seq:[[.12,.48,57,.6],[1.3,1.7,62,.6]],hum:.012},
+    {name:'quiet repeated notes',seq:[[.1,.45,57,.6],[.6,.83,60,.014],[.94,1.18,60,.014],[1.35,1.75,62,.6]]},
+    {name:'quiet chromatic phrase',seq:[[.1,.45,57,.6],[.6,.76,60,.014],[.78,.94,61,.014],[.96,1.16,62,.014],[1.35,1.75,64,.6]]},
+    {name:'brief quiet artifact not recovered',seq:[[.1,.45,57,.6],[.72,.77,60,.014],[1.35,1.75,62,.6]],ignoreShort:true}
+  ];
+  let matchedBefore=0,matchedAfter=0,expected=0;
+  for(const {name,seq,random=0,hum=0,ignoreShort=false} of fixtures){
+    const x=new Float32Array(sr*2);
+    for(let i=0;i<x.length;i++)x[i]=random*noise()+hum*Math.sin(2*Math.PI*90*i/sr);
+    for(const [a,b,p,amp] of seq){let phase=0;for(let i=Math.ceil(a*sr);i<Math.round(b*sr);i++){
+      phase+=2*Math.PI*440*2**((p-69)/12)/sr;const t=i/sr-a;
+      x[i]+=amp*Math.max(0,Math.min(1,t/.008,(b-i/sr)/.008))*(Math.sin(phase)+.2*Math.sin(2*phase)+.04*Math.sin(3*phase));
+    }}
+    const P=await D.yinPitch(x,sr,128,null,{centered:true,fmin:55});
+    const ref=ignoreShort?seq.filter(n=>n[1]-n[0]>=.09):seq;
+    const old=D.segmentNotes(P,{preserve:true,gate:.045}).notes;
+    const notes=D.segmentNotes(P,{preserve:true,gate:.045,recoverQuiet:true}).notes;
+    const noVoice=D.segmentNotes(P,{preserve:true,gate:.045,recoverQuiet:true,vad:.2}).notes;
+    assert.equal(JSON.stringify(noVoice),JSON.stringify(old),name+' VAD gate unchanged');
+    assert.equal(JSON.stringify(notes.map(n=>n.pitch)),JSON.stringify(ref.map(n=>n[2])),name);
+    const count=ns=>{let next=0,matched=0;for(const [a,b,p] of ref){
+      const j=ns.findIndex((n,i)=>i>=next&&n.pitch===p&&Math.abs(n.on-a)<=.06&&Math.abs(n.off-b)<=.06);
+      if(j>=0){matched++;next=j+1;}}return matched};
+    assert.equal(count(notes),ref.length,name+' timing');
+    expected+=ref.length;matchedBefore+=count(old);matchedAfter+=count(notes);
+  }
+  console.log('Quiet vocal diagnostic notes: '+matchedBefore+'/'+expected+' before, '+matchedAfter+'/'+expected+' after; noise/bleed and short artifact fixtures passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
