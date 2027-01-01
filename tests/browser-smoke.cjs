@@ -22,7 +22,12 @@ const fs=require('node:fs');
       return b;
     };
     const batch=page.locator('#stem-midi-web');
-    await batch.locator('summary').click();
+    await batch.locator(':scope > summary').click();
+    await batch.locator('details summary').click();
+    await batch.locator('[data-model-file]').setInputFiles({name:'wrong.onnx',mimeType:'application/octet-stream',buffer:Buffer.from('wrong model')});
+    await batch.locator('[data-install]').click();
+    await page.waitForFunction(()=>document.querySelector('#stem-midi-web [data-status]').textContent.includes('67MB'));
+    await batch.locator('details summary').click();
     await batch.locator('[data-stems]').setInputFiles([{name:'Bass.wav',mimeType:'audio/wav',buffer:diagnosticWav(55)},{name:'Piano.wav',mimeType:'audio/wav',buffer:diagnosticWav(261.6256)}]);
     await batch.locator('[data-manual]').click();
     assert.match(await batch.locator('[data-status]').textContent(),/사용 권한/);
@@ -36,7 +41,7 @@ const fs=require('node:fs');
       return {tracks:midi[11],header:String.fromCharCode(...midi.slice(0,4)),zip:[...zip.slice(0,4)],count:el.querySelectorAll('a[download]').length};
     });
     assert.deepEqual(batchFiles,{tracks:3,header:'MThd',zip:[80,75,3,4],count:6});
-    await batch.locator('summary').click();
+    await batch.locator(':scope > summary').click();
     // Korean word normalization, instrumental gaps, and exported lyric text.
     const lyricTiming = await page.evaluate(() => {
       const notes=[{on:0,off:.5,pitch:60},{on:2,off:2.4,pitch:62},{on:2.5,off:3,pitch:64},{on:12,off:13,pitch:65}];

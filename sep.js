@@ -3,13 +3,15 @@
 const Sep = (() => {
   const MODEL = {
     url: 'https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx',
+    mirror: 'https://huggingface.co/Anjok/model-repo/resolve/main/UVR-MDX-NET-Voc_FT.onnx',
+    sha256: '534b2070fcc7df514b13ef660dc8cbb328679c2374d04354a5c42bb14ecce111',
     mb: 67,
     name: 'UVR-MDX-NET-Voc_FT (Ultimate Vocal Remover, MIT)',
   };
   let worker = null, probeP = null, finishProbe = null, active = null;
   const fallbackProbe = () => ({ gpu: false, coi: !!self.crossOriginIsolated, cores: navigator.hardwareConcurrency || 0, timeout: true });
   function getWorker() {
-    if (!worker) worker = new Worker('sep-worker.js', { type: 'module' });
+    if (!worker) worker = new Worker('sep-worker.js?v=2027010120', { type: 'module' });
     return worker;
   }
   function closeWorker() {
@@ -40,6 +42,16 @@ const Sep = (() => {
     return probeP;
   }
   async function isCached() { try { const c = await caches.open('melody-gongbang-models-v1'); return !!(await c.match(MODEL.url)); } catch { return false; } }
+  async function installModel(file) {
+    if(active)throw Error('음원 분리가 끝난 뒤 모델을 등록하세요.');
+    if(!file||file.size<60000000||file.size>75000000)throw Error('약 67MB의 UVR-MDX-NET-Voc_FT.onnx 모델 파일을 선택하세요.');
+    const bytes=await file.arrayBuffer();
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    if(hash!==MODEL.sha256)throw Error('모델 무결성 확인 실패 · 지정된 모델 파일을 선택하세요.');
+    const cache=await caches.open('melody-gongbang-models-v1');
+    await cache.put(MODEL.url,new Response(bytes,{headers:{'content-type':'application/octet-stream'}}));
+    return true;
+  }
   /** buf: AudioBuffer 44.1k. onp(stage, fraction, text). returns {vocal:[L,R], acc:[L,R], ep, secs} */
   async function separate(buf, onp, opt = {}) {
     if (active) throw new Error('이미 AI 음원 분리 중이에요. 작업이 끝난 뒤 다시 시도해 주세요.');
@@ -101,5 +113,5 @@ const Sep = (() => {
   }
   // Release model memory and settle pending separation instead of leaving dangling work.
   function release() { if (active) cancel(); else closeWorker(); }
-  return { MODEL, probe, separate, cancel, isCached, release };
+  return { MODEL, probe, separate, cancel, isCached, installModel, release };
 })();
