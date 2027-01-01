@@ -499,7 +499,7 @@ const Score = (() => {
     const drumKeys=new Map();
     const tempo=Math.round(60000000/Number(bpm)),TPQ=480,enc=new TextEncoder();
     if(!Number.isFinite(tempo)||tempo<120000||tempo>6000000||!Number.isFinite(duration)||duration<=0||duration>1800||!Array.isArray(stems)||!stems.length||stems.length>(splitDrums?16:15))throw Error('스템 MIDI 설정 오류');
-    const tick=t=>Math.round(t*1000000/tempo*TPQ),end=tick(duration);
+    const tick=t=>Math.round(t*1000000/tempo*TPQ),end=Math.max(1,tick(duration));
     const name=t=>meta(3,Array.from(enc.encode(String(t).slice(0,100))));
     const tracks=[track([{t:0,bytes:meta(0x51,[(tempo>>16)&255,(tempo>>8)&255,tempo&255])},{t:0,bytes:name('Stem MIDI')}],end)];
     let channel=0,drumUsed=false;
@@ -510,14 +510,28 @@ const Score = (() => {
       const c=drum?9:channel++;if(drum)drumUsed=true;if(c>15)throw Error('MIDI 채널 초과');
       const events=[{t:0,bytes:name(stem.label)}];
       if(!drum)events.push({t:0,bytes:[0xc0|c,Math.max(0,Math.min(127,Math.round(stem.program||0)))]});
+      const byPitch=new Map();
       for(const n of stem.notes){
         if(!Number.isFinite(n.on)||!Number.isFinite(n.off)||n.on<0||n.off<=n.on||n.off>duration+.001||!Number.isInteger(n.pitch)||n.pitch<0||n.pitch>127)throw Error('스템 음표 데이터 오류');
         if(drum&&splitDrums){
           if(drumKeys.has(n.pitch)&&drumKeys.get(n.pitch)!==tracks.length)throw Error('같은 드럼 음이 여러 트랙에 지정됐습니다.');
           drumKeys.set(n.pitch,tracks.length);
         }
-        const a=tick(n.on),b=Math.max(a+1,tick(Math.min(duration,n.off))),v=Math.max(1,Math.min(127,Math.round(n.velocity||85)));
-        events.push({t:a,o:1,bytes:[0x90|c,n.pitch,v]},{t:b,o:-1,bytes:[0x80|c,n.pitch,0]});
+        if(n.on>=duration)continue;
+        const a=Math.min(end-1,tick(n.on)),b=Math.min(end,Math.max(a+1,tick(n.off)));
+        const v=Math.max(1,Math.min(127,Math.round(n.velocity||85)));
+        if(!byPitch.has(n.pitch))byPitch.set(n.pitch,new Map());
+        const starts=byPitch.get(n.pitch),prev=starts.get(a);
+        // A MIDI key can only be retriggered once at a given tick.
+        if(prev){prev.b=Math.max(prev.b,b);prev.v=Math.max(prev.v,v);}
+        else starts.set(a,{a,b,v});
+      }
+      for(const [pitch,starts] of byPitch){
+        const hits=Array.from(starts.values()).sort((x,y)=>x.a-y.a);
+        for(let i=0;i<hits.length;i++){
+          const {a,b,v}=hits[i],off=Math.min(b,hits[i+1]?.a??end);
+          events.push({t:a,o:1,bytes:[0x90|c,pitch,v]},{t:off,o:-1,bytes:[0x80|c,pitch,0]});
+        }
       }
       tracks.push(track(events,end));
     }
