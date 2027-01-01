@@ -532,6 +532,8 @@ const StemMidi=(()=>{
           return {name:id+'.mid',data:midi(id,hits),caption:name+' · '+hits.length+'타'};
         });
         entries.push({name:'Drum_Kit.mid',data:midi('Drum Kit',notes),caption:'전체 드럼'});
+        const parts=drumParts.map(([label,,pitch])=>({label,kind:'drums',notes:notes.filter(n=>n.pitch===pitch)}));
+        entries.push({name:'Drum_Tracks.mid',data:Score.toStemMIDI(parts,bpm,buf.duration,{splitDrums:true}),caption:'Cubase용 드럼 5트랙'});
         const zip=await StudioTracks.zipStore(entries);check(c.signal);
         clear();const panel=q('results');
         link(panel,zip,'Drum_MIDI.zip','5파트 MIDI ZIP');
@@ -595,9 +597,13 @@ const StemMidi=(()=>{
         }
         const entries=tracks.map(t=>({name:t.label+'.mid',data:Score.toStemMIDI([t],bpm,duration)}));
         const combined=Score.toStemMIDI([{label:'Drum Kit',kind:'drums',notes:tracks.flatMap(t=>t.notes)}],bpm,duration);
-        entries.push({name:'Drum_Kit.mid',data:combined});const zip=await StudioTracks.zipStore(entries);check(signal);
+        entries.push({name:'Drum_Kit.mid',data:combined});
+        const split=tracks.length>1?Score.toStemMIDI(tracks,bpm,duration,{splitDrums:true}):null;
+        if(split)entries.push({name:'Drum_Tracks.mid',data:split});
+        const zip=await StudioTracks.zipStore(entries);check(signal);
         clear();const panel=q('results');bundleButton(panel,entries,blobs.map((blob,i)=>({base:tracks[i].label,blob})),'Drum_Parts_Audio_MIDI.zip');
         link(panel,zip,'Drum_MIDI.zip','드럼 MIDI ZIP');link(panel,new Blob([combined],{type:'audio/midi'}),'Drum_Kit.mid','전체 드럼 MIDI');
+        if(split)link(panel,new Blob([split],{type:'audio/midi'}),'Drum_Tracks.mid','Cubase용 드럼 '+tracks.length+'트랙 MIDI');
         tracks.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const b=document.createElement('b');b.textContent=chosen[i].name+' · '+t.notes.length+'타';row.append(b);link(row,blobs[i],blobs[i].name,'음원 저장');link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,'MIDI');panel.append(row);});
         status(ai?'드럼 5파트 WAV와 MIDI 완료 · '+bpm+' BPM':'드럼 파트 MIDI 완료 · '+tracks.length+'개 · 원본 음원 유지');step('result');
       }catch(e){status(signal.aborted?'중단됨':'실패: '+e.message);}finally{controller=null;lock(false);}
