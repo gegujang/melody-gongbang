@@ -69,6 +69,17 @@ const fs=require('node:fs');
       return {name:c.name,quality:new DOMParser().parseFromString(xml,'application/xml').querySelector('harmony kind')?.textContent,intervals:Score.chordIntervals(c.q)};
     });
     assert.deepEqual(extendedHarmony,{name:'Cmaj7',quality:'major-seventh',intervals:[0,4,7,11]});
+    const fullLength=await page.evaluate(()=>{
+      const {buildSong,musicEnd}=window.__cham.dbg;
+      const make=(end,phase=0)=>({beats:Array.from({length:17},(_,i)=>i*.5),phase,meter:4,musicEnd:end,fifths:0,key:{mode:'major'},chordsBeat:Array.from({length:17},()=>({root:0,q:'',name:'C'}))});
+      const notes=[{on:2.5,off:3,pitch:60,lyric:'가'}];
+      const tail=buildSong(make(8.03),notes,'tail',1,true,true);
+      const pickup=buildSong(make(8,2),notes,'pickup',1,true,true);
+      const partial=new Float32Array(101);partial[100]=.5;
+      const xml=Score.toMusicXML(tail.song);
+      return {measures:new DOMParser().parseFromString(xml,'application/xml').querySelectorAll('measure').length,exact:buildSong(make(8),notes,'exact',1,true,true).song.nBars,pickup:pickup.b0,lastSample:musicEnd(partial,1000)};
+    });
+    assert.deepEqual(fullLength,{measures:5,exact:4,pickup:-2,lastSample:.101});
     for (const id of ['t2','t3','t4','t1']) {
       await page.locator('nav button[data-tab="'+id+'"]').click();
       assert.equal(await page.locator('section#'+id).evaluate(e=>e.classList.contains('on')),true);
