@@ -494,7 +494,9 @@ const Score = (() => {
 
 
   // Independent, aligned detected stem tracks (no synthetic accompaniment).
-  function toStemMIDI(stems,bpm,duration){
+  function toStemMIDI(stems,bpm,duration,{splitDrums=false}={}){
+    // Separate percussion tracks share GM channel 10. Each key must belong to only one track.
+    const drumKeys=new Map();
     const tempo=Math.round(60000000/Number(bpm)),TPQ=480,enc=new TextEncoder();
     if(!Number.isFinite(tempo)||tempo<120000||tempo>6000000||!Number.isFinite(duration)||duration<=0||duration>1800||!Array.isArray(stems)||!stems.length||stems.length>15)throw Error('스템 MIDI 설정 오류');
     const tick=t=>Math.round(t*1000000/tempo*TPQ),end=tick(duration);
@@ -503,13 +505,17 @@ const Score = (() => {
     let channel=0,drumUsed=false;
     for(const stem of stems){
       const drum=stem.kind==='drums';
-      if(drum&&drumUsed)throw Error('드럼 트랙은 하나만 선택하세요.');
+      if(drum&&drumUsed&&!splitDrums)throw Error('드럼 트랙은 하나만 선택하세요.');
       if(channel===9)channel++;
       const c=drum?9:channel++;if(drum)drumUsed=true;if(c>15)throw Error('MIDI 채널 초과');
       const events=[{t:0,bytes:name(stem.label)}];
       if(!drum)events.push({t:0,bytes:[0xc0|c,Math.max(0,Math.min(127,Math.round(stem.program||0)))]});
       for(const n of stem.notes){
         if(!Number.isFinite(n.on)||!Number.isFinite(n.off)||n.on<0||n.off<=n.on||n.off>duration+.001||!Number.isInteger(n.pitch)||n.pitch<0||n.pitch>127)throw Error('스템 음표 데이터 오류');
+        if(drum&&splitDrums){
+          if(drumKeys.has(n.pitch)&&drumKeys.get(n.pitch)!==tracks.length)throw Error('같은 드럼 음이 여러 트랙에 지정됐습니다.');
+          drumKeys.set(n.pitch,tracks.length);
+        }
         const a=tick(n.on),b=Math.max(a+1,tick(Math.min(duration,n.off))),v=Math.max(1,Math.min(127,Math.round(n.velocity||85)));
         events.push({t:a,o:1,bytes:[0x90|c,n.pitch,v]},{t:b,o:-1,bytes:[0x80|c,n.pitch,0]});
       }
