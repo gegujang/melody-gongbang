@@ -31,6 +31,29 @@ const fs=require('node:fs');
       return {intro:parsed.sections[0].kind,text:timed.units.map(u=>u.s).join(''),anchored:timed.anchored,anchor:timed.units[3].t0,valid:timed.units.every((u,i)=>u.t1>=u.t0&&(!i||u.t0>=timed.units[i-1].t0))};
     });
     assert.deepEqual(typedTiming,{intro:'intro',text:'가나다라마',anchored:4,anchor:1.1,valid:true});
+    // Preserve mode: vibrato is not a series of new pitches; short gaps
+    // between notes of the same pitch are still separate attacks.
+    const contourQuality=await page.evaluate(async()=>{
+      const sr=11025,hop=128;
+      const fixtures=[[[.1,.75,57,.55],[.9,1.65,62,.65]],[[.1,.45,57,0],[.47,.8,57,0],[.83,1.15,57,0],[1.2,1.6,57,0]]];
+      const result=[];
+      for(const seq of fixtures){
+        const x=new Float32Array(2*sr);
+        for(const [a,b,p,vib] of seq){
+          let phase=0;
+          for(let i=Math.ceil(a*sr);i<Math.round(b*sr);i++){
+            const t=i/sr-a,f=440*2**((p-69+vib*Math.sin(2*Math.PI*5.3*t))/12);
+            const env=Math.max(0,Math.min(1,t/.008,(b-i/sr)/.008));phase+=2*Math.PI*f/sr;
+            x[i]=.5*env*(Math.sin(phase)+.17*Math.sin(phase*2)+.05*Math.sin(phase*3));
+          }
+        }
+        const P=await DSP.yinPitch(x,sr,hop,null,{centered:true,fmin:55});
+        const notes=DSP.segmentNotes(P,{preserve:true,gate:.045}).notes;
+        result.push({pitches:notes.map(n=>n.pitch),timing:notes.length===seq.length&&notes.every((n,i)=>Math.abs(n.on-seq[i][0])<=.06&&Math.abs(n.off-seq[i][1])<=.06)});
+      }
+      return result;
+    });
+    assert.deepEqual(contourQuality,[{pitches:[57,62],timing:true},{pitches:[57,57,57,57],timing:true}]);
     for (const id of ['t2','t3','t4','t1']) {
       await page.locator('nav button[data-tab="'+id+'"]').click();
       assert.equal(await page.locator('section#'+id).evaluate(e=>e.classList.contains('on')),true);
