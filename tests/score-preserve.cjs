@@ -190,3 +190,19 @@ const uniqueAsr=Array.from('가나다라',(s,i)=>({s,t0:10+i,t1:10+i+.5}));
 const uniqueResult=fc.api.timeUnits(unique,uniqueAsr,voiceWindows,{dur:15});
 assert.equal(uniqueResult.units.map(u=>u.anch?'A':'-').join(''),'AAAA----');
 console.log('Repeated Korean chorus: early/late anchors and missing line timing passed');
+
+// Explicit tie chains must export as one sustained MIDI note, but detected
+// timing and repeated attacks remain intact in the raw performance export.
+const tieFixture={title:'tie fixture',bpm:120,meter:4,fifths:0,mode:'major',
+  notes:[{u0:0,u1:4,pitch:60,lyric:'가',tieNext:true},{u0:4,u1:8,pitch:60,tiePrev:true,tieNext:true},
+    {u0:8,u1:12,pitch:60,tiePrev:true},{u0:12,u1:16,pitch:60,preserveAttack:true}],
+  chords:[{u:2,root:0,q:'add9'}]};
+const tieBefore=JSON.stringify(tieFixture);
+const tieMidi=M.parseMIDI(M.toMIDI(tieFixture));
+assert.equal(JSON.stringify(tieMidi.notes.map(n=>[n.q0,n.q1,n.pitch,n.lyric])),JSON.stringify([[0,3,60,'가'],[3,4,60,'']]));
+const rawTie=M.parseMIDI(M.toPerformanceMIDI(tieFixture,tieFixture.notes.map(n=>({...n,on:n.u0/8,off:n.u1/8}))));
+assert.equal(rawTie.notes.length,4);
+assert.equal(JSON.stringify(tieFixture),tieBefore);
+const chordDegree=M.toMusicXML(tieFixture);
+assert.ok(chordDegree.includes('<kind text="add9">major</kind><degree print-object="no"><degree-value>9</degree-value><degree-alter>0</degree-alter><degree-type>add</degree-type></degree><offset>2</offset>'));
+console.log('Explicit MIDI tie chain, raw attacks and MusicXML added ninth passed');

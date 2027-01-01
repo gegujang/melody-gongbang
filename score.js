@@ -354,7 +354,7 @@ const Score = (() => {
         if (rp && el.a >= s + rp.u) { x += `<direction placement="above"><direction-type><rehearsal font-weight="bold" font-size="14" enclosure="rectangle">${esc(rp.label)}</rehearsal></direction-type></direction>\n`; rp = null; }
         while (hi < hs.length && hs[hi].u < el.b) {
           const c = hs[hi], off = c.u - el.a, sp = spell(60 + c.root, fifths);
-          x += `<harmony print-frame="no"><root><root-step>${sp.step}</root-step>${sp.alter ? `<root-alter>${sp.alter}</root-alter>` : ''}</root><kind text="${esc(c.q)}">${KIND[c.q] || 'major'}</kind>${off > 0 ? `<offset>${off}</offset>` : ''}</harmony>\n`;
+          x += `<harmony print-frame="no"><root><root-step>${sp.step}</root-step>${sp.alter ? `<root-alter>${sp.alter}</root-alter>` : ''}</root><kind text="${esc(c.q)}">${KIND[c.q] || 'major'}</kind>${c.q === 'add9' ? '<degree print-object="no"><degree-value>9</degree-value><degree-alter>0</degree-alter><degree-type>add</degree-type></degree>' : ''}${off > 0 ? `<offset>${off}</offset>` : ''}</harmony>\n`;
           hi++;
         }
         const d = el.b - el.a;
@@ -440,7 +440,17 @@ const Score = (() => {
     const tempo = Math.round(60000000 / song.bpm), M = song.meter || 4;
     const t0 = [{ t: 0, bytes: meta(0x51, [(tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255]) }, { t: 0, bytes: meta(0x58, [M, 2, 24, 8]) }, { t: 0, bytes: meta(0x59, [(song.fifths + 256) & 255, song.mode === 'minor' ? 1 : 0]) }, { t: 0, bytes: meta(0x03, Array.from(enc.encode(song.title || '곡'))) }];
     const mel = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('멜로디'))) }, { t: 0, bytes: [0xc0, opts.melodyProgram ?? 0] }];
-    for (const n of song.notes) {
+    // Explicit score ties denote a single attack. Do not infer ties here:
+    // the independent raw performance export retains every detected attack.
+    const melodyNotes = [];
+    for (const n of song.notes.slice().sort((a,b)=>a.u0-b.u0)) {
+      const last = melodyNotes[melodyNotes.length - 1];
+      if (!opts.exactEnd && last && last.tieNext && n.tiePrev && !n.lyric &&
+          last.pitch === n.pitch && last.u1 === n.u0) {
+        last.u1 = n.u1; last.tieNext = n.tieNext;
+      } else melodyNotes.push({ ...n });
+    }
+    for (const n of melodyNotes) {
       const a = Math.round(n.u0 * tpu), b = Math.max(a + 1, Math.round(n.u1 * tpu));
       if (n.lyric) mel.push({ t: a, o: 0, bytes: meta(0x05, Array.from(enc.encode(n.lyric))) });
       mel.push({ t: a, o: 1, bytes: [0x90, n.pitch, 90] }, { t: b, o: -1, bytes: [0x80, n.pitch, 0] });
@@ -637,7 +647,16 @@ const Score = (() => {
           const step = el.querySelector('root-step')?.textContent, alt = +(el.querySelector('root-alter')?.textContent || 0);
           if (step) {
             const kind = el.querySelector('kind'); const k = kind?.textContent || 'major';
-            const q = chordQuality(k, kind?.getAttribute('text'));
+            let q = chordQuality(k, kind?.getAttribute('text'));
+            // MusicXML writers can describe add9 structurally, without a
+            // display-text attribute. Interpret the supported exact degree.
+            const degrees = [...el.querySelectorAll('degree')];
+            if (k.trim() === 'major' && q === '' && degrees.length === 1) {
+              const d = degrees[0];
+              if (d.querySelector('degree-value')?.textContent.trim() === '9' &&
+                  d.querySelector('degree-alter')?.textContent.trim() === '0' &&
+                  d.querySelector('degree-type')?.textContent.trim() === 'add') q = 'add9';
+            }
             const off = +(el.querySelector('offset')?.textContent || 0) / div;
             chords.push({ q4: mpos + off, root: (STEP_PC[STEPS.indexOf(step)] + alt + 12) % 12, q });
           }
@@ -656,7 +675,7 @@ const Score = (() => {
             const midi = (oct + 1) * 12 + STEP_PC[STEPS.indexOf(step)] + alt;
             const ties = [...el.querySelectorAll('tie')].map(t => t.getAttribute('type'));
             const lys = {}; for (const ly of el.querySelectorAll('lyric')) { const t = (ly.querySelector('text')?.textContent || '').trim(), num = ly.getAttribute('number') || '1'; if (t && !/^[-_~—–]$/.test(t)) lys[num] = t; else if (ly.querySelector('extend') && !(num in lys)) lys[num] = ''; }
-            notes.push({ q0: start, q1: start + dur, pitch: midi, lys, tieStop: ties.includes('stop') });
+            notes.push({ q0: start, q1: start + dur, pitch: midi, lys, tieStart: ties.includes('start'), tieStop: ties.includes('stop') });
           }
         }
         maxPos = Math.max(maxPos, mpos);
@@ -668,7 +687,7 @@ const Score = (() => {
     const info = meas.map(m => m.info);
     const folded = info.some(f => f.fwd || f.bwd || f.ending || f.ds || f.dc || f.segno || f.coda || f.tocoda);
     const order = folded ? Form.playbackOrder(info) : meas.map((_, i) => [i, 1]);
-    const notes = [], chords = [], measureStarts = [], sections = []; let pos = 0;
+    const notes = [], chords = [], measureStarts = [], sections = []; let pos = 0, openTie = false;
     for (const [mi, pass] of order) {
       const m = meas[mi]; measureStarts.push(pos);
       if (m.reh) sections.push({ q4: pos, label: m.reh, measure: mi + 1 });
@@ -678,8 +697,13 @@ const Score = (() => {
         if (ly == null) ly = keys.length > 1 ? (pass === 1 ? n.lys[keys[0]] : '') : (keys.length === 1 && (keys[0] === '1' || keys[0] === String(pass)) ? n.lys[keys[0]] : '');
         // 2절 가사가 있는 음은 이음줄을 끊고 다시 부름
         const prev = notes[notes.length - 1], s0 = pos + n.q0;
-        if (n.tieStop && !ly && prev && prev.pitch === n.pitch && Math.abs(prev.q1 - s0) < 1e-6) { prev.q1 = pos + n.q1; continue; }
+        // A stop without a matching start is not evidence of a tie.
+        // This also avoids joining an unrelated same-pitch attack at a repeat.
+        if (openTie && n.tieStop && !ly && prev && prev.pitch === n.pitch && Math.abs(prev.q1 - s0) < 1e-6) {
+          prev.q1 = pos + n.q1; openTie = n.tieStart; continue;
+        }
         notes.push({ q0: s0, q1: pos + n.q1, pitch: n.pitch, lyric: ly || '', measure: mi + 1, pass });
+        openTie = n.tieStart;
       }
       for (const c of m.chords) chords.push({ ...c, q4: pos + c.q4 });
       pos += m.len;
