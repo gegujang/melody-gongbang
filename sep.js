@@ -39,12 +39,42 @@ const Sep = (() => {
     });
     return probeP;
   }
+  // Keep the local file only for this page. A fresh URL is scoped to each job.
+  let localModel = null;
+  function offerModelFile() {
+    if (typeof document === 'undefined' || !document.body || document.getElementById('sep-model-help')) return;
+    const dialog = document.createElement('dialog');
+    dialog.id = 'sep-model-help';
+    dialog.style.cssText = 'max-width:min(420px,85vw);padding:22px;border:1px solid #aaa;border-radius:14px';
+    dialog.innerHTML = '<strong>분리 모델을 자동으로 받지 못했어요</strong><p><a target="_blank" rel="noopener noreferrer">① GitHub에서 모델 받기 (약 67 MB)</a></p><label>② 받은 UVR-MDX-NET-Voc_FT.onnx 선택<br><input type="file" accept=".onnx"></label><p role="status">선택한 모델은 이 페이지에서만 사용합니다. 창을 닫고 분리를 다시 실행하세요.</p><button type="button">닫기</button>';
+    dialog.querySelector('a').href = MODEL.url;
+    const input = dialog.querySelector('input'), status = dialog.querySelector('[role=status]');
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      try {
+        if (!/^UVR-MDX-NET-Voc_FT(?: \(\d+\))?\.onnx$/i.test(file.name) ||
+            file.size < MODEL.mb * 980000 || file.size > MODEL.mb * 1100000 ||
+            new Uint8Array(await file.slice(0, 1).arrayBuffer())[0] !== 8) {
+          status.textContent = '파일명이나 형식이 맞지 않습니다. 위 링크에서 받은 원본 파일을 선택하세요.';
+          return;
+        }
+        if (!dialog.open || input.files[0] !== file) return;
+        localModel = file;
+        status.textContent = '모델을 선택했습니다. 닫기를 누르고 분리를 다시 실행하세요.';
+      } catch { status.textContent = '파일을 읽지 못했습니다. 다시 선택하세요.'; }
+    };
+    dialog.querySelector('button').onclick = () => dialog.close();
+    dialog.onclose = () => dialog.remove();
+    document.body.append(dialog);
+    try { dialog.showModal(); } catch { dialog.remove(); }
+  }
   async function isCached() { try { const c = await caches.open('melody-gongbang-models-v1'); return !!(await c.match(MODEL.url)); } catch { return false; } }
   /** buf: AudioBuffer 44.1k. onp(stage, fraction, text). returns {vocal:[L,R], acc:[L,R], ep, secs} */
   async function separate(buf, onp, opt = {}) {
     if (active) throw new Error('이미 AI 음원 분리 중이에요. 작업이 끝난 뒤 다시 시도해 주세요.');
     if (!buf || buf.sampleRate !== 44100 || !buf.length || !buf.numberOfChannels) throw new Error('AI 분리는 44.1kHz 오디오가 필요해요.');
-    const task = { cancelled: false, reject: null }; active = task;
+    const task = { cancelled: false, reject: null, url: localModel ? URL.createObjectURL(localModel) : null }; active = task;
     try {
       const pr = await probe();
       if (task.cancelled) throw new Error('취소됨');
@@ -88,10 +118,15 @@ const Sep = (() => {
         };
         w.addEventListener('message', h); w.addEventListener('error', onErr);
         w.addEventListener('messageerror', onErr);
-        try { w.postMessage({ type: 'separate', L, R, url: MODEL.url, mb: MODEL.mb, ep, overlap }, [L.buffer, R.buffer]); }
+        try { w.postMessage({ type: 'separate', L, R, url: task.url || MODEL.url, mb: MODEL.mb, ep, overlap }, [L.buffer, R.buffer]); }
         catch (err) { failed(err, true); }
       });
-    } finally { if (active === task) { active = null; closeWorker(); } }
+    } catch (err) {
+      if (!task.cancelled && /모델 내려받기 실패/.test(err.message)) offerModelFile();
+      throw err;
+    } finally {
+      if (task.url) URL.revokeObjectURL(task.url);
+      if (active === task) { active = null; closeWorker(); } }
   }
   function cancel() {
     if (!active) return;
