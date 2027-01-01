@@ -408,7 +408,13 @@ const DSP = (() => {
     // tuning offset
     const fr = []; for (const v of m) if (v) fr.push(v - Math.round(v));
     let tune = 0; if (fr.length) { let bs = 1e9; for (let t = -0.5; t < 0.5; t += 0.02) { let s = 0; for (const v of fr) { let d = v - t; d -= Math.round(d); s += d * d; } if (s < bs) { bs = s; tune = t; } } }
-    if (opts.preserve) return { notes: segmentPreserved(m, rms, fps, tune, P.duration), tune };
+    if (opts.preserve) {
+      const cx = fr.reduce((s, v) => s + Math.cos(2 * Math.PI * v), 0), cy = fr.reduce((s, v) => s + Math.sin(2 * Math.PI * v), 0);
+      // Broad vibrato can cluster near half-semitones; don't interpret that
+      // weak circular concentration as a global detuning correction.
+      if (Math.hypot(cx, cy) < 0.65 * fr.length) tune = 0;
+      return { notes: segmentPreserved(m, rms, fps, tune, P.duration), tune };
+    }
     // median smoothing (기본 ±3프레임; 2.1단계 AI 보컬은 ±0.06초 — 41곡 시험에서 약간 나음)
     const sw = opts.smooth ? Math.max(1, Math.round(opts.smooth * fps)) : 3;
     const sm = new Float32Array(N);
@@ -470,7 +476,7 @@ const DSP = (() => {
       sm[i] = median(w) - tune;
     }
     const minFrames = Math.max(3, Math.round(0.045 * fps));
-    const jumpFrames = Math.max(2, Math.round(0.025 * fps));
+    const jumpFrames = Math.max(2, Math.round(0.045 * fps));
     const end = Number.isFinite(duration) ? duration : N / fps;
     const time = i => Math.min(end, Math.max(0, (i - 0.5) / fps));
     let cur = null;
@@ -486,7 +492,8 @@ const DSP = (() => {
       if (cur) {
         // A single unreliable frame can be tolerated; a longer gap closes
         // the note. Sustained semitone changes require consistent evidence.
-        const ref = median(cur.p.slice(-8));
+        // Center the reference on the note, not the last vibrato excursion.
+        const ref = Math.round(median(cur.p.slice(-Math.max(8, Math.round(.37 * fps)))));
         let jump = Math.abs(sm[i] - ref) >= 0.82;
         for (let k = 0; jump && k < jumpFrames; k++)
           if (!sm[i + k] || Math.abs(sm[i + k] - ref) < 0.75 ||
@@ -495,7 +502,16 @@ const DSP = (() => {
         const k = Math.max(1, Math.round(0.03 * fps));
         const rise = i >= k && rms[i - k] > 0 && rms[i] > 2 * rms[i - k]
           && cur.e - cur.s >= Math.round(0.09 * fps);
-        if (jump || rise) close();
+        // A short silence can be masked by YIN's 46 ms RMS window. Split at
+        // a clear local energy valley with recovery on both sides, but only
+        // when the neighbouring frames agree on pitch (not a pitch change).
+        const valleyK = Math.max(2, Math.round(.035 * fps));
+        const valley = i >= valleyK && i + valleyK < N && cur.e - cur.s >= Math.round(.09 * fps)
+          && rms[i] <= rms[i - 1] && rms[i] < rms[i + 1]
+          && rms[i] < .68 * Math.min(rms[i - valleyK], rms[i + valleyK])
+          && sm[i - valleyK] && sm[i + valleyK]
+          && Math.abs(sm[i - valleyK] - ref) < .7 && Math.abs(sm[i + valleyK] - ref) < .7;
+        if (jump || rise || valley) close();
       }
       if (!cur) cur = { s: i, e: i + 1, p: [sm[i]] };
       else { cur.e = i + 1; cur.p.push(sm[i]); }
@@ -582,3 +598,4 @@ const DSP = (() => {
 
   return { onsetEnvelope, tempoFine, beatBpm, keyFromNotes, checkKeyWithMelody, highpass, decodeFile, decodeArrayBuffer, channels, resampleMono, resampleArray, centerVocal, fft, ifft, stftMag, analyzeHarmony, barChords, yinPitch, segmentNotes, makeGrid, median, keyName, keyFifths, pcName, detectKey, sleep0, NAMES_S, NAMES_F };
 })();
+
