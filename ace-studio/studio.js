@@ -534,7 +534,7 @@ section,.ae-wrap,.ae-grid>*{min-width:0;max-width:100%}
     $('mg-open').disabled=libraryLoading||importing;
     const updateButton=$('check-release');
     updateButton.onclick=async()=>{
-      const info=$('release-note'),local=2027010106;
+      const info=$('release-note'),local=2027010107;
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
       info.hidden=false;info.textContent='배포 버전을 확인하고 있습니다…';updateButton.disabled=true;
       try{
@@ -810,6 +810,19 @@ section,.ae-wrap,.ae-grid>*{min-width:0;max-width:100%}
   }
   $('copyPrompt').addEventListener('click',()=>copyDetail('prompt'));
   $('copyLyrics').addEventListener('click',()=>copyDetail('lyrics'));
+  $('detail-score').onclick=()=>{
+    const t=selectedTrack;
+    if(!t)return;
+    if(busy||libraryLoading){status('detail-feedback','현재 작업이 끝난 뒤 악보를 열어 주세요.',true);return;}
+    if(onPC){$('open-score').click();return;}
+    // Same-origin, same-tab handoff; never include audio, lyrics or even the
+    // selected ID in a URL. Do not leave a session-only unsaved song.
+    if(!t.saved){status('detail-feedback','보관하지 못한 곡입니다. 음원을 저장한 뒤 악보 화면에서 불러오세요.',true);return;}
+    try{
+      sessionStorage.setItem('mg-score-handoff',t.id);
+      location.assign(new URL('../#score',location.href).href);
+    }catch(e){status('detail-feedback','브라우저 보관함 연결을 사용할 수 없습니다. 음원을 직접 불러오세요.',true);}
+  };
   $('saveDetail').addEventListener('click',()=>{
     const t=selectedTrack;if(!t)return;
     const data={title:t.name,album:t.album,favorite:t.favorite,createdAt:t.createdAt,model:t.model,reportedBpm:t.bpm,reportedKey:t.key,
