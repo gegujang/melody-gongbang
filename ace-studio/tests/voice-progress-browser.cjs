@@ -268,7 +268,11 @@ module.exports=async browser=>{
     // using only loopback fixtures and the saved-key marker (no key exposure).
     multiStem=true;
     await p.setViewportSize({width:1200,height:850});
+    // The completed voice mix is a new selected track; explicitly approve the
+    // existing editor's change-track confirmation instead of auto-dismissing.
+    p.once('dialog',d=>d.accept());
     await p.locator('#open-score').click();
+    await p.waitForFunction(()=>document.querySelector('#workspace').dataset.room==='classic');
     const batch=p.locator('#stem-midi-pc');
     await batch.locator('summary').click();
     await batch.locator('[data-source]').setInputFiles({name:'stem-fixture.wav',mimeType:'audio/wav',buffer:wav});
