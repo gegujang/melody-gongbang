@@ -7,16 +7,9 @@ const Score = (() => {
   function toSyllables(words) {
     const out = [];
     words.forEach((w, wi) => {
-      const units = [];
       const txt = String(w.text || '').normalize('NFC').trim();
-      let latin = '';
-      for (const ch of txt) {
-        const c = ch.codePointAt(0);
-        if (isHangul(c)) { if (latin) { units.push(latin); latin = ''; } units.push(ch); }
-        else if (/[A-Za-z0-9]/.test(ch)) latin += ch;
-        else if (latin) { units.push(latin); latin = ''; }
-      }
-      if (latin) units.push(latin);
+      // Match the typed-lyric parser: a contraction or number is one unit.
+      const units = txt.match(/[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*|[가-힣]/g) || [];
       if (!units.length) return;
       const t0 = w.t0;
       if (!Number.isFinite(t0) || t0 < 0 || !Number.isFinite(w.t1) || w.t1 < t0) return;
@@ -55,8 +48,26 @@ const Score = (() => {
     for (let i = 1; i <= S; i++) {
       dp[i][0] = dp[i - 1][0] + SKIP_SYL; bk[i][0] = 2;
       for (let j = 1; j <= N; j++) {
-        const delta = Math.abs(syl[i - 1].t0 - notes[j - 1].on);
-        const c = Number.isFinite(delta) ? Math.min(CAP, delta / 0.6) : INF;
+        const sy = syl[i - 1], nt = notes[j - 1];
+        const delta = Math.abs(sy.t0 - nt.on);
+        let cost = Number.isFinite(delta) ? delta / 0.6 : INF;
+        // Word timestamps often lag the actual attack. A syllable lying
+        // mostly inside a held note belongs there, not on a later attack.
+        // Only lower the cost when both intervals are valid and the overlap
+        // covers most of the syllable. Long, uncertain ASR spans get no bonus.
+        if (Number.isFinite(sy.t1) && sy.t1 > sy.t0 && Number.isFinite(nt.off) && nt.off > nt.on) {
+          const overlap = Math.max(0, Math.min(sy.t1, nt.off) - Math.max(sy.t0, nt.on));
+          if (overlap > 0) {
+            const coverage = overlap / (sy.t1 - sy.t0);
+            if (sy.t0 >= nt.on && coverage >= 0.6)
+              cost = Math.min(cost, 0.08 + 0.48 * (1 - coverage) + 0.18 * Math.min(2, cost));
+            else cost += 0.22 * (1 - coverage);
+          } else {
+            const gap = Math.max(0, nt.on - sy.t1, sy.t0 - nt.off);
+            cost += 0.25 + Math.min(0.5, gap / 0.6);
+          }
+        }
+        const c = Number.isFinite(delta) ? Math.min(CAP, cost) : INF;
         let best = dp[i - 1][j - 1] + c, b = 1;           // match
         if (dp[i][j - 1] < best) { best = dp[i][j - 1]; b = 0; }   // note without lyric
         if (dp[i - 1][j] + SKIP_SYL < best) { best = dp[i - 1][j] + SKIP_SYL; b = 2; } // drop syllable
@@ -389,7 +400,7 @@ const Score = (() => {
       const c = ch.codePointAt(0);
       if (isHangul(c)) { flush(); out.push({ t: ch, pos: i, len: ch.length }); }
       else if (ch === '-' || ch === '~' || ch === '_') { flush(); out.push({ t: ch === '_' ? '_' : '-', pos: i, len: 1 }); }
-      else if (/[A-Za-z0-9']/.test(ch)) { if (!latin) lpos = i; latin += ch; }
+      else if (/[A-Za-z0-9'’]/.test(ch)) { if (!latin) lpos = i; latin += ch; }
       else flush();
       i += ch.length;
     }

@@ -56,7 +56,7 @@ const Form = (() => {
   }
   function unitsOf(s) {
     s = s.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ');
-    const out = []; const re = /[A-Za-z][A-Za-z']*|[\uAC00-\uD7A3]/g; let m;
+    const out = []; const re = /[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*|[\uAC00-\uD7A3]/g; let m;
     while ((m = re.exec(s))) out.push(m[0]);
     return out;
   }
@@ -103,7 +103,7 @@ const Form = (() => {
       const x = jamo(a), y = jamo(b);
       return Math.max(0.15, 1 - 0.45 * (x[1] === y[1]) - 0.3 * (x[0] === y[0]) - 0.1 * (x[2] === y[2]));
     }
-    return a.toLowerCase() === b.toLowerCase() ? 0 : 1;
+    return a.replace(/’/g, "'").toLowerCase() === b.replace(/’/g, "'").toLowerCase() ? 0 : 1;
   }
   /** units [{s}], syl [{s,t0,t1}] → pairs [[ui, si, cost]] (순서 유지 편집거리) */
   function alignText(units, syl) {

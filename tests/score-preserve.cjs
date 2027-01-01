@@ -102,3 +102,28 @@ assert.equal(noTail.notes[0].lyric,'가');
 assert.equal(noTail.chords.length,0);
 console.log('Score MIDI round trip: original melody/chords, triple meter, final rest and exact performance timing passed');
 
+
+// Delayed ASR onset must not steal the following attack from a held Korean
+// syllable. The original detected pitches and durations remain unchanged.
+const lateSyllable=[{on:0,off:.95,pitch:61},{on:1,off:1.3,pitch:63}];
+assert.equal(ctx.api.alignSyllables(lateSyllable,[{s:'가',t0:.82,t1:.95}]),1);
+assert.equal(lateSyllable[0].lyric,'가');
+assert.equal(lateSyllable[1].lyric,undefined);
+assert.equal(JSON.stringify(lateSyllable.map(n=>[n.on,n.off,n.pitch])),JSON.stringify([[0,.95,61],[1,1.3,63]]));
+// A bilingual phrase retains contractions, numerals and individual Hangul
+// units in ASR and typed-lyric paths, even with different apostrophe styles.
+const mixed=ctx.api.toSyllables([{text:"Don't 2027 사랑",t0:0,t1:2}]);
+assert.equal(mixed.map(x=>x.s).join('|'),"Don't|2027|사|랑");
+const fc={};vm.runInNewContext(fs.readFileSync('form.js','utf8')+'\nglobalThis.api=Form;',fc);
+const manual=fc.api.parseLyrics('Don’t 2027 사랑');
+assert.equal(manual.units.map(x=>x.s).join('|'),'Don’t|2027|사|랑');
+const time=fc.api.timeUnits(manual.units,mixed,[[0,2]],{dur:2});
+assert.equal(time.anchored,4);
+assert.equal(ctx.api.lyricTokens('Don’t 2027 사랑').map(x=>x.t).join('|'),'Don’t|2027|사|랑');
+// Reject a hallucinated fragment in the gap rather than steal a nearby note.
+const silence=[{on:0,off:.3,pitch:60},{on:1.2,off:1.5,pitch:64}];
+assert.equal(ctx.api.alignSyllables(silence,[{s:'음',t0:.65,t1:.8}]),0);
+const repeated=[{on:0,off:.3,pitch:60},{on:.4,off:.7,pitch:60}];
+assert.equal(ctx.api.alignSyllables(repeated,[{s:'가',t0:0,t1:.28},{s:'가',t0:.39,t1:.68}]),2);
+assert.equal(repeated.map(n=>n.lyric).join(''),'가가');
+console.log('Interval-aware Korean lyric alignment, bilingual tokens and silent gaps passed');
