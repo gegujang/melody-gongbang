@@ -3,7 +3,8 @@ const assert=require('node:assert/strict');
 module.exports=async browser=>{
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1200,height:850}});
   try{
-    let saved=false,autoConnected=false,separatorCount=1,previewSeparations=0,badPreviewResult=false;const conversions=[];
+    let saved=false,autoConnected=false,separatorCount=1,previewSeparations=0,badPreviewResult=false,multiStem=false,stemArtifacts=0;const conversions=[];
+    const labels=['Vocals','Drums','Bass','Other'];
     // Use the real packaged, sandboxed classic editor rather than a placeholder page.
     const classicSnapshot=require('node:child_process').execFileSync('python3',['-c',
       "import runpy,gzip,base64,sys; d=runpy.run_path('ace-studio/local_bridge.py'); sys.stdout.buffer.write(gzip.decompress(base64.b64decode(d['CLASSIC'])))"],{maxBuffer:2*1024*1024});
@@ -22,12 +23,14 @@ module.exports=async browser=>{
         if(h['x-melody-use-saved']==='1')autoConnected=true;
         return r.fulfill({json:{models:['logs/Other/Other.pth','logs/ChamMuse/ChamMuse.pth'],indexes:['logs/ChamMuse/ChamMuse.index'],...(h.authorization?{mgKeySaved:true}:{})}});
       }
+      if(multiStem&&u.pathname==='/voice-api/separation-models')return r.fulfill({json:{models:[{id:'demucs',name:'Demucs 4 stems',downloaded:true,stems:labels}]}});
       if(u.pathname==='/voice-api/separation-models')return r.fulfill({json:{models:[{id:'mdx',name:'MDX-NET Main',downloaded:true,stems:['Vocals','Instrumental']},{id:'other',name:'Other',downloaded:true,stems:['Vocals','Instrumental']}].slice(0,separatorCount) }});
       if(u.pathname==='/voice-api/separate'||u.pathname==='/voice-api/convert'){
         const request=r.request(),fd=await new Request('http://fixture.local',{method:'POST',headers:{'content-type':request.headers()['content-type']},body:request.postDataBuffer()}).formData();
         const audio=fd.get('audio');
         assert(audio&&audio.size>44);
         if(u.pathname.endsWith('/separate')){
+          if(multiStem){assert.equal(fd.get('model'),'demucs');assert.equal(fd.get('singleStem'),'all');assert.equal(request.headers()['x-melody-use-saved'],'1');assert.equal(request.headers().authorization,undefined);return r.fulfill({json:{jobId:'multi-test'}});}
           previewSeparations++;
           const b=Buffer.from(await audio.arrayBuffer());assert.equal(b.toString('ascii',0,4),'RIFF');
           const duration=b.readUInt32LE(40)/b.readUInt32LE(28);assert(duration>0&&duration<=20);
@@ -36,6 +39,9 @@ module.exports=async browser=>{
         conversions.push(Object.fromEntries([...fd].filter(([k])=>k!=='audio')));
         return r.fulfill({json:{jobId:'preview-convert'}});
       }
+      if(u.pathname==='/voice-api/jobs/multi-test')return r.fulfill({json:{job:{status:'done',result:{stems:labels.map(label=>({label,file:label+'.wav'}))}}}});
+      if(u.pathname==='/voice-api/jobs/multi-test/artifacts')return r.fulfill({json:{artifacts:labels.map((label,i)=>({name:label+'.wav',url:'/v1/jobs/multi-test/artifacts/'+i}))}});
+      if(u.pathname.startsWith('/voice-api/jobs/multi-test/artifacts/')){stemArtifacts++;return r.fulfill({contentType:'audio/wav',body:wav});}
       if(u.pathname==='/voice-api/jobs/preview-sep')return r.fulfill({json:{job:{status:'done',result:{stems:[{label:'Vocals',file:'vocal.wav'},{label:'Instrumental',file:'backing.wav'}]}}}});
       if(u.pathname==='/voice-api/jobs/preview-sep/artifacts')return r.fulfill({json:{artifacts:[{name:'vocal.wav',url:'/v1/jobs/preview-sep/artifacts/0'},{name:'backing.wav',url:'/v1/jobs/preview-sep/artifacts/1'}]}});
       if(u.pathname.startsWith('/voice-api/jobs/preview-sep/artifacts/'))return r.fulfill({contentType:'audio/wav',body:wav});
@@ -258,5 +264,27 @@ module.exports=async browser=>{
     assert.equal(await p.locator('#voice-progress-bar').evaluate(el=>el.value),5);
     assert.equal(await p.locator('#results .track-title').count(),2);
     console.log('PASS selected-song progress: desktop right, mobile stack, stages, cancellation, completion and original retained (mock engine)');
+    // Verify the actual PC score room with an installed multi-stem model,
+    // using only loopback fixtures and the saved-key marker (no key exposure).
+    multiStem=true;
+    await p.setViewportSize({width:1200,height:850});
+    // The completed voice mix is a new selected track; explicitly approve the
+    // existing editor's change-track confirmation instead of auto-dismissing.
+    p.once('dialog',d=>d.accept());
+    await p.locator('#open-score').click();
+    await p.waitForFunction(()=>document.querySelector('#workspace').dataset.room==='classic');
+    const batch=p.locator('#stem-midi-pc');
+    await batch.locator('summary').click();
+    await batch.locator('[data-source]').setInputFiles({name:'stem-fixture.wav',mimeType:'audio/wav',buffer:wav});
+    await batch.locator('[data-load]').click();
+    await p.waitForFunction(()=>document.querySelector('#stem-midi-pc [data-model]').value==='demucs');
+    await batch.locator('[data-consent]').check();
+    await batch.locator('[data-bpm]').fill('120');
+    await batch.locator('[data-auto]').click();
+    await p.waitForFunction(()=>document.querySelector('#stem-midi-pc [data-status]').textContent.includes('변환 완료'),null,{timeout:60000});
+    assert.equal(stemArtifacts,4);
+    assert.equal(await batch.locator('a[download]').count(),10);
+    assert.equal(await batch.evaluate(async e=>new Uint8Array(await (await fetch(e.querySelector('a[download="All_Tracks.mid"]').href)).arrayBuffer())[11]),5);
+    console.log('PASS PC multi-stem batch: installed model, saved-key marker, four artifacts, combined MIDI (mock engine)');
   }finally{await p.close();}
 };

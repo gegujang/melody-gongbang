@@ -305,3 +305,203 @@ const StudioTracks = (() => {
   }
   return {ids,drums,trackIds,rows,change,rollValues,stem,wavePeaks,serialize,parse,zipStore,cubasePackage,mount};
 })();
+
+/* Local source separation / batch detected MIDI. No music upload to remote hosts. */
+'use strict';
+const StemMidi=(()=>{
+  const SR=11025, maxBytes=100*1024*1024, maxTime=1800;
+  const info={
+    vocals:['Vocals',54,'mono'],bass:['Bass',32,'mono'],drums:['Drums',0,'drums'],
+    guitar:['Guitar',24,'poly'],piano:['Piano',0,'poly'],strings:['Strings',48,'poly'],
+    wind:['Wind',65,'poly'],other:['Other (mixed)',0,'poly'],instrumental:['Instrumental (mixed)',0,'poly']
+  };
+  function kind(label){
+    const s=String(label).toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
+    if(/^(vocals?|lead vocals?)$/.test(s)||s.includes('vocal')&&!s.includes('no')||s.includes('보컬'))return 'vocals';
+    if(s.includes('bass')||s.includes('베이스'))return 'bass';
+    if(s.includes('drum')||s.includes('드럼'))return 'drums';
+    if(s.includes('guitar')||s.includes('기타'))return 'guitar';
+    if(s.includes('piano')||s.includes('keyboard')||s.includes('피아노'))return 'piano';
+    if(s.includes('string')||s.includes('현악'))return 'strings';
+    if(s.includes('wind')||s.includes('flute'))return 'wind';
+    if(/instrumental|accompaniment|novocals|반주/.test(s))return 'instrumental';
+    return 'other';
+  }
+  const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9가-힣]/g,'');
+  const check=signal=>signal?.throwIfAborted();
+  function mono(buf){
+    if(!buf||!Number.isFinite(buf.duration)||buf.duration<=0||buf.duration>maxTime)throw Error('30분 이하의 음원만 지원합니다.');
+    const l=buf.getChannelData(0),r=buf.numberOfChannels>1?buf.getChannelData(1):l;
+    const n=Math.ceil(buf.duration*SR),x=new Float32Array(n),step=buf.sampleRate/SR;
+    // Average source samples over each downsampling interval; retain source time zero.
+    for(let i=0;i<n;i++){const a=Math.floor(i*step),b=Math.min(l.length,Math.max(a+1,Math.floor((i+1)*step)));let sum=0;
+      for(let j=a;j<b;j++)sum+=(l[j]+r[j])*.5;x[i]=b>a?sum/(b-a):0;
+    } return x;
+  }
+  function estimateBpm(x){
+    const hop=256,n=Math.ceil(x.length/hop),env=new Float32Array(n);let last=0;
+    for(let i=0;i<n;i++){let e=0;const a=i*hop,b=Math.min(x.length,a+hop);for(let j=a;j<b;j++)e+=x[j]*x[j];e=Math.sqrt(e/Math.max(1,b-a));env[i]=Math.max(0,e-last);last=e;}
+    return Math.round(DSP.tempoFine(env,SR/hop).bpm*10)/10;
+  }
+  async function pitchNotes(x,kindName,signal,onp){
+    if(info[kindName]?.[2]==='mono'){
+      const P=await DSP.yinPitch(x,SR,128,f=>{check(signal);onp(f);},{centered:true,fmin:kindName==='bass'?40:55,fmax:kindName==='bass'?450:1000,octaveEvidence:true});
+      return DSP.segmentNotes(P,{preserve:true,gate:.045,recoverQuiet:true,octaveEvidence:true,minPitchHz:kindName==='bass'?40:55}).notes;
+    }
+    const drums=kindName==='drums',N=drums?1024:4096,hop=drums?256:512,n=Math.ceil(x.length/hop);
+    const re=new Float64Array(N),im=new Float64Array(N),win=Float32Array.from({length:N},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/(N-1)));
+    const mag=new Float64Array(N/2),active=new Map(),notes=[];let past=[0,0,0],avg=[0,0,0],last=[-1,-1,-1];
+    const duration=x.length/SR;
+    const close=(p,v,end)=>{if(v.frames>=2&&end>v.on)notes.push({on:v.on,off:end,pitch:p,velocity:Math.round(60+Math.min(50,v.level*50))});};
+    for(let f=0;f<n;f++){
+      if((f&15)===0){check(signal);onp(f/n);await DSP.sleep0();}
+      const center=f*hop;for(let i=0;i<N;i++){re[i]=(x[center+i-N/2]||0)*win[i];im[i]=0;}
+      DSP.fft(re,im);let peak=0;
+      for(let i=1;i<mag.length;i++){mag[i]=Math.hypot(re[i],im[i])*2/N;peak=Math.max(peak,mag[i]);}
+      const time=Math.max(0,(center-hop/2)/SR);
+      if(drums){
+        const e=[0,0,0];for(let i=1;i<mag.length;i++){const hz=i*SR/N,k=hz<180?0:hz<2200?1:2;e[k]+=mag[i]*mag[i];}
+        for(let k=0;k<3;k++){const v=Math.sqrt(e[k]),d=Math.max(0,v-past[k]);avg[k]=avg[k]*.96+d*.04;
+          if(d>Math.max(.006,avg[k]*3.5)&&time-last[k]>.08){const off=Math.min(duration,time+.07);if(off>time)notes.push({on:time,off,pitch:[36,38,42][k],velocity:Math.round(Math.min(120,50+600*d))});last[k]=time;}
+          past[k]=v;
+        }continue;
+      }
+      const peaks=[];
+      if(peak>.0013)for(let i=Math.ceil(65*N/SR);i<Math.min(mag.length-1,Math.floor(2200*N/SR));i++){
+        if(mag[i]<Math.max(.001,peak*.095)||mag[i]<=mag[i-1]||mag[i]<mag[i+1])continue;
+        const a=Math.log(mag[i-1]+1e-12),b=Math.log(mag[i]+1e-12),c=Math.log(mag[i+1]+1e-12),den=a-2*b+c;
+        const hz=(i+(den?.5*(a-c)/den:0))*SR/N,p=Math.round(69+12*Math.log2(hz/440));
+        if(p>=36&&p<=96)peaks.push({hz,p,m:mag[i]});
+      }
+      // Eliminate likely upper harmonics of already audible lower peaks.
+      // This is deliberately an estimate; overlapping harmonics can hide chords.
+      const chosen=[];
+      for(const q of peaks){
+        if(chosen.some(z=>{const h=Math.round(q.hz/z.hz);return h>=2&&h<=8&&Math.abs(q.hz/z.hz-h)<.045*h&&q.m<z.m*1.5;}))continue;
+        chosen.push(q);
+      }
+      const selected=new Map(chosen.sort((a,b)=>b.m-a.m).slice(0,6).map(q=>[q.p,q.m/Math.max(.001,peak)]));
+      for(const [p,v] of active)if(!selected.has(p)){close(p,v,time);active.delete(p);}
+      for(const [p,level] of selected){const v=active.get(p);if(v){v.frames++;v.level=Math.max(v.level,level);}else active.set(p,{on:time,frames:1,level});}
+    }
+    for(const [p,v]of active)close(p,v,duration);
+    onp(1);return notes.sort((a,b)=>a.on-b.on||a.pitch-b.pitch);
+  }
+  // API accepts installed multi-instrument models only; no forced download.
+  function multiModels(data){
+    if(!Array.isArray(data?.models))throw Error('Applio 모델 목록 형식 오류');
+    return data.models.filter(m=>m?.downloaded===true&&typeof m.id==='string'&&m.id.length<=256&&Array.isArray(m.stems)&&m.stems.length>=3&&m.stems.length<=12&&m.stems.every(s=>typeof s==='string'&&s.trim())&&new Set(m.stems.map(norm)).size===m.stems.length&&m.stems.some(s=>['bass','drums','guitar','piano','strings','wind'].includes(kind(s))));
+  }
+  async function localCall(port,path,signal,body){
+    if(location.origin!=='http://127.0.0.1:8765'||!Number.isInteger(port)||port<1024||port>65535||[8001,8765].includes(port))throw Error('PC 로컬 포트를 확인하세요.');
+    const r=await fetch('/voice-api/'+path,{method:body?'POST':'GET',body,headers:{'X-Melody-Voice':'1','X-Applio-Port':String(port),'X-Melody-Use-Saved':'1'},cache:'no-store',redirect:'error',signal});
+    if(!r.ok)throw Error(r.status===401?'Applio 키가 없습니다. 목소리 대체에서 새 키를 연결하고 PC에 저장하세요.':'Applio 연결 또는 작업 오류 (HTTP '+r.status+')');
+    return r;
+  }
+  async function localSeparate(file,port,model,signal,status){
+    const fd=new FormData();fd.append('audio',file,file.name||'source.wav');fd.append('model',model.id);fd.append('outputFormat','WAV');fd.append('singleStem','all');fd.append('device','cpu');
+    const {jobId}=await (await localCall(port,'separate',signal,fd)).json();
+    if(typeof jobId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(jobId))throw Error('작업 ID 오류');
+    let result;
+    for(let i=0;i<600;i++){
+      check(signal);const {job}=await (await localCall(port,'jobs/'+jobId,signal)).json();
+      if(job?.status==='done'){result=job.result;break;}
+      if(!job||['error','cancelled','canceled','failed'].includes(job.status))throw Error('Applio 스템 분리 실패. 작업 기록을 확인하세요.');
+      status('분리 진행 중 · '+job.status+' · '+jobId);await new Promise(r=>setTimeout(r,3000));
+    }
+    if(!Array.isArray(result?.stems)||result.stems.length<3)throw Error('다중 스템 분리 결과가 없습니다.');
+    const {artifacts}=await (await localCall(port,'jobs/'+jobId+'/artifacts',signal)).json();
+    if(!Array.isArray(artifacts))throw Error('결과 목록 오류');
+    const out=[],used=new Set();
+    for(const label of model.stems){
+      check(signal);const matches=result.stems.filter(s=>norm(s.label)===norm(label)&&typeof s.file==='string');
+      if(matches.length!==1)throw Error(label+' 스템을 확인할 수 없습니다.');
+      const name=matches[0].file.split(/[\\/]/).pop(),prefix='/v1/jobs/'+jobId+'/artifacts/';
+      const av=artifacts.filter(a=>a.name===name&&typeof a.url==='string'&&a.url.startsWith(prefix)&&/^[0-9]{1,3}$/.test(a.url.slice(prefix.length)));
+      if(av.length!==1||used.has(av[0].url))throw Error('스템 결과 경로 오류');used.add(av[0].url);
+      const blob=await (await localCall(port,'jobs/'+jobId+'/artifacts/'+av[0].url.slice(prefix.length),signal)).blob();
+      if(blob.size<44||blob.size>maxBytes)throw Error('분리 파일 크기 오류');
+      out.push({label,kind:kind(label),blob});
+    }return out;
+  }
+  function mount(host,pc=false){
+    if(!host)return;
+    if(!pc&&location.origin==='null'){host.hidden=true;return;}
+    host.innerHTML='<summary><b>스템 분리 → 악기별 MIDI 일괄 변환</b></summary><div class="stem-midi-body"><p>곡을 분리한 뒤 각 스템을 MIDI로 변환합니다. 악기별 MIDI와 합친 MIDI를 ZIP으로 저장할 수 있습니다.</p>'+
+      '<label>전체 음원 (선택)<input data-source type="file" accept="audio/*,.wav,.mp3,.m4a,.flac"></label>'+
+      (pc?'<p>파일을 선택하지 않으면 현재 보관함의 선택곡을 사용합니다.</p><div class="row"><label>Applio 포트<input data-port type="number" min="1024" max="65535" value="3000"></label><button type="button" data-load>설치된 다중 스템 모델 조회</button><label>분리 모델<select data-model><option value="">모델 조회 필요</option></select></label></div><small>Applio Desktop에 미리 설치된 3개 이상 악기 스템 모델과 PC 저장 키가 필요합니다. MDX-NET Main 같은 2스템 모델은 대상이 아닙니다.</small>':
+      '<p>웹 자동 분리는 보컬·통합 반주 2스템입니다. 악기별 분리에는 PC 작업실의 다중 스템 모델을 사용하거나 아래에서 분리 음원을 선택하세요.</p>')+
+      '<div class="row"><button type="button" data-auto>분리 후 MIDI 일괄 변환</button><label>공통 BPM (비우면 추정)<input data-bpm type="number" min="20" max="300" step=".1" placeholder="자동"></label></div>'+
+      '<label>이미 분리된 음원 여러 개 (같은 시작점, 선택)<input data-stems type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.flac"></label><button type="button" data-manual>선택한 스템 MIDI 일괄 변환</button>'+
+      '<label><input data-consent type="checkbox"> 이 음원과 분리 모델의 사용 권한을 확인했습니다.</label>'+
+      '<div class="row"><button type="button" data-stop disabled>중단</button><progress data-progress max="1" value="0"></progress><span data-status role="status">대기 중</span></div><div data-results></div><p>보컬·베이스는 주선율, 화음 악기는 다중 음높이 추정, 드럼은 킥·스네어·하이햇 추정입니다. Other에는 여러 악기가 섞일 수 있고, 실제 채보 정확도는 음원에 따라 달라집니다.</p></div>';
+    const q=s=>host.querySelector('[data-'+s+']'),status=s=>q('status').textContent=s;
+    let models=[],controller=null,urls=[],sepOwned=false;
+    const input=()=>q('source').files[0]||(pc?window.getDawSong?.()?.blob:document.getElementById('f1')?.files[0]);
+    const clear=()=>{urls.forEach(u=>URL.revokeObjectURL(u));urls=[];q('results').replaceChildren();};
+    function link(container,blob,name,label){const a=document.createElement('a');a.href=URL.createObjectURL(blob);urls.push(a.href);a.download=name;a.textContent=label;container.append(a,document.createTextNode(' '));}
+    function lock(on){for(const el of host.querySelectorAll('input,select,button'))el.disabled=on; q('stop').disabled=!on;}
+    // No raw key in this panel; use existing Windows-encrypted key via the loopback bridge.
+    if(pc)q('load').onclick=async()=>{
+      if(controller)return; const c=controller=new AbortController();lock(true);
+      try{models=multiModels(await (await localCall(Number(q('port').value),'separation-models',c.signal)).json());
+        q('model').replaceChildren(new Option('분리 모델 선택',''));for(const m of models)q('model').add(new Option(String(m.name||m.id)+' · '+m.stems.join(', '),m.id));
+        if(models.length===1)q('model').value=models[0].id;
+        status(models.length?models.length+'개 모델 · 선택 후 시작':'설치된 다중 스템 모델 없음 · Applio의 오디오 분리에서 Demucs 등 다중 스템 모델을 설치하세요.');
+      }catch(e){status(e.message);}finally{controller=null;lock(false);}
+    };
+    q('stop').onclick=()=>{controller?.abort();if(sepOwned)Sep.cancel();status('중단 요청 · Applio에서 이미 실행한 작업은 계속될 수 있습니다.');};
+    q('auto').onclick=()=>run(false);q('manual').onclick=()=>run(true);
+    async function run(manual){
+      if(controller)return;
+      if(!q('consent').checked){status('사용 권한을 먼저 확인하세요.');return;}
+      const c=controller=new AbortController(),signal=c.signal;lock(true);clear();q('progress').value=0;
+      try{
+        let stems=[],sourceBuf=null,duration=0;
+        if(manual){
+          const files=[...q('stems').files];if(!files.length||files.length>12||files.some(f=>!f.size||f.size>maxBytes))throw Error('100MB 이하의 스템 파일 1~12개를 선택하세요.');
+          stems=files.map(f=>({label:f.name.replace(/\.[^.]+$/,''),kind:kind(f.name),blob:f,manual:true}));
+        }else{
+          const file=input();if(!file?.size||file.size>maxBytes)throw Error('100MB 이하의 전체 음원을 선택하세요.');
+          status('원본 음원 읽는 중');sourceBuf=await DSP.decodeFile(file);duration=sourceBuf.duration;if(duration<=0||duration>maxTime)throw Error('30분 이하의 음원만 지원합니다.');check(signal);
+          if(pc){
+            const model=models.find(m=>m.id===q('model').value);if(!model)throw Error('설치된 다중 스템 모델을 조회하고 선택하세요.');
+            stems=await localSeparate(file,Number(q('port').value),model,signal,status);
+          }else{
+            if(typeof Sep==='undefined')throw Error('웹 분리 엔진을 열 수 없습니다.');
+            const pending=Sep.separate(sourceBuf,(l,f,t)=>{status(l+' '+(t||''));q('progress').value=Math.min(.45,.45*f);});
+            sepOwned=true;const s=await pending;sepOwned=false;check(signal);
+            stems=[{label:'Vocals',kind:'vocals',blob:Mix.wavBlob(s.vocal,44100)},{label:'Instrumental (mixed)',kind:'instrumental',blob:Mix.wavBlob(s.acc,44100)}];
+          }
+        }
+        check(signal);
+        let bpm=q('bpm').value===''?null:Number(q('bpm').value);
+        if(bpm!=null&&(!Number.isFinite(bpm)||bpm<20||bpm>300))throw Error('BPM은 20~300 사이로 입력하세요.');
+        if(bpm==null&&sourceBuf)bpm=estimateBpm(mono(sourceBuf));
+        const tracks=[],details=[];
+        for(let i=0;i<stems.length;i++){
+          check(signal);const s=stems[i];status((i+1)+'/'+stems.length+' · '+s.label+' MIDI 분석 중');
+          const buf=await DSP.decodeFile(s.blob),x=mono(buf);
+          if(sourceBuf&&Math.abs(buf.duration-sourceBuf.duration)>Math.max(.25,sourceBuf.duration*.005))throw Error(s.label+' 스템 길이가 원곡과 달라 시간축을 확인하세요.');
+          duration=Math.max(duration,buf.duration);
+          if(bpm==null)bpm=estimateBpm(x);
+          const notes=await pitchNotes(x,s.kind,signal,f=>q('progress').value=.5+.5*(i+f)/stems.length);
+          // Multiple imported files with similar drum names cannot share one percussion channel.
+          if(s.kind==='drums'&&tracks.some(t=>t.kind==='drums'))throw Error('드럼 스템은 하나만 선택하세요.');
+          tracks.push({label:s.label,kind:s.kind,program:info[s.kind][1],notes});details.push({label:s.label,kind:s.kind,count:notes.length});
+        }
+        check(signal);if(!tracks.some(t=>t.notes.length))throw Error('검출된 음표가 없습니다.');
+        const entries=tracks.map((t,i)=>({name:'stem_'+String(i+1).padStart(2,'0')+'_'+t.kind+'.mid',data:Score.toStemMIDI([t],bpm,duration)}));
+        const combined=Score.toStemMIDI(tracks,bpm,duration);entries.push({name:'All_Tracks.mid',data:combined},{name:'stem_info.json',data:JSON.stringify({bpm,duration,tracks:details,estimated:true},null,2)});
+        const zip=await StudioTracks.zipStore(entries);check(signal);
+        const panel=q('results'),title=document.createElement('p');title.textContent=tracks.length+'개 스템 · 공통 '+bpm+' BPM · 원곡 시작점 유지';panel.append(title);
+        link(panel,zip,'Stem_MIDI.zip','전체 MIDI ZIP 저장');link(panel,new Blob([combined],{type:'audio/midi'}),'All_Tracks.mid','멀티트랙 MIDI 저장');
+        tracks.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const name=document.createElement('b');name.textContent=t.label+' · '+t.notes.length+'음';row.append(name);link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,'MIDI');link(row,stems[i].blob,stems[i].manual?(stems[i].blob.name||'stem_audio'):'stem_'+(i+1)+'_'+t.kind+'.wav','음원');panel.append(row);});
+        q('progress').value=1;status('변환 완료 · '+tracks.filter(t=>!t.notes.length).length+'개 무음/미검출 트랙 · 결과를 확인하세요.');
+      }catch(e){status(signal.aborted?'중단됨 · 원본 유지':'실패: '+e.message);}
+      finally{sepOwned=false;controller=null;lock(false);}
+    }
+  }
+  if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{mount(document.getElementById('stem-midi-web'));mount(document.getElementById('stem-midi-pc'),true);});
+  return {kind,multiModels,pitchNotes,estimateBpm,mono};
+})();

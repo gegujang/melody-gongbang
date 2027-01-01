@@ -364,3 +364,10 @@ footer{padding:0 16px 20px;font-size:.8rem}
 #b1skipSep[hidden], #b3skipSep[hidden] { display: none !important; }
 
 #aeExactEdit[hidden]{display:none !important}
+
+.stem-midi-body{display:grid;gap:10px;padding:10px 0;min-width:0}
+.stem-midi-body label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.stem-midi-body input[type=file]{max-width:100%;min-width:0}
+.stem-midi-body input[type=number]{width:110px}
+.stem-midi-body progress{width:min(240px,100%)}
+.stem-midi-body a[download]{display:inline-block;padding:6px 8px;font-weight:700}
