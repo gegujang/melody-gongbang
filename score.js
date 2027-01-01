@@ -8,7 +8,7 @@ const Score = (() => {
     const out = [];
     words.forEach((w, wi) => {
       const units = [];
-      const txt = (w.text || '').trim();
+      const txt = String(w.text || '').normalize('NFC').trim();
       let latin = '';
       for (const ch of txt) {
         const c = ch.codePointAt(0);
@@ -18,7 +18,9 @@ const Score = (() => {
       }
       if (latin) units.push(latin);
       if (!units.length) return;
-      const t0 = w.t0, t1 = Math.max(w.t1, w.t0 + 0.05 * units.length), d = (t1 - t0) / units.length;
+      const t0 = w.t0;
+      if (!Number.isFinite(t0) || t0 < 0 || !Number.isFinite(w.t1) || w.t1 < t0) return;
+      const t1 = Math.max(w.t1, t0 + 0.05 * units.length), d = (t1 - t0) / units.length;
       units.forEach((u, i) => out.push({ s: u, t0: t0 + i * d, t1: t0 + (i + 1) * d, w: wi }));
     });
     return out;
@@ -29,7 +31,7 @@ const Score = (() => {
   function splitForSyllables(notes, syl, margin = 0.3) {
     const out = [];
     for (const n of notes) {
-      const cuts = syl.map(s => s.t0).filter(t => t > n.on + margin && t < n.off - margin);
+      const cuts = [...new Set(syl.map(s => s.t0).filter(t => Number.isFinite(t) && t > n.on + margin && t < n.off - margin))].sort((a, b) => a - b);
       let a = n.on;
       for (const c of cuts) { out.push({ ...n, on: a, off: c }); a = c; }
       out.push({ ...n, on: a, off: n.off });
@@ -43,14 +45,18 @@ const Score = (() => {
     const S = syl.length, N = notes.length;
     notes.forEach(n => { delete n.lyric; delete n.sylIdx; });
     if (!S || !N) return 0;
-    const INF = 1e9, SKIP_SYL = opts.skip ?? 1.2, CAP = opts.cap ?? 1.0;
+    // Automatic transcription may hallucinate words in instrumental gaps.
+    // Its match cost must exceed the skip cost for sufficiently distant notes.
+    // Explicit typed-lyric callers keep their deliberately higher skip priority.
+    const INF = 1e9, SKIP_SYL = opts.skip ?? 1.2, CAP = opts.cap ?? 2.5;
     const dp = Array.from({ length: S + 1 }, () => new Float32Array(N + 1).fill(INF));
     const bk = Array.from({ length: S + 1 }, () => new Uint8Array(N + 1));
     for (let j = 0; j <= N; j++) dp[0][j] = 0;
     for (let i = 1; i <= S; i++) {
       dp[i][0] = dp[i - 1][0] + SKIP_SYL; bk[i][0] = 2;
       for (let j = 1; j <= N; j++) {
-        const c = Math.min(CAP, Math.abs(syl[i - 1].t0 - notes[j - 1].on) / 0.6);
+        const delta = Math.abs(syl[i - 1].t0 - notes[j - 1].on);
+        const c = Number.isFinite(delta) ? Math.min(CAP, delta / 0.6) : INF;
         let best = dp[i - 1][j - 1] + c, b = 1;           // match
         if (dp[i][j - 1] < best) { best = dp[i][j - 1]; b = 0; }   // note without lyric
         if (dp[i - 1][j] + SKIP_SYL < best) { best = dp[i - 1][j] + SKIP_SYL; b = 2; } // drop syllable
