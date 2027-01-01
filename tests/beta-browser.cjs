@@ -122,6 +122,10 @@ module.exports=async browser=>{
     for(const path of ['deployment/home.html','']){
       await p.goto(base+path);
       assert.equal(await p.locator('.mg-grid a').count(),8);
+      assert(await p.locator('#mg-open').isVisible());
+      assert(await p.locator('.mg-compose-start').isVisible());
+      assert.match(await p.locator('.mg-compose-start').getAttribute('href'),/#compose$/);
+      assert(await p.evaluate(()=>document.querySelector('#mg-welcome').getBoundingClientRect().top<document.querySelector('.mg-easy').getBoundingClientRect().top));
       await p.click('.mg-first summary');assert(await p.locator('.mg-first p').first().isVisible());
       assert.equal(await p.locator('a[href$="help/#report"]').count(),1);
       for(const width of [360,390,768,1200]){
@@ -129,7 +133,7 @@ module.exports=async browser=>{
         assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),path+width);
       }
     }
-    await p.locator('.mg-grid a[href="#compose"]').click();
+    await p.locator('.mg-compose-start').click();
     await p.locator('#mg-retry:enabled').click();
     await p.locator('#mg-retry:enabled').waitFor();
     assert.match(await p.innerText('#mg-check'),/연결되지/);
