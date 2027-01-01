@@ -110,7 +110,7 @@ const StudioTracks = (() => {
   // Blob slices keep the checksum pass bounded; this is deliberately not ZIP64.
   const ZIP_LIMIT=512*1024*1024;
   const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
-  async function zipStore(entries) {
+  async function zipStore(entries, signal) {
     assert(Array.isArray(entries)&&entries.length>0&&entries.length<=100,'ZIP 파일 수가 올바르지 않아요.');
     const names=new Set(),enc=new TextEncoder(),local=[],central=[];let offset=0,centralSize=0;
     for(const {name,data} of entries){
@@ -120,6 +120,7 @@ const StudioTracks = (() => {
       assert(key.length<=65535&&offset+n+30+key.length<=ZIP_LIMIT,'ZIP이 512MB를 넘어요. 개별 WAV/MIDI 출력을 사용해 주세요.');
       let crc=0xffffffff;
       for(let start=0;start<n;start+=1024*1024){
+        signal?.throwIfAborted();
         const bytes=new Uint8Array(await blob.slice(start,start+1024*1024).arrayBuffer());
         for(let i=0;i<bytes.length;i++)crc=(crc>>>8)^crcTable[(crc^bytes[i])&255];
       }
@@ -525,6 +526,7 @@ const StemMidi=(()=>{
         const zip=await StudioTracks.zipStore(entries);check(c.signal);
         clear();const panel=q('results');
         link(panel,zip,'Drum_MIDI.zip','5파트 MIDI ZIP');
+        bundleButton(panel,entries,[{base:'Drum_Kit',blob}],'Drum_Kit_Audio_MIDI.zip');
         link(panel,blob,file?.name||'Drums.wav','원본 드럼 음원');
         for(const item of entries){
           const row=document.createElement('div');row.className='row';
@@ -549,7 +551,8 @@ const StemMidi=(()=>{
         const entries=tracks.map(t=>({name:t.label+'.mid',data:Score.toStemMIDI([t],bpm,duration)}));
         const combined=Score.toStemMIDI([{label:'Drum Kit',kind:'drums',notes:tracks.flatMap(t=>t.notes)}],bpm,duration);
         entries.push({name:'Drum_Kit.mid',data:combined});const zip=await StudioTracks.zipStore(entries);check(signal);
-        const panel=q('results');link(panel,zip,'Drum_MIDI.zip','드럼 MIDI ZIP');link(panel,new Blob([combined],{type:'audio/midi'}),'Drum_Kit.mid','전체 드럼 MIDI');
+        const panel=q('results');bundleButton(panel,entries,blobs.map((blob,i)=>({base:tracks[i].label,blob})),'Drum_Parts_Audio_MIDI.zip');
+        link(panel,zip,'Drum_MIDI.zip','드럼 MIDI ZIP');link(panel,new Blob([combined],{type:'audio/midi'}),'Drum_Kit.mid','전체 드럼 MIDI');
         tracks.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const b=document.createElement('b');b.textContent=chosen[i].name+' · '+t.notes.length+'타';row.append(b);link(row,blobs[i],blobs[i].name,'음원 저장');link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,'MIDI');panel.append(row);});
         status('드럼 파트 MIDI 완료 · '+tracks.length+'개 · 원본 음원 유지');step('result');
       }catch(e){status(signal.aborted?'중단됨':'실패: '+e.message);}finally{controller=null;lock(false);}
@@ -557,6 +560,29 @@ const StemMidi=(()=>{
     const input=()=>q('source').files[0]||(pc?window.getDawSong?.()?.blob:document.getElementById('f1')?.files[0]);
     const clear=()=>{urls.forEach(u=>URL.revokeObjectURL(u));urls=[];q('results').replaceChildren();};
     function link(container,blob,name,label){const a=document.createElement('a');a.href=URL.createObjectURL(blob);urls.push(a.href);a.download=name;a.textContent=label;container.append(a,document.createTextNode(' '));if(/\.(wav|mp3|flac|m4a|ogg)$/i.test(name)){const audio=document.createElement('audio');audio.controls=true;audio.preload='none';audio.src=a.href;audio.style.maxWidth='100%';container.append(audio);}}
+    function bundleButton(panel,entries,audio,filename){
+      const button=document.createElement('button');
+      button.type='button';button.textContent='음원 + MIDI ZIP 만들기';
+      panel.append(button);
+      button.onclick=async()=>{
+        if(controller)return;
+        const c=controller=new AbortController();
+        lock(true);status('원본 음원과 MIDI 묶는 중');
+        try{
+          const files=entries.concat(audio.map(({base,blob})=>{
+            const ext=blob.name?.match(/\.(wav|mp3|m4a|ogg|flac|aac|opus|webm|aiff?)$/i)?.[1]
+              ||({'audio/wav':'wav','audio/x-wav':'wav','audio/mpeg':'mp3','audio/mp4':'m4a','audio/flac':'flac','audio/ogg':'ogg'}[blob.type])||'bin';
+            return {name:'Audio/'+base+'.'+ext.toLowerCase(),data:blob};
+          }));
+          const bytes=files.reduce((n,f)=>n+new Blob([f.data]).size+76+2*f.name.length,22);
+          if(bytes>512*1024*1024)throw Error('묶음이 512MB를 넘습니다. 개별 음원과 MIDI ZIP을 따로 저장하세요.');
+          const zip=await StudioTracks.zipStore(files,c.signal);check(c.signal);
+          button.remove();link(panel,zip,filename,'음원 + MIDI ZIP 저장');
+          status('저장 준비 완료 · 음원 '+audio.length+'개 · 음원 길이와 형식 유지');
+        }catch(e){status(c.signal.aborted?'묶기 중단 · 변환 결과 유지':e.message);}
+        finally{controller=null;lock(false);}
+      };
+    }
     function lock(on){for(const el of host.querySelectorAll('input,select,button'))el.disabled=on; q('stop').disabled=!on;q('resume').disabled=on||!retained;}
     const names={vocals:'보컬',bass:'베이스',drums:'드럼',guitar:'기타',piano:'피아노·건반',strings:'현악기',wind:'관악기',other:'기타 혼합음',instrumental:'통합 반주'};
     let assignments=[];
@@ -643,6 +669,10 @@ const StemMidi=(()=>{
         const combined=Score.toStemMIDI(tracks,bpm,duration);entries.push({name:'All_Tracks.mid',data:combined},{name:'stem_info.json',data:JSON.stringify({bpm,duration,tracks:details,estimated:true},null,2)});
         const zip=await StudioTracks.zipStore(entries);check(signal);
         const panel=q('results'),title=document.createElement('p');title.textContent=tracks.length+'개 MIDI · '+stems.length+'개 음원 · 공통 '+bpm+' BPM · 원곡 시작점 유지';panel.append(title);
+        bundleButton(panel,entries,stems.map((s,i)=>{
+          const j=midiStems.indexOf(s);
+          return {base:j<0?'audio_only_'+(i+1)+'_'+s.kind:entries[j].name.slice(0,-4),blob:s.blob};
+        }),'Stems_Audio_MIDI.zip');
         link(panel,zip,'Stem_MIDI.zip','전체 MIDI ZIP 저장');link(panel,new Blob([combined],{type:'audio/midi'}),'All_Tracks.mid','멀티트랙 MIDI 저장');
         tracks.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const name=document.createElement('b');name.textContent=t.label+' · '+names[t.kind]+' · '+t.notes.length+'음';row.append(name);link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,'MIDI');link(row,midiStems[i].blob,midiStems[i].manual?(midiStems[i].blob.name||'stem_audio'):'stem_'+(i+1)+'_'+t.kind+'.wav','음원');panel.append(row);});
         if(!q('vocal-midi').checked)for(const [i,s]of stems.entries())if(s.kind==='vocals'){const row=document.createElement('div');row.className='row';const b=document.createElement('b');b.textContent=s.label+' · 음원만';row.append(b);link(row,s.blob,s.manual?s.blob.name:'stem_'+(i+1)+'_vocals.wav','음원');panel.append(row);}
