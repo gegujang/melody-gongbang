@@ -149,20 +149,28 @@ const DSP = (() => {
   // (1단계는 박 간격이 프레임 정수라 123 BPM ↔ 129.2 BPM 사이 값을 못 냈음)
   function tempoFine(env, fps, P = {}) {
     const N = env.length, lo = P.min || 55, hi = P.max || 200;
+    const center = P.center || 100;
+    const fallback = () => { const bpm = Math.max(lo, Math.min(hi, center)); return { bpm, info: { raw: 0, bpm: +bpm.toFixed(2), fallback: true } }; };
+    if (!Number.isFinite(fps) || fps <= 0 || N <= Math.ceil(60 * fps / hi)) return fallback();
     const Lmax = Math.ceil(4 * 60 * fps / lo) + 2;
     let mu = 0; for (const v of env) mu += v; mu /= N;
     const ac = new Float64Array(Lmax + 1);
-    for (let l = 0; l <= Lmax; l++) { let s = 0; for (let i = l; i < N; i++) s += (env[i] - mu) * (env[i - l] - mu); ac[l] = s / (N - l); }
+    // A short recording cannot supply the long-lag correlations. Never
+    // divide by zero or let one remaining sample dominate the tempo guess.
+    const minOverlap = Math.max(2, Math.ceil(N * .2));
+    for (let l = 0; l <= Lmax && N - l >= minOverlap; l++) { let s = 0; for (let i = l; i < N; i++) s += (env[i] - mu) * (env[i - l] - mu); ac[l] = s / (N - l); }
+    if (!(ac[0] > 1e-12)) return fallback();
     const acI = x => { const i = Math.floor(x), f = x - i; return i + 1 > Lmax ? 0 : ac[i] * (1 - f) + ac[i + 1] * f; };
     const W = [1, 0.75, 0.55, 0.65]; // 4배(한 마디)는 조금 더
     const raw = bpm => { const L = 60 * fps / bpm; let s = 0; for (let k = 1; k <= 4; k++) s += W[k - 1] * Math.max(0, acI(k * L)); return s; };
-    const center = P.center || 100, sig = P.sigma || 0.6; // 41곡 시험(2026-12-07): 105/1.0 → 100/0.6 로 ±4% 28→33곡
+    const sig = P.sigma || 0.6; // 41곡 시험(2026-12-07): 105/1.0 → 100/0.6 로 ±4% 28→33곡
     const prior = bpm => Math.exp(-0.5 * Math.pow(Math.log2(bpm / center) / sig, 2));
     let best = lo, bs = -1; const cand = [];
     for (let b = lo; b <= hi; b += 0.1) { const r = raw(b), v = r * prior(b); cand.push([b, r]); if (v > bs) { bs = v; best = b; } }
     // fine refine ±0.5 bpm (0.02 step)
-    let b2 = best, s2 = -1; for (let b = best - 0.5; b <= best + 0.5; b += 0.02) { const v = raw(b) * prior(b); if (v > s2) { s2 = v; b2 = b; } }
+    let b2 = best, s2 = -1; for (let b = Math.max(lo, best - 0.5); b <= Math.min(hi, best + 0.5); b += 0.02) { const v = raw(b) * prior(b); if (v > s2) { s2 = v; b2 = b; } }
     best = b2;
+    if (!(s2 > 0)) return fallback();
     // (2배/절반 자동 바꾸기는 넣지 않음: 빗살 점수는 절반 템포에서도 높게 나와 오히려 틀림 — 41곡 시험)
     const info = { raw: +raw(best).toFixed(4) };
     info.bpm = +best.toFixed(2);
@@ -522,18 +530,27 @@ const DSP = (() => {
 
   // seconds -> beat position (float) by interpolation on beat times
   function makeGrid(beats) {
-    const n = beats.length, per = (beats[n - 1] - beats[0]) / (n - 1 || 1) || 0.5;
+    // Preserve input order and remove invalid/duplicate timestamps. An
+    // empty grid has a usable origin; do not mutate the caller's beat array.
+    const valid = [];
+    for (const t of beats || []) if (Number.isFinite(t) && (!valid.length || t > valid[valid.length - 1])) valid.push(t);
+    beats = valid.length ? valid : [0];
+    const n = beats.length;
+    // At the song edges use the adjacent measured interval, not the average
+    // tempo of the entire recording (which can misplace pickups and endings).
+    const before = n > 1 ? beats[1] - beats[0] : 0.5;
+    const after = n > 1 ? beats[n - 1] - beats[n - 2] : 0.5;
     return {
       beats,
       pos(t) {
-        if (t <= beats[0]) return (t - beats[0]) / per;
-        if (t >= beats[n - 1]) return n - 1 + (t - beats[n - 1]) / per;
+        if (t <= beats[0]) return (t - beats[0]) / before;
+        if (t >= beats[n - 1]) return n - 1 + (t - beats[n - 1]) / after;
         let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (beats[m] <= t) lo = m; else hi = m; }
         return lo + (t - beats[lo]) / (beats[hi] - beats[lo]);
       },
       time(p) {
-        if (p <= 0) return beats[0] + p * per;
-        if (p >= n - 1) return beats[n - 1] + (p - n + 1) * per;
+        if (p <= 0) return beats[0] + p * before;
+        if (p >= n - 1) return beats[n - 1] + (p - n + 1) * after;
         const i = Math.floor(p); return beats[i] + (p - i) * (beats[i + 1] - beats[i]);
       }
     };
@@ -598,4 +615,5 @@ const DSP = (() => {
 
   return { onsetEnvelope, tempoFine, beatBpm, keyFromNotes, checkKeyWithMelody, highpass, decodeFile, decodeArrayBuffer, channels, resampleMono, resampleArray, centerVocal, fft, ifft, stftMag, analyzeHarmony, barChords, yinPitch, segmentNotes, makeGrid, median, keyName, keyFifths, pcName, detectKey, sleep0, NAMES_S, NAMES_F };
 })();
+
 
