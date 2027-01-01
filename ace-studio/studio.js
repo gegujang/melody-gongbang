@@ -534,7 +534,7 @@ section,.ae-wrap,.ae-grid>*{min-width:0;max-width:100%}
     $('mg-open').disabled=libraryLoading||importing;
     const updateButton=$('check-release');
     updateButton.onclick=async()=>{
-      const info=$('release-note'),local=2026122908;
+      const info=$('release-note'),local=2027010101;
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
       info.hidden=false;info.textContent='배포 버전을 확인하고 있습니다…';updateButton.disabled=true;
       try{
@@ -562,7 +562,7 @@ section,.ae-wrap,.ae-grid>*{min-width:0;max-width:100%}
     const exit=$('pc-exit');
     exit.hidden=false;
     exit.onclick=async()=>{
-      if(busy||voiceRun||importing){landing.hidden=true;main.hidden=false;note('진행 중인 작업이 끝나면 종료하세요.');return;}
+      if(busy||voiceRun||importing||voice.contentWindow?.voiceQualityBusy?.()){landing.hidden=true;main.hidden=false;note('진행 중인 작업이 끝나면 종료하세요.');return;}
       if(!window.confirm('모든 창의 작업을 저장했나요? 이 작업실과 여기서 시작한 작곡 엔진을 종료합니다. 다른 창의 작업도 중단될 수 있습니다.'))return;
       exit.disabled=true;
       try{

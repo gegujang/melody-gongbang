@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 module.exports=async browser=>{
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1200,height:850}});
   try{
-    let saved=false,autoConnected=false,separatorCount=1;
+    let saved=false,autoConnected=false,separatorCount=1,previewSeparations=0;const conversions=[];
     // Use the real packaged, sandboxed classic editor rather than a placeholder page.
     const classicSnapshot=require('node:child_process').execFileSync('python3',['-c',
       "import runpy,gzip,base64,sys; d=runpy.run_path('ace-studio/local_bridge.py'); sys.stdout.buffer.write(gzip.decompress(base64.b64decode(d['CLASSIC'])))"],{maxBuffer:2*1024*1024});
@@ -11,7 +11,7 @@ module.exports=async browser=>{
       // The unrelated, intentionally sandboxed classic editor cannot access service workers.
       if(!e.message.includes("Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag."))errors.push(e.message);
     });
-    await p.route('**/*',r=>{
+    await p.route('**/*',async r=>{
       const u=new URL(r.request().url());
       if(u.origin!=='http://127.0.0.1:8765')return r.abort();
       if(u.pathname==='/classic')return r.fulfill({contentType:'text/plain; charset=utf-8',body:classicSnapshot});
@@ -23,6 +23,24 @@ module.exports=async browser=>{
         return r.fulfill({json:{models:['logs/Other/Other.pth','logs/ChamMuse/ChamMuse.pth'],indexes:['logs/ChamMuse/ChamMuse.index'],...(h.authorization?{mgKeySaved:true}:{})}});
       }
       if(u.pathname==='/voice-api/separation-models')return r.fulfill({json:{models:[{id:'mdx',name:'MDX-NET Main',downloaded:true,stems:['Vocals','Instrumental']},{id:'other',name:'Other',downloaded:true,stems:['Vocals','Instrumental']}].slice(0,separatorCount) }});
+      if(u.pathname==='/voice-api/separate'||u.pathname==='/voice-api/convert'){
+        const request=r.request(),fd=await new Request('http://fixture.local',{method:'POST',headers:{'content-type':request.headers()['content-type']},body:request.postDataBuffer()}).formData();
+        const audio=fd.get('audio');
+        assert(audio&&audio.size>44);
+        if(u.pathname.endsWith('/separate')){
+          previewSeparations++;
+          const b=Buffer.from(await audio.arrayBuffer());assert.equal(b.toString('ascii',0,4),'RIFF');
+          const duration=b.readUInt32LE(40)/b.readUInt32LE(28);assert(duration>0&&duration<=20);
+          return r.fulfill({json:{jobId:'preview-sep'}});
+        }
+        conversions.push(Object.fromEntries([...fd].filter(([k])=>k!=='audio')));
+        return r.fulfill({json:{jobId:'preview-convert'}});
+      }
+      if(u.pathname==='/voice-api/jobs/preview-sep')return r.fulfill({json:{job:{status:'done',result:{stems:[{label:'Vocals',file:'vocal.wav'},{label:'Instrumental',file:'backing.wav'}]}}}});
+      if(u.pathname==='/voice-api/jobs/preview-sep/artifacts')return r.fulfill({json:{artifacts:[{name:'vocal.wav',url:'/v1/jobs/preview-sep/artifacts/0'},{name:'backing.wav',url:'/v1/jobs/preview-sep/artifacts/1'}]}});
+      if(u.pathname.startsWith('/voice-api/jobs/preview-sep/artifacts/'))return r.fulfill({contentType:'audio/wav',body:wav});
+      if(u.pathname==='/voice-api/jobs/preview-convert')return r.fulfill({json:{job:{status:'done'}}});
+      if(u.pathname==='/voice-api/jobs/preview-convert/content')return r.fulfill({contentType:'audio/wav',body:wav});
       return r.continue();
     });
     await p.goto('http://127.0.0.1:8765/ace-studio/index.html#songs');
@@ -152,6 +170,36 @@ module.exports=async browser=>{
     assert(!(await p.locator('#voice-permission').isChecked()));
     assert(await p.locator('#voice-start').isDisabled());
     await f.locator('#keep-original').uncheck();
+    await p.locator('#voice-permission').check();
+    assert(await f.locator('#vq-test').isEnabled());
+    assert.equal(await f.locator('#vm-formant').inputValue(),'0');
+    assert.equal(await f.locator('#vm-tone').inputValue(),'original');
+    await f.locator('#vq-index-rate').selectOption('0.5');
+    await f.locator('#vq-test').click();
+    assert(await p.locator('#voice-start').isDisabled());
+    await f.locator('#vq-status').filter({hasText:'시험 완료 · A'}).waitFor({timeout:30000});
+    assert(await f.locator('#vq-original').getAttribute('src'));
+    assert(await f.locator('#vq-backing').getAttribute('src'));
+    assert(await f.locator('#vq-a').getAttribute('src'));
+    await f.locator('#vq-index-rate').selectOption('0.9');
+    await f.locator('#vq-f0').selectOption('fcpe');
+    await f.locator('#vq-test').click();
+    await f.locator('#vq-status').filter({hasText:'시험 완료 · B'}).waitFor({timeout:30000});
+    assert.equal(previewSeparations,1);
+    assert.equal(conversions.length,2);
+    assert.deepEqual(conversions.map(x=>[x.pthPath,x.indexPath,x.indexRate,x.pitch,x.f0Method,x.embedderModel]),[
+      ['logs/ChamMuse/ChamMuse.pth','logs/ChamMuse/ChamMuse.index','0.5','0','rmvpe','contentvec'],
+      ['logs/ChamMuse/ChamMuse.pth','logs/ChamMuse/ChamMuse.index','0.9','0','fcpe','contentvec']]);
+    assert(await f.locator('#vq-a').getAttribute('src'));assert(await f.locator('#vq-b').getAttribute('src'));
+    assert.equal(await f.locator('#vc-file-original').evaluate(el=>el.files.length),0);
+    assert.equal(await f.locator('#vm-file-vocal').evaluate(el=>el.files.length),0);
+    assert.equal(await p.locator('#results .track-title').count(),1);
+    await f.locator('#vq-use-a').click();assert.equal(await f.locator('#vq-index-rate').inputValue(),'0.5');
+    await f.locator('#vq-use-b').click();assert.equal(await f.locator('#vq-index-rate').inputValue(),'0.9');
+    await f.locator('#vq-save').click();
+    assert.match(await f.locator('#vq-status').textContent(),/저장되었습니다/);
+    assert(await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mg-voice-quality')).every(k=>!localStorage.getItem(k).includes('local-fixture-only'))));
+    console.log('PASS quality preview: authorized 20s local sample, one separation cached, two actual multipart configs, A/B playback, settings saved, original slots and library unchanged');
     separatorCount=2;
     await p.evaluate(()=>{const iframe=document.querySelector('#voice-work');iframe.contentDocument.body.dataset.beforeReload='1';iframe.contentWindow.location.reload();});
     await p.waitForFunction(()=>{const d=document.querySelector('#voice-work').contentDocument;return d?.body&&!d.body.dataset.beforeReload&&d.querySelector('#vs-model')?.value==='mdx';});
@@ -160,6 +208,8 @@ module.exports=async browser=>{
     assert(await f.locator('#voiceSeparate').isVisible());
     assert(await f.locator('#vs-model').isVisible());
     await f.locator('#va-model').selectOption('logs/ChamMuse/ChamMuse.pth');
+    assert.equal(await f.locator('#vq-index-rate').inputValue(),'0.9');
+    assert.equal(await f.locator('#vq-f0').inputValue(),'fcpe');
     await p.locator('#voice-permission').check();
     await f.locator('#vs-model').selectOption('other');
     assert(!(await p.locator('#voice-permission').isChecked()));

@@ -24,8 +24,28 @@ function monoFromChannels(channels){
   return out;
 }
 function qualityMessage(q){const warnings=[];if(q.rms<.003)warnings.push('음량이 매우 낮습니다.');if(q.clippingRatio>.001)warnings.push('클리핑 가능성이 있습니다.');return warnings.join(' ');}
+// Retain the stereo separation cues when extracting a short local test excerpt.
+function encodeVoiceExcerpt(channels,rate,startSeconds=0,seconds=20){
+  if(!Number.isInteger(rate)||rate<8000||rate>192000||!Array.isArray(channels)||channels.length<1||channels.length>2||!channels[0].length||channels.some(c=>c.length!==channels[0].length))throw Error('잘못된 음원 채널');
+  if(!Number.isFinite(startSeconds)||startSeconds<0||!Number.isFinite(seconds)||seconds<=0||seconds>20)throw Error('시험 위치 또는 길이 오류');
+  const start=Math.floor(startSeconds*rate),n=Math.min(channels[0].length-start,Math.round(seconds*rate)),nc=channels.length;
+  if(n<rate/2)throw Error('시험 위치를 곡의 앞부분으로 옮겨 주세요.');
+  const b=new ArrayBuffer(44+n*nc*2),v=new DataView(b);
+  const tag=(i,t)=>{for(const c of t)v.setUint8(i++,c.charCodeAt(0));};
+  tag(0,'RIFF');v.setUint32(4,b.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');v.setUint32(16,16,true);
+  v.setUint16(20,1,true);v.setUint16(22,nc,true);v.setUint32(24,rate,true);v.setUint32(28,rate*nc*2,true);v.setUint16(32,nc*2,true);v.setUint16(34,16,true);tag(36,'data');v.setUint32(40,n*nc*2,true);
+  for(let i=0;i<n;i++)for(let c=0;c<nc;c++){
+    const x=channels[c][start+i],z=Number.isFinite(x)?Math.max(-1,Math.min(1,x)):0;
+    v.setInt16(44+2*(i*nc+c),Math.round(z*(z<0?32768:32767)),true);
+  }
+  return b;
+}
+function voiceInferenceSettings({indexRate,pitch,f0Method,embedderModel}){
+  if(![0,.5,.75,.9].includes(indexRate)||!Number.isInteger(pitch)||Math.abs(pitch)>12||!['rmvpe','fcpe','crepe'].includes(f0Method)||!['contentvec','korean-hubert-base','japanese-hubert-base','chinese-hubert-base','spin','spin-v2'].includes(embedderModel))throw Error('목소리 변환 설정을 확인하세요.');
+  return {indexRate,pitch,f0Method,embedderModel};
+}
 function durationLabel(s){s=Math.floor(Math.max(0,s));return Math.floor(s/60)+'분 '+String(s%60).padStart(2,'0')+'초';}
-if(typeof module!=='undefined')module.exports={encodeMonoWav,monoFromChannels,qualityMessage,durationLabel};
+if(typeof module!=='undefined')module.exports={encodeMonoWav,monoFromChannels,qualityMessage,durationLabel,encodeVoiceExcerpt,voiceInferenceSettings};
 if(typeof document!=='undefined')(()=>{
   const $=id=>document.getElementById(id);
   let stream=null,recorder=null,chunks=[],recordStart=0,timer=null,busy=false,takes=[];
@@ -641,12 +661,12 @@ if(typeof document!=='undefined')(()=>{
   const folder=p=>p.replace(/\\/g,'/').split('/').slice(0,-1).join('/');
   function refresh(){
     $('chain-run').disabled=!local||busy||!!flow||!connected||!model.value||!$('vs-model').value||!$('va-consent').checked||!$('vs-song').files.length;
-    connect.disabled=!local||busy;
-    run.disabled=!local||busy||!connected||!model.value||!$('va-consent').checked||!$('vc-file-original').files.length;
-    for(const key of ['port','key','model','index','embedder','slot','consent'])$('va-'+key).disabled=busy||!local;
-    $('vs-load').disabled=!local||busy||!connected;
-    $('vs-run').disabled=!local||busy||!connected||!$('vs-model').value||!$('vs-song').files.length||!$('va-consent').checked;
-    for(const k of ['song','model','device'])$('vs-'+k).disabled=busy||!local;
+    connect.disabled=!local||busy||!!flow?.quality;
+    run.disabled=!local||busy||!!flow?.quality||!connected||!model.value||!$('va-consent').checked||!$('vc-file-original').files.length;
+    for(const key of ['port','key','model','index','embedder','slot','consent'])$('va-'+key).disabled=busy||!local||!!flow?.quality;
+    $('vs-load').disabled=!local||busy||!connected||!!flow?.quality;
+    $('vs-run').disabled=!local||busy||!!flow?.quality||!connected||!$('vs-model').value||!$('vs-song').files.length||!$('va-consent').checked;
+    for(const k of ['song','model','device'])$('vs-'+k).disabled=busy||!local||!!flow?.quality;
     if(selectedPipeline){
       const ready=connected&&separators.some(m=>m.id===$('vs-model').value)&&(keep()||profiles.includes(model.value));
       $('va-consent').disabled=busy||!!flow;
@@ -663,6 +683,7 @@ if(typeof document!=='undefined')(()=>{
       }
       window.frameElement.dispatchEvent(new window.parent.Event('voice-permission'));
     }
+    qualityRefresh();
     showKeyStatus();
     if(embedded && $('voice-connection-state')){
       $('voice-connection-state').textContent=busy?'처리 중…':connected?(savedForPort()&&!token()?'Applio 연결됨 · API 키 저장됨':'Applio 연결됨'):savedForPort()?'저장된 API 키 있음':'Applio 연결 필요';
@@ -814,18 +835,20 @@ if(typeof document!=='undefined')(()=>{
     }
   });
   run.addEventListener('click',()=>convert());
-  async function convert(){
-    if(run.disabled)return;
-    const source=$('vc-file-original').files[0], pth=model.value, idx=index.value, slot=$('va-slot').value;
-    if(!profiles.includes(pth)||idx&&!indices.includes(idx)||!['a','b'].includes(slot))return;
+  async function convert(testSource=null){
+    if(!testSource&&(run.disabled||flow?.quality))return;
+    if(testSource&&(!flow?.quality||busy||!local||!connected||!$('va-consent').checked))return;
+    const source=testSource||$('vc-file-original').files[0], pth=model.value, idx=index.value, slot=$('va-slot').value;
+    if(!profiles.includes(pth)||idx&&(!indices.includes(idx)||folder(idx)!==folder(pth))||!['a','b'].includes(slot))return;
     if(!source||source.size===0||source.size>100*1024*1024){describe('원본 파일 최대 100MB까지 지원합니다.');return;}
     busy=true;refresh();let jobId='';const started=Date.now();
     const elapsed=()=>Math.max(0,Math.round((Date.now()-started)/1000))+'초';
     try{
       const headers=auth(), fd=new FormData();
       fd.append('audio',source);fd.append('pthPath',pth);if(idx)fd.append('indexPath',idx);
-      fd.append('indexRate',idx?'0.75':'0');fd.append('pitch','0');fd.append('f0Method','rmvpe');
-      fd.append('embedderModel',$('va-embedder').value);fd.append('exportFormat','WAV');
+      const cfg=inferenceConfig();
+      fd.append('indexRate',idx?String(cfg.indexRate):'0');fd.append('pitch',String(cfg.pitch));fd.append('f0Method',cfg.f0Method);
+      fd.append('embedderModel',cfg.embedderModel);fd.append('exportFormat','WAV');
       describe('Applio에 변환 요청 중…');
       const data=await (await call('convert',headers,fd)).json();
       if(typeof data.jobId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(data.jobId))throw Error('작업 ID를 받지 못했습니다.');
@@ -844,8 +867,9 @@ if(typeof document!=='undefined')(()=>{
       const res=await call('jobs/'+jobId+'/content',headers);
       const blob=await res.blob();
       if(blob.size<12||blob.size>150*1024*1024)throw Error('변환 파일이 비어 있거나 너무 큽니다.');
-      if($('vc-file-original').files[0]!==source)throw Error('변환 중 원본 보컬이 변경되었습니다. Applio 작업 기록에서 결과를 확인하세요.');
+      if(!testSource&&$('vc-file-original').files[0]!==source)throw Error('변환 중 원본 보컬이 변경되었습니다. Applio 작업 기록에서 결과를 확인하세요.');
       const result=new File([blob],baseName(pth).replace(/\.pth$/i,'')+'_converted.wav',{type:'audio/wav'});
+      if(testSource)return result;
       const dt=new DataTransfer();dt.items.add(result);
       $('vc-name-'+slot).value=baseName(pth).replace(/\.pth$/i,'');
       $('vc-file-'+slot).files=dt.files;$('vc-file-'+slot).dispatchEvent(new Event('change'));
@@ -883,9 +907,10 @@ if(typeof document!=='undefined')(()=>{
     finally{busy=false;resetPermission();}
   }
   $('vs-run').addEventListener('click',()=>separate());
-  async function separate(){
-    if($('vs-run').disabled)return;
-    const input=$('vs-song').files[0], id=sepModel.value, device=$('vs-device').value;
+  async function separate(testInput=null){
+    if(!testInput&&($('vs-run').disabled||flow?.quality))return;
+    if(testInput&&(!flow?.quality||busy||!local||!connected||!$('va-consent').checked))return;
+    const input=testInput||$('vs-song').files[0], id=sepModel.value, device=$('vs-device').value;
     if(!input||input.size<=0||input.size>100*1024*1024){sepStatus.textContent='입력 파일은 최대 100MB입니다.';return;}
     if(!separators.some(m=>m.id===id)||!['cpu','auto'].includes(device))return;
     busy=true;refresh();let jobId='';
@@ -920,6 +945,7 @@ if(typeof document!=='undefined')(()=>{
         if(blob.size<12||blob.size>100*1024*1024)throw Error('분리된 파일이 비어 있거나 100MB를 초과합니다.');
         files[type]=new File([blob],type==='vocal'?'Lead_Vocals.wav':'Instrumental_MR.wav',{type:'audio/wav'});
       }
+      if(testInput)return files;
       document.dispatchEvent(new Event('voiceSourceReset'));
       registerFile('vc-file-original',files.vocal);registerFile('vm-file-backing',files.backing);
       sepStatus.textContent='분리 완료 · 원본 보컬 및 반주 슬롯에 등록했습니다. 위에서 변환 모델을 선택하고 목소리를 변환하세요.';
@@ -932,6 +958,92 @@ if(typeof document!=='undefined')(()=>{
   const selectedPipeline=embedded&&window.frameElement?.id==='voice-work';
   $('chain-box').hidden=!local;
   const keep=()=>embedded&&$('keep-original').checked;
+  const quality=$('voice-quality'), qualityControls=['vq-start','vq-index-rate','vq-pitch','vq-f0','vq-save','vq-reset','vq-test','vq-use-a','vq-use-b'];
+  let qualityCache=null,qualityResults={a:null,b:null},qualityNext='a',qualityKey='',qualityAbort=null,qualityUrls={};
+  const configDefaults=()=>({indexRate:.75,pitch:0,f0Method:'rmvpe',embedderModel:$('va-embedder').value});
+  function inferenceConfig(){
+    return voiceInferenceSettings(selectedPipeline&&quality?{indexRate:Number($('vq-index-rate').value),pitch:$('vq-pitch').value===''?NaN:Number($('vq-pitch').value),f0Method:$('vq-f0').value,embedderModel:$('va-embedder').value}:configDefaults());
+  }
+  function configKey(){return 'mg-voice-quality-v1:'+String($('va-port').value)+':'+model.value;}
+  function applyConfig(cfg){
+    const v=voiceInferenceSettings(cfg);
+    $('vq-index-rate').value=String(v.indexRate);$('vq-pitch').value=String(v.pitch);$('vq-f0').value=v.f0Method;$('va-embedder').value=v.embedderModel;
+  }
+  function restoreConfig(){
+    if(!selectedPipeline||!quality)return;
+    applyConfig({...configDefaults(),embedderModel:'contentvec'});
+    try{const raw=localStorage.getItem(configKey());if(raw&&model.value)applyConfig(JSON.parse(raw));}catch{}
+  }
+  function qualityRefresh(){
+    if(!selectedPipeline||!quality)return;
+    const locked=busy||!!flow,enabled=connected&&!keep()&&profiles.includes(model.value)&&separators.some(x=>x.id===sepModel.value)&&$('va-consent').checked;
+    quality.hidden=keep();
+    for(const id of qualityControls)$(id).disabled=locked;
+    $('vq-test').disabled=locked||!enabled;
+    $('vq-save').disabled=locked||!connected||!model.value;
+    $('vq-reset').disabled=locked||!model.value;
+    $('vq-cancel').disabled=!qualityAbort;
+    for(const slot of ['a','b'])$('vq-use-'+slot).disabled=locked||!qualityResults[slot]||qualityResults[slot].model!==model.value||qualityResults[slot].index!==index.value||qualityResults[slot].port!==$('va-port').value;
+    $('vq-model-info').textContent=model.value?baseName(model.value)+' · '+(index.value?baseName(index.value):'인덱스 미선택 (RVC 검색 보정 없음)')+' · '+$('va-embedder').value+' — 학습 때 사용한 임베더인지 확인하세요.':'먼저 내 목소리 모델을 선택하세요.';
+  }
+  function setQualityAudio(id,blob){
+    const el=$(id);el.pause();
+    if(qualityUrls[id])URL.revokeObjectURL(qualityUrls[id]);
+    if(blob){const url=URL.createObjectURL(blob);qualityUrls[id]=url;el.src=url;}
+    else{delete qualityUrls[id];el.removeAttribute('src');el.load();}
+  }
+  function clearQuality(){
+    for(const id of ['vq-original','vq-backing','vq-a','vq-b'])setQualityAudio(id,null);
+    qualityResults={a:null,b:null};qualityNext='a';qualityCache=null;qualityKey='';
+    for(const slot of ['a','b'])$('vq-'+slot+'-info').textContent='';
+    $('vq-results').hidden=true;
+  }
+  async function excerpt(blob,start){
+    if(!blob?.size||blob.size>MAX_FILE_BYTES)throw Error('100MB 이하의 선택곡을 사용하세요.');
+    const ctx=new AudioContext();
+    try{
+      const b=await ctx.decodeAudioData(await blob.arrayBuffer());
+      const channels=Array.from({length:Math.min(2,b.numberOfChannels)},(_,i)=>b.getChannelData(i));
+      return new File([encodeVoiceExcerpt(channels,b.sampleRate,start,20)],'voice-quality-20s.wav',{type:'audio/wav'});
+    }finally{await ctx.close().catch(()=>{});}
+  }
+  async function qualityTest(){
+    if($('vq-test').disabled||!selectedPipeline||!local||flow||busy)return;
+    const track=window.parent.getDawSong?.();
+    if(!track?.blob){$('vq-status').textContent='먼저 곡을 선택하세요.';return;}
+    let cfg,start;
+    try{
+      cfg=inferenceConfig();start=Number($('vq-start').value);
+      if($('vq-start').value===''||!Number.isInteger(start)||start<0||start>1800)throw Error('시험 시작 위치를 확인하세요.');
+    }catch(e){$('vq-status').textContent=e.message;return;}
+    const clipKey=JSON.stringify([track.id,start,sepModel.value,$('vs-device').value]), modelKey=JSON.stringify([clipKey,$('va-port').value,model.value,index.value]);
+    if(qualityKey!==modelKey){clearQuality();qualityKey=modelKey;}
+    const controller=qualityAbort=new AbortController(),state={quality:true,signal:controller.signal};
+    flow=state;qualityRefresh();refresh();
+    try{
+      if(!qualityCache){
+        $('vq-status').textContent='20초 구간 추출 및 보컬·반주 분리 중…';
+        const clip=await excerpt(track.blob,start);controller.signal.throwIfAborted();
+        qualityCache=await separate(clip);
+        controller.signal.throwIfAborted();
+        if(!qualityCache)throw Error(sepStatus.textContent);
+        setQualityAudio('vq-original',qualityCache.vocal);setQualityAudio('vq-backing',qualityCache.backing);
+      }
+      $('vq-song').textContent=track.name+' · '+start+'초부터 최대 20초';
+      $('vq-status').textContent='ChamMuse 등 선택한 모델로 시험 변환 중…';
+      $('vq-results').hidden=false;
+      const result=await convert(qualityCache.vocal);
+      controller.signal.throwIfAborted();
+      if(!result)throw Error(status.textContent);
+      const slot=qualityNext;qualityNext=slot==='a'?'b':'a';
+      qualityResults[slot]={cfg,model:model.value,index:index.value,port:$('va-port').value};
+      setQualityAudio('vq-'+slot,result);
+      $('vq-'+slot+'-info').textContent=baseName(model.value)+' · 인덱스 '+(index.value?cfg.indexRate:0)+' · 피치 '+cfg.pitch+' · '+cfg.f0Method+' · '+cfg.embedderModel;
+      $('vq-status').textContent='시험 완료 · '+slot.toUpperCase()+' 보컬을 비교하세요. 전체 곡은 아직 변경하지 않았습니다.';
+    }catch(e){if(!qualityCache)qualityKey='';$('vq-status').textContent=controller.signal.aborted?'시험 중단 · 이미 시작한 Applio 작업은 계속될 수 있습니다.':'시험 실패: '+e.message;}
+    finally{if(flow===state)flow=null;qualityAbort=null;refresh();}
+  }
+
   if(embedded){
     $('keep-wrap').hidden=false;
     if(selectedPipeline)$('keep-original').checked=false;
@@ -969,6 +1081,19 @@ if(typeof document!=='undefined')(()=>{
     auto.insertBefore(status,voiceLabel);
     // Keep the actual permission checkbox visible in the main workflow.
     auto.insertBefore(consent,advanced);
+    if(selectedPipeline&&quality){
+      auto.append(quality);quality.hidden=false;
+      // The trained embedder belongs beside the inference settings, not inside nested menus.
+      quality.querySelector('.layout').append($('va-embedder').closest('label'));
+      $('vq-test').onclick=qualityTest;
+      $('vq-cancel').onclick=()=>qualityAbort?.abort();
+      $('vq-save').onclick=()=>{try{localStorage.setItem(configKey(),JSON.stringify(inferenceConfig()));$('vq-status').textContent='이 모델의 품질 설정이 PC에 저장되었습니다. (API 키는 저장하지 않음)';}catch(e){$('vq-status').textContent='설정 저장 실패: '+e.message;}};
+      $('vq-reset').onclick=()=>{applyConfig({...configDefaults(),embedderModel:'contentvec'});refresh();};
+      for(const slot of ['a','b'])$('vq-use-'+slot).onclick=()=>{const r=qualityResults[slot];if(!r||r.model!==model.value||r.index!==index.value||r.port!==$('va-port').value)return;applyConfig(r.cfg);$('vq-status').textContent=slot.toUpperCase()+' 설정을 전체 곡 변환에 적용했습니다. 원하면 설정 저장을 누르세요.';refresh();};
+      for(const id of ['vq-original','vq-backing','vq-a','vq-b'])$(id).addEventListener('play',()=>{for(const other of ['vq-original','vq-backing','vq-a','vq-b'])if(other!==id)$(other).pause();});
+      model.addEventListener('change',()=>{restoreConfig();refresh();});
+      $('va-embedder').addEventListener('change',qualityRefresh);
+    }
     if(selectedPipeline){
       consent.hidden=true;
       const extra=makeDetails('voice-advanced-settings','고급 설정');
@@ -987,9 +1112,9 @@ if(typeof document!=='undefined')(()=>{
       advanced.hidden=keep();
       if(connected)describe(keep()?'원곡 보컬 유지 · 분리와 믹싱만 진행합니다.':'보컬 모델과 학습 임베더를 확인하세요.');
       if(panel.querySelector){
-        $('vm-formant').value=keep()?'0':'-0.5';
+        $('vm-formant').value='0';
         $('vm-formant').dispatchEvent(new Event('input'));
-        panel.querySelector('p').textContent=keep()?'원곡 보컬 · 포먼트 0 · 믹싱 적용':'변환 보컬 · 포먼트 −0.5 · 믹싱 적용';
+        panel.querySelector('p').textContent=keep()?'원곡 보컬 · 포먼트 0 · 믹싱 적용':'변환 보컬 원음 · 포먼트 0 · 믹싱 적용';
       }
     }
     $('keep-original').addEventListener('change',changeMode);
@@ -1004,9 +1129,10 @@ if(typeof document!=='undefined')(()=>{
       while(details.nextElementSibling&&details.nextElementSibling!==$('vm-status'))details.append(details.nextElementSibling);
       panel.querySelector('h2').textContent='믹싱과 마스터링';
       const preset=panel.querySelector('p');
-      preset.textContent='중저음 발라드 설정 적용 · 포먼트 −0.5 · 목표 −16 LUFS';
-      $('vm-formant').value='-0.5';
-      $('vm-warm').click();
+      preset.textContent='학습 목소리 원음 유지 · 목표 −16 LUFS';
+      $('vm-bypass').click();
+      $('vm-master').value='-16';
+      $('vm-balance').checked=true;
       $('vm-status').textContent='작곡 후 보컬과 반주가 자동으로 들어옵니다.';
       details.addEventListener('input',()=>{preset.textContent='직접 조정한 설정으로 합성합니다.';});
       $('vm-husky').addEventListener('click',()=>{preset.textContent='허스키 중저음 · 포먼트 −0.8 · 목표 −16 LUFS';});
@@ -1026,6 +1152,7 @@ if(typeof document!=='undefined')(()=>{
       const el=$('vm-'+k);
       if(el.value===''||!el.checkValidity())throw Error('보컬 합성 설정 범위를 확인하세요.');
     }
+    if(!keep())inferenceConfig();
     if(!$('vm-master').value)throw Error('일괄 제작용 목표 음량을 선택하거나 중저음 발라드 설정을 적용하세요.');
   }
   function reserve(signal,notify){
@@ -1095,6 +1222,7 @@ if(typeof document!=='undefined')(()=>{
   });
   cancel.addEventListener('click',()=>manualController?.abort());
   if(embedded)window.reserveLocalMix=reserve;
+  if(selectedPipeline)window.voiceQualityBusy=()=>!!qualityAbort;
 
   $('va-port').addEventListener('input',readKeyStatus);
   if(!local)describe('자동 연결은 PC 작업실에서만 가능합니다. 공개 웹에서는 「확인」 탭의 수동 비교 기능을 이용하세요.');
