@@ -240,3 +240,41 @@ assert.ok(preview.includes('<type>eighth</type>')&&preview.includes('<text>가 &
 assert.ok(preview.includes('<degree-value>9</degree-value>'));
 assert.equal(JSON.stringify(previewFixture),previewBefore);
 console.log('MIDI staff: compound meter, bar-crossing ties, short final bar and escaped lyrics passed');
+
+
+// Real YIN/segmentation on isolated diagnostic tones: smooth wide vibrato
+// must not create false attacks, but intentional trills and semitone changes remain.
+(async()=>{
+  const c=vm.createContext({setTimeout});
+  vm.runInNewContext(fs.readFileSync('dsp.js','utf8')+'\nglobalThis.api=DSP;',c);
+  const D=c.api,sr=11025,hop=128;
+  const fixtures=[
+    {name:'wide vibrato',seq:[[.15,1.7,57]],v:t=>1.1*Math.sin(2*Math.PI*5.3*t)},
+    {name:'two vibrato notes',seq:[[.1,.87,52],[.91,1.8,59]],v:t=>1.1*Math.sin(2*Math.PI*6*t)},
+    {name:'vibrato at tail',seq:[[.1,1.8,60]],v:t=>t>.45?1.1*Math.sin(2*Math.PI*5.3*(t-.45)):0},
+    {name:'low vibrato',seq:[[.12,1.8,45]],v:t=>1.15*Math.sin(2*Math.PI*4.4*t)},
+    {name:'fast vibrato',seq:[[.12,1.8,64]],v:t=>1.2*Math.sin(2*Math.PI*7*t)},
+    {name:'detuned vibrato',seq:[[.12,1.8,57]],v:t=>.22+1.1*Math.sin(2*Math.PI*5.3*t)},
+    {name:'legato vibrato semitone',seq:[[.10,.91,57],[.91,1.8,58]],v:t=>1.07*Math.sin(2*Math.PI*5.3*t)},
+    {name:'intentional trill',seq:Array.from({length:14},(_,i)=>[.15+i*.105,.15+(i+1)*.105,57+(i%2)*2])},
+    {name:'intentional half-step alternation',seq:Array.from({length:12},(_,i)=>[.15+i*.12,.15+(i+1)*.12,57+(i%2)])},
+    {name:'same-pitch reattack',seq:[[.1,.34,57],[.36,.60,57],[.62,.86,57],[.88,1.3,57]]},
+  ];
+  let count=0;
+  for(const {name,seq,v=()=>0} of fixtures){
+    const x=new Float32Array(sr*2);
+    for(const [a,b,p]of seq){let phase=0;for(let i=Math.ceil(a*sr);i<Math.round(b*sr);i++){
+      const t=i/sr-a;phase+=2*Math.PI*440*2**((p-69+v(t))/12)/sr;
+      const env=Math.max(0,Math.min(1,t/.008,(b-i/sr)/.008));
+      x[i]=.4*env*(Math.sin(phase)+.2*Math.sin(2*phase)+.04*Math.sin(3*phase));
+    }}
+    const P=await D.yinPitch(x,sr,hop,null,{centered:true,fmin:55});
+    const before=JSON.stringify([...P.f0]);
+    const notes=D.segmentNotes(P,{preserve:true,gate:.045}).notes;
+    assert.equal(JSON.stringify(notes.map(n=>n.pitch)),JSON.stringify(seq.map(n=>n[2])),name);
+    assert.ok(notes.every((n,i)=>Math.abs(n.on-seq[i][0])<=.06&&Math.abs(n.off-seq[i][1])<=.06&&(!i||notes[i-1].off<=n.on)),name+' timing');
+    assert.equal(JSON.stringify([...P.f0]),before,name+' raw contour unchanged');
+    count+=seq.length;
+  }
+  console.log('Wide vibrato vs intentional trill: '+count+' exact pitch/onset/offset diagnostic notes passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

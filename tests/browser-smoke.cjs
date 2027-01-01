@@ -42,7 +42,7 @@ const fs=require('node:fs');
     // between notes of the same pitch are still separate attacks.
     const contourQuality=await page.evaluate(async()=>{
       const sr=11025,hop=128;
-      const fixtures=[[[.1,.75,57,.55],[.9,1.65,62,.65]],[[.1,.45,57,0],[.47,.8,57,0],[.83,1.15,57,0],[1.2,1.6,57,0]]];
+      const fixtures=[[[.1,.75,57,.55],[.9,1.65,62,.65]],[[.1,.45,57,0],[.47,.8,57,0],[.83,1.15,57,0],[1.2,1.6,57,0]],[[.15,1.7,57,1.1]],Array.from({length:14},(_,i)=>[.15+i*.105,.15+(i+1)*.105,57+(i%2)*2,0])];
       const result=[];
       for(const seq of fixtures){
         const x=new Float32Array(2*sr);
@@ -60,7 +60,7 @@ const fs=require('node:fs');
       }
       return result;
     });
-    assert.deepEqual(contourQuality,[{pitches:[57,62],timing:true},{pitches:[57,57,57,57],timing:true}]);
+    assert.deepEqual(contourQuality,[{pitches:[57,62],timing:true},{pitches:[57,57,57,57],timing:true},{pitches:[57],timing:true},{pitches:Array.from({length:14},(_,i)=>57+(i%2)*2),timing:true}]);
     const rhythmEdges=await page.evaluate(()=>{
       const g=DSP.makeGrid([.4,.8,1.2,2,2.8]);
       const quiet=DSP.tempoFine(new Float32Array(10),43.066);
