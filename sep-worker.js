@@ -85,23 +85,40 @@ function transitionWeight(seg) {
   return w;
 }
 async function getModel(url, mb) {
+  if (url.startsWith('blob:')) {
+    const local = await fetch(url);
+    if (!local.ok) throw new Error('모델 내려받기 실패 (선택한 파일을 다시 확인하세요)');
+    return local.arrayBuffer();
+  }
   let cache = null; try { cache = await caches.open(CACHE); } catch { }
-  if (cache) { const hit = await cache.match(url); if (hit) { post({ type: 'stage', stage: 'cached' }); return await hit.arrayBuffer(); } }
+  if (cache) {
+    try {
+      const hit = await cache.match(url);
+      if (hit) {
+        const data = await hit.arrayBuffer();
+        if (data.byteLength >= mb * 980000 && new Uint8Array(data)[0] === 8) {
+          post({ type: 'stage', stage: 'cached' });
+          return data;
+        }
+        await cache.delete(url);
+      }
+    } catch { cache = null; }
+  }
   let parts = [], got = 0, lastErr = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     parts = []; got = 0;
     try {
       const r = await fetch(url, { mode: 'cors' });
       if (!r.ok) throw new Error('모델 내려받기 실패 (HTTP ' + r.status + ')');
-      const total = +r.headers.get('content-length') || mb * 1e6;
+      const declared = +r.headers.get('content-length'), total = declared || mb * 1e6;
       const reader = r.body.getReader(); const t0 = performance.now();
       for (; ;) { const { done, value } = await reader.read(); if (done) break;
         parts.push(value); got += value.length;
         post({ type: 'download', loaded: got, total, secs: (performance.now() - t0) / 1000 }); }
-      if (got < total * 0.98) throw new Error('모델 내려받기 실패 (중간에 끊김)');
+      if (got < mb * 980000 || (got < declared && !r.headers.get('content-encoding')) || parts.find(p => p.length)?.[0] !== 8) throw new Error('모델 내려받기 실패 (중간에 끊김)');
       lastErr = null; break;
     } catch (e) { lastErr = e; post({ type: 'log', msg: 'download retry ' + (attempt + 1) + ' ' + e.message });
-      await new Promise(r => setTimeout(r, 2000 * (attempt + 1))); }
+      if (attempt < 2) await new Promise(r => setTimeout(r, 2000 * (attempt + 1))); }
   }
   if (lastErr) throw new Error(/내려받기/.test(lastErr.message) ? lastErr.message : '모델 내려받기 실패 (' + lastErr.message + ')');
   const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
