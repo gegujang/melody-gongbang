@@ -61,6 +61,17 @@ const fs=require('node:fs');
       return result;
     });
     assert.deepEqual(contourQuality,[{pitches:[57,62],timing:true},{pitches:[57,57,57,57],timing:true},{pitches:[57],timing:true},{pitches:Array.from({length:14},(_,i)=>57+(i%2)*2),timing:true}]);
+    const quietVoice=await page.evaluate(async()=>{
+      const sr=11025,seq=[[.1,.5,57,.6],[.55,.9,60,.015],[1,1.5,62,.6]],x=new Float32Array(sr*2);
+      for(const [a,b,p,amp] of seq){let phase=0;for(let i=Math.ceil(a*sr);i<Math.round(b*sr);i++){
+        phase+=2*Math.PI*440*2**((p-69)/12)/sr;
+        const t=i/sr-a; x[i]=amp*Math.min(1,t/.008,(b-i/sr)/.008)*(Math.sin(phase)+.2*Math.sin(2*phase)+.04*Math.sin(3*phase));
+      }}
+      const P=await DSP.yinPitch(x,sr,128,null,{centered:true,fmin:55});
+      const detect=opts=>DSP.segmentNotes(P,{preserve:true,gate:.045,...opts}).notes.map(n=>n.pitch);
+      return {normal:detect({}),clean:detect({recoverQuiet:true}),mixed:detect({recoverQuiet:true,vad:.2})};
+    });
+    assert.deepEqual(quietVoice,{normal:[57,62],clean:[57,60,62],mixed:[57,62]});
     const rhythmEdges=await page.evaluate(()=>{
       const g=DSP.makeGrid([.4,.8,1.2,2,2.8]);
       const quiet=DSP.tempoFine(new Float32Array(10),43.066);
