@@ -1,8 +1,8 @@
 {
-  "version": 2026122908,
+  "version": 2027010101,
   "files": {
-    "ace-studio/voice.html": "fb1ffb194e08a75ca8646bed0e4ae220e68fab8778a68c617de27f8f9339ad6a",
-    "ace-studio/voice.js": "14231f5217e8af7ff51f182e5cb986f9c3f70068b85871647df9d57e86d47cab",
+    "ace-studio/voice.html": "3d3b989868d1c330d9dbb2fe558c8a6d951e17e1dd1caf0f120c79769520d401",
+    "ace-studio/voice.js": "aad9d57a25e7d75acde64d026cb64ca5a70a218d28d6b64d265cad581034b2a9",
     "ace-studio/local_bridge.py": "053493b45d51db0d327b43046df1432cc1f2c4e24c75887b281ccc1b3af6906e",
     "ace-studio/start-windows-cpu.bat": "340480bec7204ce7c12fb98e5335b6ef74cd43a7f7952c4d75db6fc602fb065e",
     "ace-studio/start-windows.bat": "463c56edb5b892bee92786d72d6b2b9b3ac31b2111a2b5bd80dfd3b9bf1adaaf",
@@ -13,7 +13,7 @@
     "ace-studio/timeline.js": "c6c1d4031964c4122b95ee4a5d2862cfac180daddba7304a5aadde7a9823a267",
     "ace-studio/production.js": "784c5e58915d48450409ad3027c271c4949df0c60f538b036c0431eeb7292441",
     "ace-studio/pc_install.py": "9b0375ecc8bf48a39b690a90cc3afe9910b6bf8237ff58898c7609d623be4bce",
-    "ace-studio/index.html": "dc98ffc2f24d166e047100aadfc0bb114283a486082c3d4db348f58a1f5bd7b1",
+    "ace-studio/index.html": "0010a26cdb0ed6023bee66769d63345639a696799894d4376cc545c525fe1971",
     "ace-studio/pro.js": "6360c4454675ac49dd0b800e35e966a1079fd7471a6424ca39c4371293634c2e",
     "synth.js": "c7343efc15491c28ed0023e73f38d42058b0dfd9f15a4b62c139d0c4349d0bf6",
     "score.js": "901730e2d3392b0a87b5aa23de57b21566d310edcd449a561ab7d0e05924b768",
@@ -23,6 +23,6 @@
     "ace-studio/training.py": "58868727709b6cbcf7a59af6c9885edcf4981f13bca6f5e543aceb75da663c0d",
     "ace-studio/cloud.js": "b824ef25cc1764d02c2393bd4e43f694887aa95620960aad15d5ebaaa169ed8d",
     "dsp.js": "4c9a2559887d4c245c21ea8a3953c7f44008a7da7a628d4dd1920bcd918da962",
-    "ace-studio/studio.js": "3f3f610ad207c84ae1aceadcf0be89711ee8385dc4d6e32564691cca829405b4"
+    "ace-studio/studio.js": "3d2f89b0d4c9926aa8406f9a793b2144c0149088e48c165259f8487c4a7c5b27"
   }
 }
