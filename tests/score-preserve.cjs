@@ -321,3 +321,49 @@ console.log('MIDI staff: compound meter, bar-crossing ties, short final bar and 
   }
   console.log('Quiet vocal diagnostic notes: '+matchedBefore+'/'+expected+' before, '+matchedAfter+'/'+expected+' after; noise/bleed and short artifact fixtures passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+
+// Compare measured YIN periods, not a blanket octave-folding heuristic.
+// An actual octave leap has a valid short period and must stay intact.
+(async()=>{
+  const c=vm.createContext({setTimeout});
+  vm.runInNewContext(fs.readFileSync('dsp.js','utf8')+'\nglobalThis.api=DSP;',c);
+  const D=c.api,sr=11025;
+  const fixtures=[
+    {name:'harmonic dip',seq:[[.15,1.7,57]],dip:[.65,.75,.015]},
+    {name:'very weak fundamental dip',seq:[[.15,1.7,57]],dip:[.65,.75,.004]},
+    {name:'low voice harmonic dip',seq:[[.15,1.7,45]],dip:[.65,.79,.015]},
+    {name:'real short octave',seq:[[.15,.8,57],[.8,.9,69],[.9,1.7,57]]},
+    {name:'real octave',seq:[[.15,.75,57],[.75,1,69],[1,1.7,57]]},
+    {name:'real short lower octave',seq:[[.15,.8,57],[.8,.91,45],[.91,1.7,57]]},
+    {name:'successive real octaves',seq:[[.15,.8,57],[.8,.91,69],[.91,1.02,57],[1.02,1.7,69]]},
+    {name:'chromatic notes',seq:[[.15,.8,57],[.8,.91,58],[.91,1.7,57]]},
+    {name:'silence separates pitches',seq:[[.15,.65,57],[.78,.9,69],[1.03,1.7,57]]}
+  ];
+  let matchedBefore=0,matchedAfter=0,expected=0;
+  for(const {name,seq,dip} of fixtures){
+    const x=new Float32Array(sr*2);
+    for(const [a,b,p]of seq){let phase=0;for(let i=Math.ceil(a*sr);i<Math.round(b*sr);i++){
+      const t=i/sr-a;phase+=2*Math.PI*440*2**((p-69)/12)/sr;
+      const fund=dip&&t>dip[0]&&t<dip[1]?dip[2]:1;
+      const env=Math.max(0,Math.min(1,t/.008,(b-i/sr)/.008));
+      x[i]=.4*env*(fund*Math.sin(phase)+.2*Math.sin(2*phase)+.04*Math.sin(3*phase));
+    }}
+    const P=await D.yinPitch(x,sr,128,null,{centered:true,fmin:55,octaveEvidence:true});
+    const raw=JSON.stringify([...P.f0]), hints=JSON.stringify([...P.octaveHint]);
+    const old=D.segmentNotes(P,{preserve:true,gate:.045}).notes;
+    const notes=D.segmentNotes(P,{preserve:true,gate:.045,octaveEvidence:true}).notes;
+    const mixed=D.segmentNotes(P,{preserve:true,gate:.045,octaveEvidence:true,vad:.2}).notes;
+    assert.equal(JSON.stringify(mixed),JSON.stringify(old),name+' mixed gate unchanged');
+    assert.equal(JSON.stringify(notes.map(n=>n.pitch)),JSON.stringify(seq.map(n=>n[2])),name);
+    assert.equal(JSON.stringify([...P.f0]),raw,name+' raw F0 unchanged');
+    assert.equal(JSON.stringify([...P.octaveHint]),hints,name+' evidence unchanged');
+    if(dip)assert.equal(notes.length,1,name+' no false attack');
+    const count=ns=>{let next=0,matched=0;for(const [a,b,p] of seq){
+      const j=ns.findIndex((n,i)=>i>=next&&n.pitch===p&&Math.abs(n.on-a)<=.06&&Math.abs(n.off-b)<=.06);
+      if(j>=0){matched++;next=j+1;}}return matched;};
+    assert.equal(count(notes),seq.length,name+' timing');
+    expected+=seq.length;matchedBefore+=count(old);matchedAfter+=count(notes);
+  }
+  console.log('Octave evidence diagnostic notes: '+matchedBefore+'/'+expected+' before, '+matchedAfter+'/'+expected+' after; real octave jumps and silence retained');
+})().catch(e=>{console.error(e);process.exitCode=1});

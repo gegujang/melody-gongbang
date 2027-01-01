@@ -381,6 +381,7 @@ const DSP = (() => {
     }
     const f0 = new Float32Array(Math.max(0, nf)), conf = new Float32Array(Math.max(0, nf)), rms = new Float32Array(Math.max(0, nf));
     const d = new Float32Array(tauMax + 1);
+    const octaveHint = P.octaveEvidence ? new Float32Array(nf) : null;
     for (let f = 0; f < nf; f++) {
       const o = f * hop;
       let e = 0; for (let i = 0; i < W; i++) e += x[o + i] * x[o + i]; rms[f] = Math.sqrt(e / W);
@@ -398,9 +399,24 @@ const DSP = (() => {
       const a = d[best - 1], b = d[best], c = d[best + 1] ?? b; const den = a - 2 * b + c;
       const t = best + (den !== 0 ? 0.5 * (a - c) / den : 0);
       f0[f] = sr / t; conf[f] = 1 - b;
+      // A strong even harmonic can make half the fundamental period
+      // appear acceptable. Retain a competing double-period minimum, but
+      // don't select it here: actual octave leaps also have double periods.
+      if (octaveHint && 2*t <= tauMax) {
+        const radius=Math.max(2,Math.ceil(2*t*.035));
+        let alt=-1;
+        for(let z=Math.max(tauMin+1,Math.round(2*t)-radius);z<=Math.min(tauMax-1,Math.round(2*t)+radius);z++)
+          if(d[z]<=d[z-1]&&d[z]<=d[z+1]&&(alt<0||d[z]<d[alt]))alt=z;
+        if(alt>0&&b-d[alt]>.045&&d[alt]<.55*b&&d[alt]<.12){
+          const den=d[alt-1]-2*d[alt]+d[alt+1];
+          const at=alt+(den? .5*(d[alt-1]-d[alt+1])/den:0);
+          if(Math.abs(at/(2*t)-1)<.035)octaveHint[f]=sr/at;
+        }
+      }
+
     }
     onp && onp(1);
-    return { f0, conf, rms, hop, sr, centered, duration };
+    return { f0, conf, rms, hop, sr, centered, duration, ...(octaveHint ? {octaveHint} : {}) };
   }
   function highpass(x, sr, fc) { // 2nd-order Butterworth, in place
     const w = Math.tan(Math.PI * fc / sr), q = Math.SQRT1_2, n = 1 / (1 + w / q + w * w);
@@ -442,6 +458,40 @@ const DSP = (() => {
     }
   }
 
+  // Only an isolated short upper-octave island, supported by the original
+  // YIN double-period evidence AND stable lower neighbours, is corrected.
+  // Never bridge silence or change the measured F0 array.
+  function recoverOctaveIslands(m,P,fps){
+    if(!P.octaveHint)return null;
+    const n=m.length, guard=new Uint8Array(n), span=Math.max(3,Math.round(.07*fps));
+    const maxLen=Math.max(3,Math.round(.18*fps)), pad=Math.max(2,Math.round(.055*fps));
+    const stable=(a,b,ref)=>{let count=0;for(let j=a;j<b;j++)if(m[j]&&Math.abs(m[j]-ref)<.8)count++;return count>=span-1;};
+    for(let a=span;a<n-span;){
+      if(!m[a]){a++;continue;}
+      let l=a-1;if(!m[l])l--; // tolerate only a single uncertain frame
+      if(l<span-1||!m[l]||Math.abs(m[a]-m[l]-12)>.8){a++;continue;}
+      const ref=median(m.slice(l-span+1,l+1));
+      if(!ref||!stable(l-span+1,l+1,ref)||Math.abs(m[a]-ref-12)>.8){a++;continue;}
+      let b=a+1;while(b<n&&m[b]&&Math.abs(m[b]-ref-12)<.8)b++;
+      let r=b;if(!m[r])r++;
+      if(b-a>=3&&b-a<=maxLen&&r+span<=n&&m[r]&&Math.abs(m[r]-ref)<.8&&stable(r,r+span,ref)){
+        let votes=0;
+        for(let j=a;j<b;j++){
+          const alt=P.octaveHint[j]?69+12*Math.log2(P.octaveHint[j]/440):0;
+          if(alt&&Math.abs(alt-ref)<.8)votes++;
+        }
+        if(votes>=3&&votes/(b-a)>=.7){
+          for(let j=a;j<b;j++)m[j]-=12;
+          // A harmonic balance change may also lower the measured RMS.
+          // Don't introduce a re-attack for that same evidenced island.
+          guard.fill(1,Math.max(0,a-pad),Math.min(n,b+pad));
+        }
+      }
+      a=b;
+    }
+    return guard;
+  }
+
   // segment f0 into notes (seconds)
   function segmentNotes(P, opts = {}) {
     const { f0, conf, rms, hop, sr } = P, fps = sr / hop, N = f0.length;
@@ -452,6 +502,7 @@ const DSP = (() => {
     const actAt = i => { if (!A || !vad) return 1; const t = (i * hop + (P.centered ? 0 : 256)) / sr; const k = Math.round((t - A.off) * A.fps); return A.v[Math.max(0, Math.min(A.v.length - 1, k))]; };
     for (let i = 0; i < N; i++) m[i] = (f0[i] >= (opts.preserve ? 55 : 65) && f0[i] < 1100 && conf[i] > 0.6 && rms[i] > gate && actAt(i) >= vad) ? 69 + 12 * Math.log2(f0[i] / 440) : 0;
     if(opts.preserve && opts.recoverQuiet && !vad && gate>0)recoverQuietPitch(m,P,gate,fps);
+    const octaveGuard=opts.preserve&&opts.octaveEvidence&&!vad?recoverOctaveIslands(m,P,fps):null;
     // tuning offset
     const fr = []; for (const v of m) if (v) fr.push(v - Math.round(v));
     let tune = 0; if (fr.length) { let bs = 1e9; for (let t = -0.5; t < 0.5; t += 0.02) { let s = 0; for (const v of fr) { let d = v - t; d -= Math.round(d); s += d * d; } if (s < bs) { bs = s; tune = t; } } }
@@ -460,7 +511,7 @@ const DSP = (() => {
       // Broad vibrato can cluster near half-semitones; don't interpret that
       // weak circular concentration as a global detuning correction.
       if (Math.hypot(cx, cy) < 0.65 * fr.length) tune = 0;
-      return { notes: segmentPreserved(m, rms, fps, tune, P.duration), tune };
+      return { notes: segmentPreserved(m, rms, fps, tune, P.duration, octaveGuard), tune };
     }
     // median smoothing (기본 ±3프레임; 2.1단계 AI 보컬은 ±0.06초 — 41곡 시험에서 약간 나음)
     const sw = opts.smooth ? Math.max(1, Math.round(opts.smooth * fps)) : 3;
@@ -560,7 +611,7 @@ const DSP = (() => {
 
   // Preservation mode: do not glue adjacent syllables, erase short
   // chromatic notes, or fill measured silence. Only smooth within a voiced run.
-  function segmentPreserved(m, rms, fps, tune, duration) {
+  function segmentPreserved(m, rms, fps, tune, duration, octaveGuard) {
     m = vibratoCenters(m, fps);
     const N = m.length, sm = new Float32Array(N), notes = [];
     for (let i = 0; i < N; i++) {
@@ -608,7 +659,7 @@ const DSP = (() => {
           && rms[i] < .68 * Math.min(rms[i - valleyK], rms[i + valleyK])
           && sm[i - valleyK] && sm[i + valleyK]
           && Math.abs(sm[i - valleyK] - ref) < .7 && Math.abs(sm[i + valleyK] - ref) < .7;
-        if (jump || rise || valley) close();
+        if (jump || (!octaveGuard?.[i] && (rise || valley))) close();
       }
       if (!cur) cur = { s: i, e: i + 1, p: [sm[i]] };
       else { cur.e = i + 1; cur.p.push(sm[i]); }

@@ -502,8 +502,8 @@ const App = (() => {
     const MP = stems ? (opts.melodyP || { yin: {}, seg: SEG_CLEAN }) : useSimple ? { yin: { fmin: 80, fmax: 800 }, seg: { gate: 0.12, vad: 0.2, range: 12 } } : { yin: {}, seg: SEG_CLEAN };
     const preserve = opts.pitchMode === 'preserve';
     if (preserve) {
-      MP.yin = { ...MP.yin, fmin: 55, centered: true };
-      MP.seg = { preserve: true, gate: useSimple ? 0.12 : 0.045, vad: useSimple ? 0.2 : 0, recoverQuiet: !useSimple };
+      MP.yin = { ...MP.yin, fmin: 55, centered: true, octaveEvidence: !useSimple };
+      MP.seg = { preserve: true, gate: useSimple ? 0.12 : 0.045, vad: useSimple ? 0.2 : 0, recoverQuiet: !useSimple, octaveEvidence: !useSimple };
       if (useSimple) warn('w1', '원곡 보존 모드에서도 간이 보컬 분리는 반주 음을 멜로디로 인식할 수 있어요. 가능하면 AI 분리 또는 목소리만 올려 주세요.', true);
     }
     const PT = await DSP.yinPitch(v11, 11025, 128, f => P('멜로디 음높이 찾기', sub('pit', f)), MP.yin); mark('pitch');
