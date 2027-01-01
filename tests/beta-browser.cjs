@@ -26,7 +26,16 @@ module.exports=async browser=>{
   checkRelease();
   const p=await browser.newPage({serviceWorkers:'block',viewport:{width:1200,height:850}});
   const errors=[];
-  p.on('pageerror',e=>errors.push(e.stack||e.message));
+  let testingSandboxedHandoff=false;
+  p.on('pageerror',e=>{
+    // Playwright's serviceWorkers:'block' init script reads navigator.serviceWorker
+    // in every frame, including the intentionally opaque classic editor.
+    // Ignore only this exact harness exception during the ACE handoff navigation.
+    if(testingSandboxedHandoff&&e.name==='SecurityError'&&
+      e.message==="Failed to read the 'serviceWorker' property from 'Navigator': Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag."&&
+      /at <anonymous>:8:15/.test(e.stack||'')) return;
+    errors.push(e.stack||e.message);
+  });
   p.setDefaultTimeout(10000);
   await p.route('**/*',async r=>{
     const url=r.request().url();
@@ -90,6 +99,7 @@ module.exports=async browser=>{
     console.log('PASS husky WAV render, aligned A/B with vocal delay and reset');
     // Two saved local records ensure the direct handoff loads the exact
     // chosen song, not the newest item in the shared browser library.
+    testingSandboxedHandoff=true;
     await p.goto(base+'ace-studio/index.html');
     await p.waitForFunction(()=>document.querySelector('#libraryStatus').textContent.includes('저장됨'));
     await p.evaluate(async encoded=>{
@@ -107,6 +117,7 @@ module.exports=async browser=>{
     await p.waitForFunction(()=>document.querySelector('#shared-msg')?.textContent.includes('선택한 곡'));
     const handoff=await p.evaluate(()=>({title:document.querySelector('#o1title').value,lyrics:document.querySelector('#o1lyrtext').value,player:document.querySelector('#o3lyrtext').value,audio:document.querySelector('#f1').files[0]?.name,mode:document.querySelector('#o1pitchMode').value,query:location.search,marker:sessionStorage.getItem('mg-score-handoff')}));
     assert.deepEqual(handoff,{title:'선택한 곡',lyrics:'[Verse]\n원래 가사',player:'[Verse]\n원래 가사',audio:'선택한 곡.wav',mode:'preserve',query:'',marker:null});
+    testingSandboxedHandoff=false;
     console.log('PASS one-click web composition-to-score handoff with local audio and original lyrics');
     for(const path of ['deployment/home.html','']){
       await p.goto(base+path);
