@@ -112,15 +112,20 @@ const Lyrics = (() => {
       let skip = 0; // Whisper 가 지어낸 [설명]·(설명)·♪ 같은 것은 버림
       for (const c of (out.chunks || [])) {
         const raw = typeof c.text === 'string' ? c.text : '';
-        const opens = (raw.match(/[\[(（【]/g) || []).length, closes = (raw.match(/[\])）】]/g) || []).length;
-        if (skip > 0 || opens > 0) { skip += opens - closes; if (skip < 0) skip = 0; continue; }
-        if (/[♪♫]/.test(raw)) continue;
+        // 같은 토큰에 붙은 실제 가사는 남기고 설명과 음표만 제거한다.
+        let sung = '';
+        for (const ch of raw) {
+          if ('[(（【'.includes(ch)) { skip++; continue; }
+          if ('])）】'.includes(ch)) { skip = Math.max(0, skip - 1); continue; }
+          if (!skip && !'♪♫'.includes(ch)) sung += ch;
+        }
+        const w = sung.trim().normalize('NFC');
+        if (!w) continue;
         if (!Array.isArray(c.timestamp) || !Number.isFinite(c.timestamp[0])) continue;
         const start = c.timestamp[0];
         if (start < 0 || start >= ce - cs) continue;
         const end = Number.isFinite(c.timestamp[1]) ? c.timestamp[1] : start + 0.3;
         const a = cs + start, b = Math.min(ce, cs + Math.max(start + 0.05, end));
-        const w = c.text.trim(); if (!w) continue;
         if (words.length && words[words.length - 1].text === w && Math.abs(words[words.length - 1].t0 - a) < 0.04) continue; // only duplicate timestamps, not sung repetitions
         words.push({ text: w, t0: a, t1: b });
       }
