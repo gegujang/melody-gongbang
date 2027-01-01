@@ -24,6 +24,13 @@ const fs=require('node:fs');
       return {placed,lyric:notes.map(n=>n.lyric||'-').join(''),xmlLyrics:[...doc.querySelectorAll('lyric text')].map(n=>n.textContent).join(''),xmlError:!!doc.querySelector('parsererror')};
     });
     assert.deepEqual(lyricTiming,{placed:2,lyric:'-가나-',xmlLyrics:'가나',xmlError:false});
+    const typedTiming = await page.evaluate(() => {
+      const parsed=Form.parseLyrics('[전주]\n[Verse1]\n가나 다 라마');
+      const asr=[{s:'가',t0:1,t1:1.03},{s:'나',t0:1.04,t1:1.06},{s:'라',t0:1.1,t1:1.13},{s:'마',t0:1.15,t1:1.2}];
+      const timed=Form.timeUnits(parsed.units,asr,[[1,1.2]],{dur:2});
+      return {intro:parsed.sections[0].kind,text:timed.units.map(u=>u.s).join(''),anchored:timed.anchored,anchor:timed.units[3].t0,valid:timed.units.every((u,i)=>u.t1>=u.t0&&(!i||u.t0>=timed.units[i-1].t0))};
+    });
+    assert.deepEqual(typedTiming,{intro:'intro',text:'가나다라마',anchored:4,anchor:1.1,valid:true});
     for (const id of ['t2','t3','t4','t1']) {
       await page.locator('nav button[data-tab="'+id+'"]').click();
       assert.equal(await page.locator('section#'+id).evaluate(e=>e.classList.contains('on')),true);
