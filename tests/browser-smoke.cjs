@@ -24,6 +24,13 @@ const fs=require('node:fs');
       return {placed,lyric:notes.map(n=>n.lyric||'-').join(''),xmlLyrics:[...doc.querySelectorAll('lyric text')].map(n=>n.textContent).join(''),xmlError:!!doc.querySelector('parsererror')};
     });
     assert.deepEqual(lyricTiming,{placed:2,lyric:'-가나-',xmlLyrics:'가나',xmlError:false});
+    const lyricSeam=await page.evaluate(()=>{
+      const windows=Lyrics.recognitionWindows(new Float32Array(60*16000),16000,true);
+      const a=Lyrics.timedCandidates([{text:'경계',timestamp:[27.8,28.15]}],windows[0],0);
+      const b=Lyrics.timedCandidates([{text:'경계',timestamp:[.82,1.16]},{text:'[음악]',timestamp:[1.2,1.3]},{text:'(가)',timestamp:[1.4,1.5]},{text:'가',timestamp:[1.6,1.7]}],windows[1],1);
+      return {windows:windows.map(w=>[w.start,w.end,w.readStart,w.readEnd]),words:Lyrics.mergeTimedCandidates([...a,...b]).map(w=>w.text)};
+    });
+    assert.deepEqual(lyricSeam,{windows:[[0,28,0,29],[28,56,27,57],[56,60,55,60]],words:['경계','가','가']});
     const typedTiming = await page.evaluate(() => {
       const parsed=Form.parseLyrics('[전주]\n[Verse1]\n가나 다 라마');
       const asr=[{s:'가',t0:1,t1:1.03},{s:'나',t0:1.04,t1:1.06},{s:'라',t0:1.1,t1:1.13},{s:'마',t0:1.15,t1:1.2}];

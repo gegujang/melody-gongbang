@@ -90,14 +90,69 @@ const Lyrics = (() => {
     if (cur) chunks.push(cur);
     return chunks;
   }
+  // Reserve up to one second of context on both sides without exceeding
+  // Whisper's 30-second input. Each core remains the authoritative interval.
+  function recognitionWindows(audio, sr, fixed = false) {
+    if (!audio.length || !Number.isFinite(sr) || sr <= 0) return [];
+    const duration = audio.length / sr;
+    const cores = fixed ? Array.from({length: Math.ceil(duration / 28)}, (_, i) => [i * 28, Math.min(duration, (i + 1) * 28)]) : vocalChunks(audio, sr);
+    return cores.map(([start, end]) => ({ start, end, readStart: Math.max(0, start - 1), readEnd: Math.min(duration, end + 1) }));
+  }
+  // Only discard explicit non-lyric cues, not sung parentheticals or a
+  // fragment following an unmatched bracket. Cues can span ASR tokens.
+  function cleanAsrTokens(chunks) {
+    const raw = chunks.map(c => typeof c.text === 'string' ? c.text : '');
+    const joined = raw.join(''), chars = joined.split('');
+    const cue = /^(?:music|instrumental|applause|clapping|silence|noise|laughter|singing|background music|음악|배경 음악|배경음악|연주|전주|간주|후주|박수|웃음|침묵|소음|노래|허밍)$/i;
+    for (const m of joined.matchAll(/\[[^\[\]\n]{0,64}\]|\([^()\n]{0,64}\)|（[^（）\n]{0,64}）|【[^【】\n]{0,64}】/g)) {
+      if (cue.test(m[0].slice(1,-1).trim().replace(/\s+/g,' '))) chars.fill('', m.index, m.index + m[0].length);
+    }
+    let pos = 0;
+    return raw.map(t => {
+      const text = chars.slice(pos, pos + t.length).join('').replace(/[\[\]()（）【】♪♫]/g,'').trim().normalize('NFC');
+      pos += t.length; return text;
+    });
+  }
+  function timedCandidates(chunks, window, index) {
+    const text = cleanAsrTokens(chunks), result = [];
+    const {start,end,readStart,readEnd} = window, len = readEnd - readStart;
+    for (let i=0; i<chunks.length; i++) {
+      const c = chunks[i], w = text[i];
+      if (!w || !Array.isArray(c.timestamp) || !Number.isFinite(c.timestamp[0])) continue;
+      const t = c.timestamp[0];
+      if (t < 0 || t >= len) continue; // don't accept words in artificial padding
+      const last = Number.isFinite(c.timestamp[1]) ? c.timestamp[1] : t + .3;
+      const t0 = readStart + t, t1 = Math.min(readEnd, readStart + Math.max(t + .05, last));
+      const mid = (t0 + t1) / 2;
+      const owned = mid >= start && mid < end;
+      const crosses = t0 < end && t1 > start;
+      if (owned || crosses) result.push({text:w,t0,t1,owned,index});
+    }
+    return result;
+  }
+  function mergeTimedCandidates(candidates) {
+    const order = (a,b) => a.t0 - b.t0 || a.t1 - b.t1;
+    const overlap = (a,b) => Math.max(0, Math.min(a.t1,b.t1)-Math.max(a.t0,b.t0));
+    const ratio = (a,b) => overlap(a,b)/Math.max(.001,Math.min(a.t1-a.t0,b.t1-b.t0));
+    const unique = [];
+    // Prefer the core reading. Rescue a boundary-crossing word only if
+    // no core word already covers it; never duplicate a nearby occurrence.
+    for (const c of candidates.filter(c=>c.owned).sort(order).concat(candidates.filter(c=>!c.owned).sort(order))) {
+      const nearby = unique.filter(w=>Math.abs(w.index-c.index)<=1 && w.t0<c.t1+.05 && c.t0<w.t1+.05);
+      const duplicate = nearby.some(w=>w.text===c.text && (Math.abs(w.t0-c.t0)<.04 || (w.index!==c.index && ratio(w,c)>.65 && Math.abs((w.t0+w.t1-c.t0-c.t1)/2)<.25)));
+      if (duplicate || (!c.owned && nearby.some(w=>ratio(w,c)>.25))) continue;
+      unique.push(c);
+    }
+    return unique.sort(order).map(({text,t0,t1})=>({text,t0,t1}));
+  }
   /** audio16k Float32Array -> {words:[{text,t0,t1}], text, model, device} */
   async function transcribe(audio16k, size, onp, opt = {}) {
     if (size === 'auto') size = await suggestAsync();
     let device = 'wasm';
     if (await hasGPU() && size !== 'tiny' && opt.device !== 'wasm') device = 'webgpu';
     if (size === 'turbo' && device !== 'webgpu' && mobile() && !opt.allowTurboCPU) size = 'small'; // 태블릿 CPU에선 메모리 부족 위험
-    const sr = 16000, words = []; let text = '';
-    const chunks = opt.fixed ? Array.from({ length: Math.ceil(audio16k.length / sr / 30) }, (_, i) => [i * 30, Math.min(audio16k.length / sr, (i + 1) * 30)]) : vocalChunks(audio16k, sr);
+    const sr = 16000, candidates = []; let words = [], text = '';
+    const chunks = recognitionWindows(audio16k, sr, opt.fixed);
     if (!chunks.length) {
       onp && onp('가사 듣는 중', 1, '');
       if (!opt.keep) release();
@@ -110,12 +165,12 @@ const Lyrics = (() => {
       console.log('[cham] whisper webgpu fail → wasm', e.message); device = 'wasm'; if (size === 'turbo' && mobile() && !opt.allowTurboCPU) size = 'small';
       asr = await load(size, (f, a, b) => onp && onp('가사 인식 모델 내려받기', f, `${(a / 1e6).toFixed(0)} / ${(b / 1e6).toFixed(0)} MB`), device);
     }
-    const total = chunks.reduce((s, c) => s + c[1] - c[0], 0); let done = 0, failedChunks = 0; const t0 = performance.now();
+    const total = chunks.reduce((s, c) => s + c.end - c.start, 0); let done = 0, failedChunks = 0; const t0 = performance.now();
     for (let i = 0; i < chunks.length; i++) {
-      const [cs, ce] = chunks[i];
+      const win = chunks[i], {start:cs,end:ce,readStart,readEnd} = win;
       const el = (performance.now() - t0) / 1000, eta = done > 0 ? el / done * (total - done) : 0;
       onp && onp(`가사 듣는 중 (${size}${device === 'webgpu' ? ' · 그래픽카드' : ''})`, done / total, `${Math.round(cs)}초 / ${Math.round(audio16k.length / sr)}초` + (eta ? ` · 남은 시간 약 ${eta >= 60 ? Math.floor(eta / 60) + '분 ' : ''}${Math.round(eta % 60)}초` : ''));
-      let seg = audio16k.slice(Math.floor(cs * sr), Math.min(audio16k.length, Math.floor(ce * sr)));
+      let seg = audio16k.slice(Math.round(readStart * sr), Math.min(audio16k.length, Math.round(readEnd * sr)));
       if (!seg.length) { done += ce - cs; continue; }
       // The final fixed-size chunk or an isolated syllable can be shorter
       // than 0.5s. Pad the model input, but keep the real time bounds below.
@@ -126,34 +181,13 @@ const Lyrics = (() => {
         catch (e) { console.log('[cham] asr chunk fail', attempt + 1, e.message); }
       }
       if (!out) { failedChunks++; done += ce - cs; continue; }
-      let skip = 0; // Whisper 가 지어낸 [설명]·(설명)·♪ 같은 것은 버림
-      for (const c of (out.chunks || [])) {
-        const raw = typeof c.text === 'string' ? c.text : '';
-        // 같은 토큰에 붙은 실제 가사는 남기고 설명과 음표만 제거한다.
-        let sung = '';
-        for (const ch of raw) {
-          if ('[(（【'.includes(ch)) { skip++; continue; }
-          if ('])）】'.includes(ch)) { skip = Math.max(0, skip - 1); continue; }
-          if (!skip && !'♪♫'.includes(ch)) sung += ch;
-        }
-        const w = sung.trim().normalize('NFC');
-        if (!w) continue;
-        if (!Array.isArray(c.timestamp) || !Number.isFinite(c.timestamp[0])) continue;
-        const start = c.timestamp[0];
-        if (start < 0 || start >= ce - cs) continue;
-        const end = Number.isFinite(c.timestamp[1]) ? c.timestamp[1] : start + 0.3;
-        const a = cs + start, b = Math.min(ce, cs + Math.max(start + 0.05, end));
-        if (words.length && words[words.length - 1].text === w && Math.abs(words[words.length - 1].t0 - a) < 0.04) continue; // only duplicate timestamps, not sung repetitions
-        words.push({ text: w, t0: a, t1: b });
-      }
+      candidates.push(...timedCandidates(Array.isArray(out.chunks) ? out.chunks : [], win, i));
       done += ce - cs;
     }
     onp && onp('가사 듣는 중', 1, '');
     if (!opt.keep) release(); // 큰 모델은 메모리를 많이 써서 끝나면 내려놓음 (다음엔 캐시에서 다시 불러옴)
-    // "음 음 음" 같은 허밍 받아쓰기(2개 이상 이어진 것)는 버림
-    const filler = w => /^(음+|um+|hm+|mm+|흠+|으음)[.,!?~]*$/i.test(w.text);
-    for (let i = words.length - 1; i >= 0; i--) if (filler(words[i]) && ((i > 0 && filler(words[i - 1])) || (i + 1 < words.length && filler(words[i + 1])))) words[i]._f = 1;
-    for (let i = words.length - 1; i >= 0; i--) if (words[i]._f) words.splice(i, 1);
+    // Repeated sung syllables (including 음/흠) are legitimate lyrics.
+    words = mergeTimedCandidates(candidates);
     text = words.map(w => w.text).join(' ');
     if (failedChunks && !words.length) throw new Error('가사 인식 구간 처리 실패 (' + failedChunks + '개)');
     return { words, text, model: size, device, chunks: chunks.length, failedChunks, secs: (performance.now() - t0) / 1000 };
@@ -179,5 +213,5 @@ const Lyrics = (() => {
     return { size: 'small', device: 'wasm', why: '그래픽카드 가속이 없어 빠른 모델' };
   }
   async function suggestAsync() { return (await autoPlan()).size; }
-  return { MODELS, release, transcribe, lines, suggest, suggestAsync, autoPlan, vocalChunks, hasGPU };
+  return { MODELS, release, transcribe, lines, suggest, suggestAsync, autoPlan, vocalChunks, recognitionWindows, timedCandidates, mergeTimedCandidates, hasGPU };
 })();
