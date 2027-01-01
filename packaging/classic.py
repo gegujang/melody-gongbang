@@ -4,7 +4,8 @@ import re, gzip, base64, sys
 from classic_player import patch_player
 from classic_score import patch_score
 here=Path(__file__).resolve().parent
-root=Path(sys.argv[1]) if len(sys.argv)>1 else here.parent
+args=[arg for arg in sys.argv[1:] if arg!='--check']
+root=Path(args[0]) if args else here.parent
 read=lambda name:(root/name).read_text(encoding='utf8')
 doc=read('index.html').replace('<script src="library-link.js"></script>','')
 doc=re.sub(r'<!-- home-start -->.*?<!-- home-end -->|<!-- home-return -->.*?<!-- /home-return -->','',doc,flags=re.S)
@@ -21,5 +22,13 @@ assert '<script src=' not in doc and 'mg-classic-ready' in doc and 'App.init' in
 bridge=here.parent/'ace-studio/local_bridge.py'
 entry='if __name__ == '+bridge.read_text().rsplit('if __name__ == ',1)[1]
 raw=bridge.read_text().split('# Embedded classic snapshot')[0].split('if __name__ == ')[0].rstrip()
+if '--check' in sys.argv:
+    # Compare uncompressed bytes, not gzip encoding (which can differ by Python/OS).
+    previous=bridge.read_text().split('# Embedded classic snapshot',1)[1].split('if __name__ == ',1)[0]
+    packed=''.join(re.findall(r'b"([A-Za-z0-9+/=]+)"',previous))
+    if gzip.decompress(base64.b64decode(packed))!=doc.encode():
+        raise SystemExit('PC classic snapshot is stale; run python packaging/classic.py and update manifest')
+    print('PC classic snapshot matches current source')
+    sys.exit(0)
 blob=base64.b64encode(gzip.compress(doc.encode(),mtime=0)).decode()
 bridge.write_text(raw+'\n\n# Embedded classic snapshot · regenerate using packaging/classic.py\nCLASSIC = (\n'+''.join('    b"'+blob[i:i+120]+'"\n' for i in range(0,len(blob),120))+')\n\n'+entry)

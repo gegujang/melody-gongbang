@@ -31,6 +31,7 @@ jobs:
 
       - run: node --check ace-studio/voice.js && node ace-studio/test-voice.cjs
       - run: python3 ace-studio/tests/test_voice_bridge.py
+      - run: python3 packaging/classic.py --check
 
       - run: node ace-studio/tests/studio-flow.test.cjs
 

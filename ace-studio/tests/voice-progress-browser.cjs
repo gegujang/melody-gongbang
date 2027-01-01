@@ -56,6 +56,8 @@ module.exports=async browser=>{
     const classic=(await p.locator('#classic-frame').elementHandle());
     const classicDoc=await classic.contentFrame();
     assert(classicDoc);
+    assert.equal(await classicDoc.locator('#o1pitchMode').inputValue(),'preserve');
+    assert.equal(await classicDoc.evaluate(()=>typeof DSP.detectChords==='function'&&typeof window.__cham.dbg.musicEnd==='function'),true,'PC embeds current chord and score engines');
     // Playwright waitForFunction evaluates a string in the sandbox, which is
     // intentionally forbidden by CSP. Poll direct DevTools evaluations instead.
     async function pollClassic(predicate, timeout=15000){

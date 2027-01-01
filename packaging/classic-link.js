@@ -3,7 +3,8 @@ window.addEventListener('DOMContentLoaded',()=>{
   const $=id=>document.getElementById(id);
   if(!window.__cham?.ready)return;
   $('firstUse').style.display='none';
-  $('envNote').textContent='PC 연동 · 간이 분리와 입력 가사를 사용합니다. 악보 미리보기에는 인터넷이 필요합니다.';
+  $('envNote').textContent='PC 연동 · 원곡 보존 모드, 간이 분리와 입력 가사를 사용합니다. 필요하면 음정 보정 방식을 변경하세요.';
+  $('o1pitchMode').value='preserve';
   $('o1sep').value='simple';$('o1sep').disabled=true;
   $('o3sep').checked=false;$('o3sep').disabled=true;
   for(const id of ['o1lyr','o3lyr']){$(id).value='none';$(id).disabled=true;}
