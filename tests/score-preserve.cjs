@@ -127,3 +127,46 @@ const repeated=[{on:0,off:.3,pitch:60},{on:.4,off:.7,pitch:60}];
 assert.equal(ctx.api.alignSyllables(repeated,[{s:'가',t0:0,t1:.28},{s:'가',t0:.39,t1:.68}]),2);
 assert.equal(repeated.map(n=>n.lyric).join(''),'가가');
 console.log('Interval-aware Korean lyric alignment, bilingual tokens and silent gaps passed');
+
+// Exercise the real lyric chunking/transcription loop with a fake local ASR
+// pipeline. No model downloads, external services or copyrighted music.
+(async()=>{
+  const raw=fs.readFileSync('lyrics.js','utf8');
+  const a=raw.indexOf('  async function load('),b=raw.indexOf('  /** 소리 나는 구간',a);
+  assert.ok(a>=0&&b>a);
+  const calls=[],lc={navigator:{userAgent:'test'},performance,Float32Array,console,mockLoad:async()=>{
+    calls.push('load');
+    return async seg=>{
+      calls.push(seg.length);
+      if(seg.length===480000)return {chunks:[]};
+      return {chunks:[{text:'끝',timestamp:[.02,.4]},{text:'가짜',timestamp:[.3,.4]}]};
+    };
+  }};
+  vm.runInNewContext(raw.slice(0,a)+'  async function load(){return mockLoad();}\n'+raw.slice(b)+'\nglobalThis.api=Lyrics;',lc);
+  const L=lc.api,sr=16000;
+  const tail=new Float32Array(sr*4);tail.fill(.1,sr*4-2400);
+  const short=L.vocalChunks(tail,sr);
+  assert.equal(short.length,1);
+  assert.equal(short[0][1],4);
+  assert.ok(short[0][0]<=3.85);
+  const partial=new Float32Array(sr*2+480);partial.fill(.1,sr*2-1120);
+  assert.equal(L.vocalChunks(partial,sr)[0][1],partial.length/sr);
+  assert.equal(L.vocalChunks(new Float32Array(sr),sr).length,0);
+  const impulse=new Float32Array(sr);impulse[8000]=1;
+  assert.equal(L.vocalChunks(impulse,sr).length,0);
+  impulse[10000]=1;assert.equal(L.vocalChunks(impulse,sr).length,0);
+  const long=new Float32Array(sr*65).fill(.1);
+  const chunks=L.vocalChunks(long,sr);
+  assert.equal(chunks[0][0],0);assert.equal(chunks.at(-1)[1],65);
+  assert.ok(chunks.every((c,i)=>c[1]-c[0]<=28+1e-8&&(!i||c[0]===chunks[i-1][1])));
+  const silent=await L.transcribe(new Float32Array(sr),'tiny',null);
+  assert.equal(silent.chunks,0);assert.equal(calls.length,0);
+  const fixed=new Float32Array(sr*30+sr/5);
+  const result=await L.transcribe(fixed,'tiny',null,{fixed:true});
+  assert.equal(JSON.stringify(calls),JSON.stringify(['load',480000,8000]));
+  assert.equal(result.words.length,1);
+  assert.equal(result.words[0].text,'끝');assert.ok(Math.abs(result.words[0].t0-30.02)<1e-8);
+  assert.ok(Math.abs(result.words[0].t1-30.2)<1e-8);
+  assert.equal(result.failedChunks,0);
+  console.log('Lyric chunk coverage: short ending, partial frame, silence, padded final ASR window passed');
+})().catch(e=>{console.error(e);process.exitCode=1;});
