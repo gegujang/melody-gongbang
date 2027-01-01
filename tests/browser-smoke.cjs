@@ -23,11 +23,13 @@ const fs=require('node:fs');
     };
     const batch=page.locator('#stem-midi-web');
     await batch.locator(':scope > summary').click();
+    await batch.locator('[data-web-model]').selectOption('two');
     await batch.locator('details summary').click();
     await batch.locator('[data-model-file]').setInputFiles({name:'wrong.onnx',mimeType:'application/octet-stream',buffer:Buffer.from('wrong model')});
     await batch.locator('[data-install]').click();
     await page.waitForFunction(()=>document.querySelector('#stem-midi-web [data-status]').textContent.includes('67MB'));
     await batch.locator('details summary').click();
+    await batch.locator('[data-show=midi]').click();
     await batch.locator('[data-stems]').setInputFiles([{name:'Bass.wav',mimeType:'audio/wav',buffer:diagnosticWav(55)},{name:'Piano.wav',mimeType:'audio/wav',buffer:diagnosticWav(261.6256)}]);
     await batch.locator('[data-manual]').click();
     assert.match(await batch.locator('[data-status]').textContent(),/사용 권한/);
@@ -41,6 +43,27 @@ const fs=require('node:fs');
       return {tracks:midi[11],header:String.fromCharCode(...midi.slice(0,4)),zip:[...zip.slice(0,4)],count:el.querySelectorAll('a[download]').length};
     });
     assert.deepEqual(batchFiles,{tracks:3,header:'MThd',zip:[80,75,3,4],count:6});
+    // Six-stem worker contract: exercise the real UI, WAV export and MIDI
+    // reuse without a costly live model download. This mock is not a quality test.
+    await page.route('**/stem-six-worker.js*',route=>route.fulfill({contentType:'application/javascript',body:`self.onmessage=e=>{const {L,R}=e.data;const rows=['Drums','Bass','Other','Vocals','Guitar','Piano'].map((label,i)=>({label,L:new Float32Array(L),R:new Float32Array(R)}));self.postMessage({type:'done',rows},rows.flatMap(r=>[r.L.buffer,r.R.buffer]));};`}));
+    await batch.locator('[data-show=split]').click();
+    await batch.locator('[data-web-model]').selectOption('six');
+    await batch.locator('[data-source]').setInputFiles({name:'six-diagnostic.wav',mimeType:'audio/wav',buffer:diagnosticWav(261.6256)});
+    await batch.locator('[data-split]').click();
+    await page.waitForFunction(()=>document.querySelector('#stem-midi-web [data-status]').textContent.includes('분리 완료'));
+    assert.equal(await batch.locator('a[download$=".wav"]').count(),6);
+    await batch.locator('[data-show=midi]').click();
+    await batch.locator('[data-resume]').click();
+    await page.waitForFunction(()=>document.querySelector('#stem-midi-web [data-status]').textContent.includes('변환 완료'),null,{timeout:60000});
+    assert.equal(await batch.locator('a[download$=".mid"]').count(),6);
+    assert.equal(await batch.evaluate(async e=>new Uint8Array(await (await fetch(e.querySelector('a[download="All_Tracks.mid"]').href)).arrayBuffer())[11]),6);
+    await batch.locator('[data-show=drum]').click();
+    await batch.locator('[data-drum-inputs] input').first().setInputFiles({name:'Kick.wav',mimeType:'audio/wav',buffer:diagnosticWav(90)});
+    await batch.locator('[data-drum-midi]').click();
+    await page.waitForFunction(()=>document.querySelector('#stem-midi-web [data-status]').textContent.includes('드럼 파트 MIDI 완료'));
+    assert.equal(await batch.locator('a[download="Kick.mid"]').count(),1);
+    assert.equal(await batch.locator('a[download="Drum_Kit.mid"]').count(),1);
+    await page.unroute('**/stem-six-worker.js*');
     await batch.locator(':scope > summary').click();
     // Korean word normalization, instrumental gaps, and exported lyric text.
     const lyricTiming = await page.evaluate(() => {

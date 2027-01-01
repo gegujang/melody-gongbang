@@ -535,7 +535,7 @@ section,.ae-wrap,.ae-grid>*{min-width:0;max-width:100%}
     $('mg-open').disabled=libraryLoading||importing;
     const updateButton=$('check-release');
     updateButton.onclick=async()=>{
-      const info=$('release-note'),local=2027010120;
+      const info=$('release-note'),local=2027010121;
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
       info.hidden=false;info.textContent='배포 버전을 확인하고 있습니다…';updateButton.disabled=true;
       try{

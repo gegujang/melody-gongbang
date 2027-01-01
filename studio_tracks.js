@@ -425,38 +425,94 @@ const StemMidi=(()=>{
       out.push({label,kind:kind(label),blob});
     }return out;
   }
+  const SIX_URL='https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx';
+  const SIX_SHA='7ce55792e2231c93fbf92de95f5fd5b3a5e6c89f7db690dfd693e8f1dce56869';
+  const SIX_LABELS=['Drums','Bass','Other','Vocals','Guitar','Piano'];
+  async function installSix(file){
+    if(!file||file.size<130000000||file.size>145000000)throw Error('약 136MB의 htdemucs_6s_fp16weights.onnx 파일을 선택하세요.');
+    const bytes=await file.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    if(hash!==SIX_SHA)throw Error('6스템 모델 무결성 확인 실패');
+    const cache=await caches.open('melody-gongbang-models-v1');await cache.put(SIX_URL,new Response(bytes));return true;
+  }
+  function sixSeparate(buf,signal,notify){
+    if(buf.sampleRate!==44100||!buf.length||buf.duration>360)throw Error('웹 6스템은 6분 이하 음원을 지원합니다.');
+    check(signal);
+    const w=new Worker('stem-six-worker.js?v=2027010121',{type:'module'});
+    return new Promise((resolve,reject)=>{
+      const close=()=>{signal.removeEventListener('abort',abort);w.terminate();};
+      const fail=e=>{close();reject(e);},abort=()=>fail(Error('중단됨'));
+      signal.addEventListener('abort',abort,{once:true});
+      w.onerror=e=>fail(Error('6스템 처리 오류 (브라우저 메모리 또는 모델 연결을 확인하세요)'));
+      w.onmessageerror=()=>fail(Error('6스템 작업자 데이터 오류'));
+      w.onmessage=e=>{
+        const m=e.data;
+        if(m.type==='progress'){notify(m.text,m.fraction);return;}
+        if(m.type==='error'){fail(Error(m.message));return;}
+        if(m.type==='done')try{
+          if(m.rows?.length!==6||m.rows.some((r,i)=>r.label!==SIX_LABELS[i]||!(r.L instanceof Float32Array)||!(r.R instanceof Float32Array)||r.L.length!==buf.length||r.R.length!==buf.length))throw Error('6스템 결과 구조 오류');
+          const stems=m.rows.map(r=>({label:r.label,kind:kind(r.label),blob:Mix.wavBlob([r.L,r.R],44100)}));close();resolve(stems);
+        }catch(e){fail(e);}
+      };
+      try{const L=new Float32Array(buf.getChannelData(0)),R=new Float32Array(buf.getChannelData(buf.numberOfChannels>1?1:0));w.postMessage({type:'separate',L,R},[L.buffer,R.buffer]);}catch(e){fail(e);}
+    });
+  }
   function mount(host,pc=false){
     if(!host)return;
     if(!pc&&location.origin==='null'){host.hidden=true;return;}
-    host.innerHTML='<summary><b>스템 분리 → 악기별 MIDI 일괄 변환</b></summary><div class="stem-midi-body"><p>곡을 분리한 뒤 각 스템을 MIDI로 변환합니다. 악기별 MIDI와 합친 MIDI를 ZIP으로 저장할 수 있습니다.</p>'+
+    host.innerHTML='<summary><b>스템 분리 → 악기별 MIDI 일괄 변환</b></summary><div class="stem-midi-body"><p>곡을 분리한 뒤 각 스템을 MIDI로 변환합니다. 악기별 MIDI와 합친 MIDI를 ZIP으로 저장할 수 있습니다.</p><div class="row stem-step-nav" aria-label="스템 작업 단계"><button type="button" data-show="split" aria-pressed="true">음원 분리</button><button type="button" data-show="drum">드럼 전용</button><button type="button" data-show="midi">악기별 MIDI</button><button type="button" data-show="result">결과 · 저장</button></div><section data-step="split">'+
       '<label>전체 음원 (선택)<input data-source type="file" accept="audio/*,.wav,.mp3,.m4a,.flac"></label>'+
       (pc?'<p>파일을 선택하지 않으면 현재 보관함의 선택곡을 사용합니다.</p><div class="row"><label>Applio 포트<input data-port type="number" min="1024" max="65535" value="3000"></label><button type="button" data-load>설치된 다중 스템 모델 조회</button><label>분리 모델<select data-model><option value="">모델 조회 필요</option></select></label></div><small>Applio Desktop에 미리 설치된 3개 이상 악기 스템 모델과 PC 저장 키가 필요합니다. MDX-NET Main 같은 2스템 모델은 대상이 아닙니다.</small>':
-      '<p>웹 자동 분리는 보컬·통합 반주 2스템입니다. 악기별 분리에는 PC 작업실의 다중 스템 모델을 사용하거나 아래에서 분리 음원을 선택하세요.</p><details><summary>모델 다운로드 실패 시 · 직접 등록</summary><p><a href="https://huggingface.co/Anjok/model-repo/resolve/main/UVR-MDX-NET-Voc_FT.onnx" target="_blank" rel="noopener noreferrer">모델 파일 내려받기 (약 67MB)</a></p><label>받은 ONNX 모델 파일<input data-model-file type="file" accept=".onnx"></label><button type="button" data-install>모델 직접 등록</button><small>검증된 모델만 이 브라우저에 저장됩니다. 원본 음원은 외부로 전송하지 않습니다.</small></details>')+
-      '<div class="row"><button type="button" data-auto>분리 후 MIDI 일괄 변환</button><label>공통 BPM (비우면 추정)<input data-bpm type="number" min="20" max="300" step=".1" placeholder="자동"></label></div>'+
-      '<label>이미 분리된 음원 여러 개 (같은 시작점, 선택)<input data-stems type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.flac"></label><div data-assign></div><button type="button" data-manual>선택한 스템 MIDI 일괄 변환</button>'+
+      '<label>분리 방식<select data-web-model><option value="six" selected>6스템 · 보컬 / 드럼 / 베이스 / 기타 / 피아노 / 기타 악기 (시험판)</option><option value="two">2스템 · 보컬 / 반주 (빠른 방식)</option></select></label><small>6스템은 약 136MB 모델, CPU 처리, 최대 6분입니다. 피아노와 기타는 음원별로 누음이 있을 수 있습니다. 모델: HT-Demucs 6s · StemSplitio ONNX 변환. 모델 이용 조건 확인 후 사용하세요. 상업용 사용은 라이선스 확인이 필요합니다.</small><details><summary>모델 다운로드 실패 시 · 직접 등록</summary><p><a data-model-link href="'+SIX_URL+'" target="_blank" rel="noopener noreferrer">6스템 모델 내려받기 (약 136MB)</a></p><label>받은 ONNX 모델 파일<input data-model-file type="file" accept=".onnx"></label><button type="button" data-install>모델 직접 등록</button><small>선택한 분리 방식에 맞는 검증된 모델만 저장됩니다. 원본 음원은 외부로 전송하지 않습니다.</small></details>')+
+      '<div class="row"><button type="button" data-auto>분리 후 MIDI 일괄 변환</button><button type="button" data-split>음원만 분리</button></div></section><section data-step="drum" hidden><h3>드럼 세부 트랙</h3><p>킥 · 스네어 · 하이햇 · 탐 · 심벌을 각각 이미 분리한 WAV/MP3로 가져올 수 있습니다. 5스템 AI 모델은 별도 검증 중입니다. 주파수 필터만으로 악기별 WAV를 분리했다고 표시하지 않습니다.</p><div data-drum-inputs></div><button type="button" data-drum-midi>드럼 파트 MIDI 변환</button></section><section data-step="midi" hidden><button type="button" data-resume disabled>분리 결과 MIDI 변환</button>'+
+      '<label>이미 분리된 음원 여러 개 (같은 시작점, 선택)<input data-stems type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.flac"></label><div data-assign></div><button type="button" data-manual>선택한 스템 MIDI 일괄 변환</button></section><section data-step="result" hidden><p>완료된 음원과 MIDI를 아래에서 저장하세요.</p></section><label><input type="checkbox" data-vocal-midi '+(pc?'checked':'')+'> 보컬도 MIDI로 변환</label><label>공통 BPM (비우면 추정)<input data-bpm type="number" min="20" max="300" step=".1" placeholder="자동"></label>'+
       '<label><input data-consent type="checkbox"> 이 음원과 분리 모델의 사용 권한을 확인했습니다.</label>'+
       '<div class="row"><button type="button" data-stop disabled>중단</button><progress data-progress max="1" value="0"></progress><span data-status role="status">대기 중</span></div><div data-results></div><p>보컬·베이스는 주선율, 화음 악기는 다중 음높이 추정, 드럼은 킥·스네어·하이햇 추정입니다. Other에는 여러 악기가 섞일 수 있고, 실제 채보 정확도는 음원에 따라 달라집니다.</p></div>';
     const q=s=>host.querySelector('[data-'+s+']'),status=s=>q('status').textContent=s;
-    let models=[],controller=null,urls=[],sepOwned=false;
+    let models=[],controller=null,urls=[],sepOwned=false,retained=null;
+    function step(name){for(const panel of host.querySelectorAll('[data-step]'))panel.hidden=panel.dataset.step!==name;for(const b of host.querySelectorAll('[data-show]'))b.setAttribute('aria-pressed',String(b.dataset.show===name));}
+    for(const b of host.querySelectorAll('[data-show]'))b.onclick=()=>step(b.dataset.show);
+    const drumParts=[['Kick','킥',36],['Snare','스네어',38],['HiHat','하이햇',42],['Toms','탐',45],['Cymbals','심벌',49]];
+    const drumInputs=drumParts.map(([id,name,pitch])=>{const label=document.createElement('label'),el=document.createElement('input');el.type='file';el.accept='audio/*,.wav,.mp3';label.textContent=name;label.append(el);q('drum-inputs').append(label);return {id,name,pitch,el};});
+    async function drumNotes(x,pitch,signal){
+      const hop=128,window=256,n=Math.ceil(x.length/hop),notes=[];let prev=0,avg=0,last=-1;
+      for(let f=0;f<n;f++){if((f&63)===0){check(signal);await DSP.sleep0();}let e=0;for(let i=f*hop;i<Math.min(x.length,f*hop+window);i++)e+=x[i]*x[i];const rms=Math.sqrt(e/window),rise=Math.max(0,rms-prev);avg=avg*.96+rise*.04;
+        const on=f*hop/SR;if(rise>Math.max(.006,avg*3.5)&&on-last>=.07){notes.push({on,off:Math.min(x.length/SR,on+.055),pitch,velocity:Math.min(127,Math.round(45+500*rise))});last=on;}prev=rms;
+      }return notes.filter(n=>n.off>n.on);
+    }
+    q('drum-midi').onclick=async()=>{
+      if(controller)return;if(!q('consent').checked){status('사용 권한을 먼저 확인하세요.');return;}
+      const chosen=drumInputs.filter(p=>p.el.files.length);if(!chosen.length){status('이미 분리된 드럼 파트 파일을 선택하세요.');return;}
+      const c=controller=new AbortController(),signal=c.signal;lock(true);clear();q('progress').value=0;
+      try{
+        const tracks=[],blobs=[];let duration=0,bpm=q('bpm').value===''?null:Number(q('bpm').value);
+        for(const [i,p]of chosen.entries()){
+          check(signal);const blob=p.el.files[0];if(!blob.size||blob.size>maxBytes)throw Error('100MB 이하의 드럼 음원을 선택하세요.');
+          const buf=await DSP.decodeFile(blob),x=mono(buf);duration=Math.max(duration,buf.duration);if(bpm==null)bpm=estimateBpm(x);
+          if(!Number.isFinite(bpm)||bpm<20||bpm>300)throw Error('BPM 20~300 범위에서 입력하세요.');
+          const notes=await drumNotes(x,p.pitch,signal);tracks.push({label:p.id,kind:'drums',program:0,notes});blobs.push(blob);q('progress').value=(i+1)/chosen.length;
+        }
+        const entries=tracks.map(t=>({name:t.label+'.mid',data:Score.toStemMIDI([t],bpm,duration)}));
+        const combined=Score.toStemMIDI([{label:'Drum Kit',kind:'drums',notes:tracks.flatMap(t=>t.notes)}],bpm,duration);
+        entries.push({name:'Drum_Kit.mid',data:combined});const zip=await StudioTracks.zipStore(entries);check(signal);
+        const panel=q('results');link(panel,zip,'Drum_MIDI.zip','드럼 MIDI ZIP');link(panel,new Blob([combined],{type:'audio/midi'}),'Drum_Kit.mid','전체 드럼 MIDI');
+        tracks.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const b=document.createElement('b');b.textContent=chosen[i].name+' · '+t.notes.length+'타';row.append(b);link(row,blobs[i],blobs[i].name,'음원 저장');link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,'MIDI');panel.append(row);});
+        status('드럼 파트 MIDI 완료 · '+tracks.length+'개 · 원본 음원 유지');step('result');
+      }catch(e){status(signal.aborted?'중단됨':'실패: '+e.message);}finally{controller=null;lock(false);}
+    };
     const input=()=>q('source').files[0]||(pc?window.getDawSong?.()?.blob:document.getElementById('f1')?.files[0]);
     const clear=()=>{urls.forEach(u=>URL.revokeObjectURL(u));urls=[];q('results').replaceChildren();};
-    function link(container,blob,name,label){const a=document.createElement('a');a.href=URL.createObjectURL(blob);urls.push(a.href);a.download=name;a.textContent=label;container.append(a,document.createTextNode(' '));}
-    function lock(on){for(const el of host.querySelectorAll('input,select,button'))el.disabled=on; q('stop').disabled=!on;}
+    function link(container,blob,name,label){const a=document.createElement('a');a.href=URL.createObjectURL(blob);urls.push(a.href);a.download=name;a.textContent=label;container.append(a,document.createTextNode(' '));if(/\.(wav|mp3|flac|m4a|ogg)$/i.test(name)){const audio=document.createElement('audio');audio.controls=true;audio.preload='none';audio.src=a.href;audio.style.maxWidth='100%';container.append(audio);}}
+    function lock(on){for(const el of host.querySelectorAll('input,select,button'))el.disabled=on; q('stop').disabled=!on;q('resume').disabled=on||!retained;}
     const names={vocals:'보컬',bass:'베이스',drums:'드럼',guitar:'기타',piano:'피아노·건반',strings:'현악기',wind:'관악기',other:'기타 혼합음',instrumental:'통합 반주'};
     let assignments=[];
     q('stems').onchange=()=>{
-      clear(); assignments=[];
-      const box=q('assign'), files=[...q('stems').files];
-      box.replaceChildren();
+      clear();assignments=[];retained=null;q('resume').disabled=true;
+      const box=q('assign'),files=[...q('stems').files];box.replaceChildren();
       if(!files.length||files.length>12){status(files.length?'한 번에 최대 12개까지 선택하세요.':'대기 중');return;}
-      status('파일명으로 추정한 악기를 확인하세요. 악기 선택에 따라 음표 분석과 MIDI 악기가 바뀝니다.');
-      for(const file of files){
-        const row=document.createElement('label'), select=document.createElement('select');
-        row.className='row';row.textContent=file.name;
-        for(const [id,name] of Object.entries(names))select.add(new Option(name,id));
-        select.value=kind(file.name.replace(/\.[^.]+$/,''));
-        row.append(select);box.append(row);assignments.push({file,select});
-      }
+      status('파일명으로 추정한 악기를 확인하세요. 악기 선택에 따라 분석과 MIDI 악기가 바뀝니다.');
+      for(const file of files){const row=document.createElement('label'),select=document.createElement('select');row.className='row';row.textContent=file.name;
+        for(const [id,name]of Object.entries(names))select.add(new Option(name,id));
+        select.value=kind(file.name.replace(/\.[^.]+$/,''));row.append(select);box.append(row);assignments.push({file,select});}
     };
     // No raw key in this panel; use existing Windows-encrypted key via the loopback bridge.
     if(pc)q('load').onclick=async()=>{
@@ -467,33 +523,34 @@ const StemMidi=(()=>{
         status(models.length?models.length+'개 모델 · 선택 후 시작':'설치된 다중 스템 모델 없음 · Applio의 오디오 분리에서 Demucs 등 다중 스템 모델을 설치하세요.');
       }catch(e){status(e.message);}finally{controller=null;lock(false);}
     };
+    if(!pc){q('web-model').onchange=()=>{const six=q('web-model').value==='six';q('model-link').href=six?SIX_URL:Sep.MODEL.mirror;q('model-link').textContent=six?'6스템 모델 내려받기 (약 136MB)':'2스템 모델 내려받기 (약 67MB)';q('model-file').value='';};}
     if(!pc)q('install').onclick=async()=>{
       if(controller)return;controller=new AbortController();lock(true);q('stop').disabled=true;
-      try{status('모델 파일 확인 중');await Sep.installModel(q('model-file').files[0]);status('모델 등록 완료 · 분리 후 MIDI 일괄 변환을 다시 누르세요.');}
+      try{status('모델 파일 확인 중');await (q('web-model').value==='six'?installSix(q('model-file').files[0]):Sep.installModel(q('model-file').files[0]));status('모델 등록 완료 · 분리 후 MIDI 일괄 변환을 다시 누르세요.');}
       catch(e){status('실패: '+e.message);}finally{controller=null;lock(false);}
     };
     q('stop').onclick=()=>{controller?.abort();if(sepOwned)Sep.cancel();status('중단 요청 · Applio에서 이미 실행한 작업은 계속될 수 있습니다.');};
-    q('auto').onclick=()=>run(false);q('manual').onclick=()=>run(true);
-    async function run(manual){
+    q('auto').onclick=()=>run('auto');q('manual').onclick=()=>run('manual');q('split').onclick=()=>run('split');q('resume').onclick=()=>run('resume');
+    async function run(mode){
       if(controller)return;
       if(!q('consent').checked){status('사용 권한을 먼저 확인하세요.');return;}
       const c=controller=new AbortController(),signal=c.signal;lock(true);clear();q('progress').value=0;
       try{
         let stems=[],sourceBuf=null,duration=0;
-        if(manual){
+        if(mode==='resume'){if(!retained)throw Error('먼저 음원을 분리하세요.');({stems,sourceBuf,duration}=retained);}
+        else if(mode==='manual'){
+          retained=null;
           const files=[...q('stems').files];if(!files.length||files.length>12||files.some(f=>!f.size||f.size>maxBytes))throw Error('100MB 이하의 스템 파일 1~12개를 선택하세요.');
-          stems=files.map((f,i)=>{
-            const a=assignments[i], label=f.name.replace(/\.[^.]+$/,'');
-            const selected=a?.file===f?a.select.value:kind(label);
-            return {label,kind:selected,blob:f,manual:true};
-          });
+          stems=files.map((f,i)=>{const a=assignments[i],label=f.name.replace(/\.[^.]+$/,'');return {label,kind:a?.file===f?a.select.value:kind(label),blob:f,manual:true};});
           if(stems.filter(s=>s.kind==='drums').length>1)throw Error('드럼 스템은 하나만 지정하세요.');
         }else{
-          const file=input();if(!file?.size||file.size>maxBytes)throw Error('100MB 이하의 전체 음원을 선택하세요.');
+          retained=null;const file=input();if(!file?.size||file.size>maxBytes)throw Error('100MB 이하의 전체 음원을 선택하세요.');
           status('원본 음원 읽는 중');sourceBuf=await DSP.decodeFile(file);duration=sourceBuf.duration;if(duration<=0||duration>maxTime)throw Error('30분 이하의 음원만 지원합니다.');check(signal);
           if(pc){
             const model=models.find(m=>m.id===q('model').value);if(!model)throw Error('설치된 다중 스템 모델을 조회하고 선택하세요.');
             stems=await localSeparate(file,Number(q('port').value),model,signal,status);
+          }else if(q('web-model').value==='six'){
+            stems=await sixSeparate(sourceBuf,signal,(l,f)=>{status(l);q('progress').value=Math.max(0,Math.min(.45,.45*f));});
           }else{
             if(typeof Sep==='undefined')throw Error('웹 분리 엔진을 열 수 없습니다.');
             const pending=Sep.separate(sourceBuf,(l,f,t)=>{status(l+' '+(t||''));q('progress').value=Math.min(.45,.45*f);});
@@ -502,17 +559,26 @@ const StemMidi=(()=>{
           }
         }
         check(signal);
+        if(mode!=='manual')retained={stems,sourceBuf,duration};
+        if(mode==='split'){
+          const panel=q('results');for(const [i,s] of stems.entries()){
+            const row=document.createElement('div');row.className='row';const b=document.createElement('b');b.textContent=s.label;row.append(b);
+            link(row,s.blob,'stem_'+(i+1)+'_'+s.kind+'.wav','WAV 저장');panel.append(row);
+          }
+          q('progress').value=1;status('분리 완료 · '+stems.length+'개 스템 · MIDI 변환 버튼으로 이어서 작업할 수 있습니다.');return;
+        }
         let bpm=q('bpm').value===''?null:Number(q('bpm').value);
         if(bpm!=null&&(!Number.isFinite(bpm)||bpm<20||bpm>300))throw Error('BPM은 20~300 사이로 입력하세요.');
         if(bpm==null&&sourceBuf)bpm=estimateBpm(mono(sourceBuf));
+        const midiStems=stems.filter(s=>s.kind!=='vocals'||q('vocal-midi').checked);
         const tracks=[],details=[];
-        for(let i=0;i<stems.length;i++){
-          check(signal);const s=stems[i];status((i+1)+'/'+stems.length+' · '+s.label+' MIDI 분석 중');
+        for(let i=0;i<midiStems.length;i++){
+          check(signal);const s=midiStems[i];status((i+1)+'/'+midiStems.length+' · '+s.label+' MIDI 분석 중');
           const buf=await DSP.decodeFile(s.blob),x=mono(buf);
           if(sourceBuf&&Math.abs(buf.duration-sourceBuf.duration)>Math.max(.25,sourceBuf.duration*.005))throw Error(s.label+' 스템 길이가 원곡과 달라 시간축을 확인하세요.');
           duration=Math.max(duration,buf.duration);
           if(bpm==null)bpm=estimateBpm(x);
-          const notes=await pitchNotes(x,s.kind,signal,f=>q('progress').value=.5+.5*(i+f)/stems.length);
+          const notes=await pitchNotes(x,s.kind,signal,f=>q('progress').value=.5+.5*(i+f)/midiStems.length);
           // Multiple imported files with similar drum names cannot share one percussion channel.
           if(s.kind==='drums'&&tracks.some(t=>t.kind==='drums'))throw Error('드럼 스템은 하나만 선택하세요.');
           tracks.push({label:s.label,kind:s.kind,program:info[s.kind][1],notes});details.push({label:s.label,kind:s.kind,count:notes.length});
@@ -521,10 +587,11 @@ const StemMidi=(()=>{
         const entries=tracks.map((t,i)=>({name:'stem_'+String(i+1).padStart(2,'0')+'_'+t.kind+'.mid',data:Score.toStemMIDI([t],bpm,duration)}));
         const combined=Score.toStemMIDI(tracks,bpm,duration);entries.push({name:'All_Tracks.mid',data:combined},{name:'stem_info.json',data:JSON.stringify({bpm,duration,tracks:details,estimated:true},null,2)});
         const zip=await StudioTracks.zipStore(entries);check(signal);
-        const panel=q('results'),title=document.createElement('p');title.textContent=tracks.length+'개 스템 · 공통 '+bpm+' BPM · 원곡 시작점 유지';panel.append(title);
+        const panel=q('results'),title=document.createElement('p');title.textContent=tracks.length+'개 MIDI · '+stems.length+'개 음원 · 공통 '+bpm+' BPM · 원곡 시작점 유지';panel.append(title);
         link(panel,zip,'Stem_MIDI.zip','전체 MIDI ZIP 저장');link(panel,new Blob([combined],{type:'audio/midi'}),'All_Tracks.mid','멀티트랙 MIDI 저장');
-        tracks.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const name=document.createElement('b');name.textContent=t.label+' · '+names[t.kind]+' · '+t.notes.length+'음';row.append(name);link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,'MIDI');link(row,stems[i].blob,stems[i].manual?(stems[i].blob.name||'stem_audio'):'stem_'+(i+1)+'_'+t.kind+'.wav','음원');panel.append(row);});
-        q('progress').value=1;status('변환 완료 · '+tracks.filter(t=>!t.notes.length).length+'개 무음/미검출 트랙 · 결과를 확인하세요.');
+        tracks.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const name=document.createElement('b');name.textContent=t.label+' · '+names[t.kind]+' · '+t.notes.length+'음';row.append(name);link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,'MIDI');link(row,midiStems[i].blob,midiStems[i].manual?(midiStems[i].blob.name||'stem_audio'):'stem_'+(i+1)+'_'+t.kind+'.wav','음원');panel.append(row);});
+        if(!q('vocal-midi').checked)for(const [i,s]of stems.entries())if(s.kind==='vocals'){const row=document.createElement('div');row.className='row';const b=document.createElement('b');b.textContent=s.label+' · 음원만';row.append(b);link(row,s.blob,s.manual?s.blob.name:'stem_'+(i+1)+'_vocals.wav','음원');panel.append(row);}
+        step('result');q('progress').value=1;status('변환 완료 · '+tracks.filter(t=>!t.notes.length).length+'개 무음/미검출 트랙 · 결과를 확인하세요.');
       }catch(e){status(signal.aborted?'중단됨 · 원본 유지':'실패: '+e.message);}
       finally{sepOwned=false;controller=null;lock(false);}
     }
