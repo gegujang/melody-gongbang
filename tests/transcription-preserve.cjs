@@ -88,3 +88,32 @@ const held = (p,n)=>Array(n).fill(p);
   }
   console.log('Variable-tempo mapping, sparse grid, silence and three tempo fixtures passed');
 }
+
+
+// Chord recognition and export: isolated voicings, not real-song accuracy.
+(async()=>{
+  const cases=[['C',0,'',[0,4,7]],['Am',9,'m',[0,3,7]],['G7',7,'7',[0,4,7,10]],
+    ['Cmaj7',0,'maj7',[0,4,7,11]],['Dm7',2,'m7',[0,3,7,10]],['Bdim',11,'dim',[0,3,6]],
+    ['Bm7b5',11,'m7b5',[0,3,6,10]],['Gsus4',7,'sus4',[0,5,7]],['Csus2',0,'sus2',[0,2,7]]];
+  for(const [name,root,q,iv] of cases){
+    const c=Array(12).fill(.02),b=Array(12).fill(.01);
+    for(const n of iv)c[(root+n)%12]=1;c[root]=1.2;b[root]=1;
+    const chroma=DSP.detectChords([c,c,c],[b,b,b],{tonic:0,mode:'major'});
+    assert.ok(chroma.every(v=>v.name===name),name+' chroma');
+    assert.equal(Score.chordIntervals(q).join(','),iv.join(','),name+' export intervals');
+    const sr=22050,dur=3.3,x=new Float32Array(Math.round(sr*dur));
+    const fBass=440*2**((43+((root+5)%12)-69)/12);
+    const freqs=iv.map(n=>440*2**((60+root+n-69)/12));
+    for(let i=0;i<x.length;i++){
+      const t=i/sr;x[i]=.19*Math.sin(2*Math.PI*fBass*t);
+      freqs.forEach((f,j)=>{x[i]+=(j===0?.13:.1)*Math.sin(2*Math.PI*f*t);});
+    }
+    const H=await DSP.analyzeHarmony(x,sr);
+    assert.ok(H.chordsBeat.length>0&&H.chordsBeat.every(v=>v.name===name),name+' waveform: '+H.chordsBeat.map(v=>v.name).join(','));
+  }
+  const c=Array(12).fill(.02),b=Array(12).fill(.01);c[0]=1.2;c[4]=1;c[7]=1;c[11]=.2;b[0]=1;
+  assert.equal(DSP.detectChords([c],[b],{tonic:0,mode:'major'})[0].name,'C','weak seventh is insufficient');
+  const xml=Score.toMusicXML({title:'Chord export fixture',meter:4,bpm:120,fifths:0,mode:'major',notes:[],chords:cases.map((v,i)=>({u:i*16,root:v[1],q:v[2]}))});
+  for(const kind of ['major-seventh','minor-seventh','diminished','half-diminished','suspended-fourth','suspended-second'])assert.ok(xml.includes('>'+kind+'</kind>'),kind+' XML');
+  console.log('9 isolated chord voicings, weak-seventh protection, and extended MusicXML harmonies passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
