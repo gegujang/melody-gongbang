@@ -84,46 +84,46 @@ function transitionWeight(seg) {
   for (const v of w) mx = Math.max(mx, v); for (let i = 0; i < seg; i++) w[i] /= mx;
   return w;
 }
+// Same model published by its original author. Verify the bytes before use.
+const MODEL_PRIMARY='https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx';
+const MODEL_MIRROR='https://huggingface.co/Anjok/model-repo/resolve/main/UVR-MDX-NET-Voc_FT.onnx';
+const MODEL_SHA256='534b2070fcc7df514b13ef660dc8cbb328679c2374d04354a5c42bb14ecce111';
+async function modelValid(buf) {
+  if(buf.byteLength<60000000||buf.byteLength>75000000)return false;
+  const hash=await crypto.subtle.digest('SHA-256',buf);
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')===MODEL_SHA256;
+}
 async function getModel(url, mb) {
-  if (url.startsWith('blob:')) {
-    const local = await fetch(url);
-    if (!local.ok) throw new Error('모델 내려받기 실패 (선택한 파일을 다시 확인하세요)');
-    return local.arrayBuffer();
+  if(url!==MODEL_PRIMARY)throw Error('지원하지 않는 모델 주소입니다.');
+  let cache=null;try{cache=await caches.open(CACHE);}catch{}
+  if(cache)try{
+    const hit=await cache.match(url);
+    if(hit){const buf=await hit.arrayBuffer();if(await modelValid(buf)){post({type:'stage',stage:'cached'});return buf;}}
+  }catch(e){post({type:'log',msg:'model cache read failed'});}
+  let lastErr=null;
+  for(const [i,source] of [MODEL_PRIMARY,MODEL_MIRROR].entries()){
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        post({type:'log',msg:'model source '+(i+1)+' attempt '+(attempt+1)});
+        const r=await fetch(source,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer'});
+        if(!r.ok||!r.body)throw Error('HTTP '+r.status);
+        const total=+r.headers.get('content-length')||mb*1e6;
+        const reader=r.body.getReader(),parts=[];let got=0;
+        const t0=performance.now();
+        try{
+          for(;;){const {done,value}=await reader.read();if(done)break;got+=value.length;
+            if(got>75000000)throw Error('모델 크기 오류');parts.push(value);
+            post({type:'download',loaded:got,total:Math.max(got,total),secs:(performance.now()-t0)/1000});
+          }
+        }catch(e){try{await reader.cancel();}catch{}throw e;}
+        const buf=new Uint8Array(got);let o=0;for(const p of parts){buf.set(p,o);o+=p.length;}
+        if(!await modelValid(buf.buffer))throw Error('모델 무결성 확인 실패');
+        if(cache)try{await cache.put(url,new Response(buf,{headers:{'content-type':'application/octet-stream'}}));}catch{}
+        return buf.buffer;
+      }catch(e){lastErr=e;post({type:'log',msg:'model source failed: '+e.message});if(attempt===0)await new Promise(r=>setTimeout(r,1000));}
+    }
   }
-  let cache = null; try { cache = await caches.open(CACHE); } catch { }
-  if (cache) {
-    try {
-      const hit = await cache.match(url);
-      if (hit) {
-        const data = await hit.arrayBuffer();
-        if (data.byteLength >= mb * 980000 && new Uint8Array(data)[0] === 8) {
-          post({ type: 'stage', stage: 'cached' });
-          return data;
-        }
-        await cache.delete(url);
-      }
-    } catch { cache = null; }
-  }
-  let parts = [], got = 0, lastErr = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    parts = []; got = 0;
-    try {
-      const r = await fetch(url, { mode: 'cors' });
-      if (!r.ok) throw new Error('모델 내려받기 실패 (HTTP ' + r.status + ')');
-      const declared = +r.headers.get('content-length'), total = declared || mb * 1e6;
-      const reader = r.body.getReader(); const t0 = performance.now();
-      for (; ;) { const { done, value } = await reader.read(); if (done) break;
-        parts.push(value); got += value.length;
-        post({ type: 'download', loaded: got, total, secs: (performance.now() - t0) / 1000 }); }
-      if (got < mb * 980000 || (got < declared && !r.headers.get('content-encoding')) || parts.find(p => p.length)?.[0] !== 8) throw new Error('모델 내려받기 실패 (중간에 끊김)');
-      lastErr = null; break;
-    } catch (e) { lastErr = e; post({ type: 'log', msg: 'download retry ' + (attempt + 1) + ' ' + e.message });
-      if (attempt < 2) await new Promise(r => setTimeout(r, 2000 * (attempt + 1))); }
-  }
-  if (lastErr) throw new Error(/내려받기/.test(lastErr.message) ? lastErr.message : '모델 내려받기 실패 (' + lastErr.message + ')');
-  const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
-  if (cache) { try { await cache.put(url, new Response(buf.slice(0), { headers: { 'content-type': 'application/octet-stream' } })); } catch (e) { post({ type: 'log', msg: 'cache put fail ' + e.message }); } }
-  return buf.buffer;
+  throw Error('모델 내려받기 실패 ('+(lastErr?.message||'연결 오류')+'). 아래 모델 직접 등록을 이용하세요.');
 }
 async function initSession(url, mb, want) {
   const key = url + '|' + want;

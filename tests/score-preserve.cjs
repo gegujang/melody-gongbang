@@ -390,3 +390,24 @@ console.log('MIDI staff: compound meter, bar-crossing ties, short final bar and 
  assert.equal(solo.notes[0].pitch,28);assert.equal(solo.notes[0].q0,1);assert.equal(solo.notes[0].q1,2);
  console.log('PASS batch stem MIDI: model filtering, low E bass, polyphonic diagnostic chord, drum channel, aligned MIDI ticks');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Model source fallback: do not make live network calls in regression tests.
+// Mock transport and digest at the boundary; check source order, common cache key,
+// and integrity rejection (real SHA-256 for tiny data is covered separately).
+(async()=>{
+ const primary='https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx';
+ const mirror='https://huggingface.co/Anjok/model-repo/resolve/main/UVR-MDX-NET-Voc_FT.onnx';
+ const expected='534b2070fcc7df514b13ef660dc8cbb328679c2374d04354a5c42bb14ecce111';
+ const data=new Uint8Array(60000000);let fetched=[],stored=null,valid=true;
+ const c={self:{postMessage(){}},performance,Response,setTimeout:f=>{f();},crypto:{subtle:{digest:async()=>valid?Uint8Array.from(Buffer.from(expected,'hex')).buffer:new Uint8Array(32).buffer}},caches:{open:async()=>({match:async()=>stored?.clone(),put:async(k,v)=>{assert.equal(k,primary);stored=v;}})},fetch:async url=>{
+   fetched.push(url);if(url===primary)throw Error('Failed to fetch');
+   return new Response(data);
+ }};
+ vm.runInNewContext(fs.readFileSync('sep-worker.js','utf8')+'\nglobalThis.getModelTest=getModel;globalThis.modelValidTest=modelValid;',c);
+ assert.equal((await c.getModelTest(primary,67)).byteLength,data.byteLength);
+ assert.deepEqual(fetched,[primary,primary,mirror]);assert(stored);
+ assert.equal((await c.getModelTest(primary,67)).byteLength,data.byteLength);assert.equal(fetched.length,3);
+ assert.equal(await c.modelValidTest(new ArrayBuffer(3)),false);
+ valid=false;assert.equal(await c.modelValidTest(data.buffer),false);
+ console.log('PASS model fallback, canonical cache key, cached reuse, integrity rejection (mock transport/digest)');
+})().catch(e=>{console.error(e);process.exitCode=1});

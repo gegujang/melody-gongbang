@@ -430,7 +430,7 @@ const StemMidi=(()=>{
     host.innerHTML='<summary><b>스템 분리 → 악기별 MIDI 일괄 변환</b></summary><div class="stem-midi-body"><p>곡을 분리한 뒤 각 스템을 MIDI로 변환합니다. 악기별 MIDI와 합친 MIDI를 ZIP으로 저장할 수 있습니다.</p>'+
       '<label>전체 음원 (선택)<input data-source type="file" accept="audio/*,.wav,.mp3,.m4a,.flac"></label>'+
       (pc?'<p>파일을 선택하지 않으면 현재 보관함의 선택곡을 사용합니다.</p><div class="row"><label>Applio 포트<input data-port type="number" min="1024" max="65535" value="3000"></label><button type="button" data-load>설치된 다중 스템 모델 조회</button><label>분리 모델<select data-model><option value="">모델 조회 필요</option></select></label></div><small>Applio Desktop에 미리 설치된 3개 이상 악기 스템 모델과 PC 저장 키가 필요합니다. MDX-NET Main 같은 2스템 모델은 대상이 아닙니다.</small>':
-      '<p>웹 자동 분리는 보컬·통합 반주 2스템입니다. 악기별 분리에는 PC 작업실의 다중 스템 모델을 사용하거나 아래에서 분리 음원을 선택하세요.</p>')+
+      '<p>웹 자동 분리는 보컬·통합 반주 2스템입니다. 악기별 분리에는 PC 작업실의 다중 스템 모델을 사용하거나 아래에서 분리 음원을 선택하세요.</p><details><summary>모델 다운로드 실패 시 · 직접 등록</summary><p><a href="https://huggingface.co/Anjok/model-repo/resolve/main/UVR-MDX-NET-Voc_FT.onnx" target="_blank" rel="noopener noreferrer">모델 파일 내려받기 (약 67MB)</a></p><label>받은 ONNX 모델 파일<input data-model-file type="file" accept=".onnx"></label><button type="button" data-install>모델 직접 등록</button><small>검증된 모델만 이 브라우저에 저장됩니다. 원본 음원은 외부로 전송하지 않습니다.</small></details>')+
       '<div class="row"><button type="button" data-auto>분리 후 MIDI 일괄 변환</button><label>공통 BPM (비우면 추정)<input data-bpm type="number" min="20" max="300" step=".1" placeholder="자동"></label></div>'+
       '<label>이미 분리된 음원 여러 개 (같은 시작점, 선택)<input data-stems type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.flac"></label><button type="button" data-manual>선택한 스템 MIDI 일괄 변환</button>'+
       '<label><input data-consent type="checkbox"> 이 음원과 분리 모델의 사용 권한을 확인했습니다.</label>'+
@@ -449,6 +449,11 @@ const StemMidi=(()=>{
         if(models.length===1)q('model').value=models[0].id;
         status(models.length?models.length+'개 모델 · 선택 후 시작':'설치된 다중 스템 모델 없음 · Applio의 오디오 분리에서 Demucs 등 다중 스템 모델을 설치하세요.');
       }catch(e){status(e.message);}finally{controller=null;lock(false);}
+    };
+    if(!pc)q('install').onclick=async()=>{
+      if(controller)return;controller=new AbortController();lock(true);q('stop').disabled=true;
+      try{status('모델 파일 확인 중');await Sep.installModel(q('model-file').files[0]);status('모델 등록 완료 · 분리 후 MIDI 일괄 변환을 다시 누르세요.');}
+      catch(e){status('실패: '+e.message);}finally{controller=null;lock(false);}
     };
     q('stop').onclick=()=>{controller?.abort();if(sepOwned)Sep.cancel();status('중단 요청 · Applio에서 이미 실행한 작업은 계속될 수 있습니다.');};
     q('auto').onclick=()=>run(false);q('manual').onclick=()=>run(true);
