@@ -24,10 +24,12 @@ const Sheet = (() => {
   function lyricsOf(e) { // {1: 글자, 2: 글자 또는 MEL2(늘임만)}
     const out = {};
     for (const ly of kids(e, 'lyric')) {
-      const num = (ly.getAttribute('number') || '1').trim(), k = num === '2' ? '2' : (num === '1' || num === '') ? '1' : null;
-      if (!k || k in out) continue;
-      const t = kids(ly, 'text').map(x => x.textContent).join('').trim();
-      if (LY_SKIP.has(t)) { if (k === '2' && ly.querySelector('extend')) out[k] = MEL2; continue; }
+      const num = (ly.getAttribute('number') || '').trim() || '1';
+      if (!/^\d+$/.test(num) || !Number.isSafeInteger(+num) || +num < 1) continue;
+      const k = String(+num);
+      if (k in out) continue;
+      const t = kids(ly, 'text').map(x => x.textContent).join('').trim().normalize('NFC');
+      if (LY_SKIP.has(t)) { if (k !== '1' && ly.querySelector('extend')) out[k] = MEL2; continue; }
       out[k] = t;
     }
     return out;
