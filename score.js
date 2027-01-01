@@ -416,11 +416,11 @@ const Score = (() => {
   // ---------------- MIDI writer (format 1: tempo / melody+lyrics / chords)
   function vlq(n) { const b = [n & 0x7f]; while ((n >>= 7)) b.unshift((n & 0x7f) | 0x80); return b; }
   function u32(n) { return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]; }
-  function track(events) { // events [{t, bytes}]
+  function track(events, endTick = 0) { // events [{t, bytes}]
     events.sort((a, b) => a.t - b.t || (a.o || 0) - (b.o || 0));
     const d = []; let last = 0;
     for (const e of events) { d.push(...vlq(Math.max(0, e.t - last)), ...e.bytes); last = e.t; }
-    d.push(0, 0xff, 0x2f, 0);
+    d.push(...vlq(Math.max(0, endTick - last)), 0xff, 0x2f, 0);
     return [0x4d, 0x54, 0x72, 0x6b, ...u32(d.length), ...d];
   }
   function meta(type, bytes) { return [0xff, type, ...vlq(bytes.length), ...bytes]; }
@@ -436,13 +436,19 @@ const Score = (() => {
     }
     const ch = [{ t: 0, bytes: meta(0x03, Array.from(enc.encode('코드'))) }, { t: 0, bytes: [0xc1, 0] }];
     const cs = (song.chords || []).slice().sort((a, b) => a.u - b.u);
+    // A score MIDI has the same complete final measure as MusicXML.
+    // A performance MIDI instead ends at the last detected note in seconds.
+    const lastU = Math.max(0, ...song.notes.map(n=>n.u1), ...cs.map(c=>c.u+1));
+    const endU = opts.exactEnd ? lastU : Math.max(1, song.nBars || 0, Math.ceil(lastU/(M*4)))*M*4;
+    const endTick = Math.round(endU*tpu);
     cs.forEach((c, i) => {
-      const a = c.u * tpu, b = (i + 1 < cs.length ? cs[i + 1].u : c.u + 16) * tpu;
+      const a = Math.round(c.u * tpu), b = i + 1 < cs.length ? Math.round(cs[i + 1].u * tpu) : endTick;
+      if (b <= a) return;
       const iv = chordIntervals(c.q);
       ch.push({ t: a, o: 0, bytes: meta(0x01, Array.from(enc.encode(DSP.pcName(c.root, song.fifths) + c.q))) });
       for (const x of iv) { const p = 48 + c.root + x; ch.push({ t: a, o: 1, bytes: [0x91, p, 60] }, { t: b, o: -1, bytes: [0x81, p, 0] }); }
     });
-    const tracks = [track(t0), track(mel), track(ch)];
+    const tracks = [track(t0,endTick), track(mel,endTick), track(ch,endTick)];
     const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, (TPQ >> 8) & 255, TPQ & 255];
     return new Uint8Array([...head, ...tracks.flat()]);
   }
@@ -462,7 +468,7 @@ const Score = (() => {
         throw new Error('멜로디 음표 데이터가 올바르지 않아요.');
       return { ...n, u0: n.on / secPerQ * 4, u1: n.off / secPerQ * 4 };
     });
-    return toMIDI({ ...song, notes: timed, chords: [] });
+    return toMIDI({ ...song, notes: timed, chords: [] }, {exactEnd:true});
   }
 
 
@@ -684,7 +690,7 @@ const Score = (() => {
       if(p+8>d.byteLength||str(4)!=='MTrk')invalid('트랙 헤더');
       const len=d.getUint32(p+4);let q=p+8;const end=q+len;p=end;
       if(end>d.byteLength)invalid('잘린 트랙');
-      let tick=0,run=0;const on=new Map(),notes=[],lyr=[];let name='',prog=0,chn=0;
+      let tick=0,run=0;const on=new Map(),notes=[],lyr=[],texts=[];let name='',prog=0,chn=0;
       const byte=()=>{if(q>=end)invalid('잘린 이벤트');return d.getUint8(q++);};
       const dataByte=()=>{const x=byte();if(x&0x80)invalid('잘못된 채널 이벤트');return x;};
       const rv=()=>{let v=0;for(let i=0;i<4;i++){const x=byte();v=(v<<7)|(x&127);if(!(x&128))return v;}invalid('가변 길이 값이 너무 큼');};
@@ -700,6 +706,7 @@ const Score = (() => {
           }else if(ty===0x58){if(l<2||!bytes[0]||bytes[0]>32||bytes[1]>5)invalid('잘못된 박자');beats=bytes[0];beatType=2**bytes[1];}
           else if(ty===0x59){if(l!==2)invalid('잘못된 조표');const k=bytes[0]>127?bytes[0]-256:bytes[0];if(k<-7||k>7||bytes[1]>1)invalid('조표 범위');fifths=k;mode=bytes[1]?'minor':'major';}
           else if(ty===0x03){name=decode(bytes).slice(0,500);if(t===0)title=name;}
+          else if(ty===0x01 && name==='코드') { if(texts.length>=100000)invalid('코드가 너무 많음');texts.push({tick,s:decode(bytes).slice(0,100)}); }
           else if(ty===0x05||(ty===0x01&&/[\uAC00-\uD7A3]/.test(decode(bytes)))){const s=decode(bytes).replace(/[\r\n\/\\]/g,'').trim().slice(0,1000);if(s){if(lyr.length>=100000)invalid('가사가 너무 많음');lyr.push({tick,s});}}
         }else if(st===0xf0||st===0xf7){
           run=0;const l=rv();if(l>end-q)invalid('잘린 SysEx 이벤트');q+=l;
@@ -712,10 +719,14 @@ const Score = (() => {
           else if(type===0x80||(type===0x90&&b===0)){const list=on.get(k);if(list?.length){const start=list.shift();if(!list.length)on.delete(k);if(tick>start){if(++totalNotes>100000)invalid('음표가 너무 많음');notes.push({t0:start,t1:tick,pitch:a,ch:c});}}}
         }
       }
-      tracks.push({name,notes,lyr,prog,ch:chn});
+      tracks.push({name,notes,lyr,texts,endTick:tick,prog,ch:chn});
     }
     // melody: track with lyrics, else highest-mean monophonic non-drum track
-    let mel = tracks.find(t => t.name === 'Melody - Original' && t.notes.length) || tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
+    // The workshop's own score export names both tracks, so even an
+    // instrumental or low-register melody cannot be mistaken for the chords.
+    const ownChords = tracks.find(t=>t.name==='코드');
+    const ownMelody = ownChords && tracks.find(t=>t.name==='멜로디' && t.notes.length);
+    let mel = ownMelody || tracks.find(t => t.name === 'Melody - Original' && t.notes.length) || tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
     function avg(t) { return t.notes.reduce((s, n) => s + n.pitch, 0) / t.notes.length; }
     if (!mel) throw new Error('음표 없음');
     let lyrTrack = mel.lyr.length ? mel : tracks.find(t => t.lyr.length);
@@ -726,7 +737,14 @@ const Score = (() => {
       while(lo<hi){const mid=(lo+hi)>>1;if(notes[mid].q0<=target-.05)lo=mid+1;else hi=mid;}
       if(lo<notes.length&&Math.abs(notes[lo].q0-target)<.05&&!notes[lo].lyric)notes[lo].lyric=l.s;
     }
-    return { title, fifths, mode, meter: beats, beatType, bpm: 60000000 / tempo, notes, chords: [], lengthQ: notes.reduce((m,n)=>Math.max(m,n.q1),0) };
+    const lengthQ = Math.max(notes.reduce((m,n)=>Math.max(m,n.q1),0), ownMelody ? Math.max(ownMelody.endTick,tracks[0].endTick)/tpq : 0);
+    const chords = [];
+    if (ownMelody) for (const {tick,s} of ownChords.texts) {
+      const m = /^([A-G])([#b]?)(.*)$/.exec(s);
+      if (!m || !Object.hasOwn(QUALITIES,m[3]) || tick/tpq >= lengthQ) continue;
+      chords.push({q4:tick/tpq,root:(STEP_PC[STEPS.indexOf(m[1])]+(m[2]==='#'?1:m[2]==='b'?-1:0)+12)%12,q:m[3]});
+    }
+    return { title, fifths, mode, meter: beats, beatType, bpm: 60000000 / tempo, notes, chords, lengthQ };
   }
 
   // Use MusicXML's actual measure boundaries (including pickup/short measures).

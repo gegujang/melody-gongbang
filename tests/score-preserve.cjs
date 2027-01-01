@@ -65,3 +65,40 @@ assert.equal(musicEnd(partial,1000),.101);assert.equal(musicEnd(new Float32Array
 const tailSilence=new Float32Array(200);tailSilence.fill(.5,0,90);
 assert.equal(musicEnd(tailSilence,1000),.1);
 console.log('Full-length score: partial final measure, exact boundary, pickup and short triple passed');
+
+
+// Score MIDI round trip: a low instrumental melody, exact chord positions,
+// an ending rest, 3/4 and one-click DAW export must agree with MusicXML.
+const mc={TextEncoder,TextDecoder,DataView,Uint8Array};
+vm.runInNewContext(fs.readFileSync('dsp.js','utf8')+'\n'+fs.readFileSync('score.js','utf8')+'\nglobalThis.api=Score;',mc);
+const M=mc.api;
+const fixture={title:'악보 왕복',fifths:-2,mode:'major',meter:3,bpm:90,nBars:3,
+  notes:[{u0:2,u1:6,pitch:40},{u0:9,u1:12,pitch:43}],chords:[{u:0,root:10,q:'m7'},{u:10,root:3,q:'add9'},{u:24,root:5,q:'7'}]};
+const frozen=JSON.stringify(fixture);
+const midi=M.toMIDI(fixture);
+const parsed=M.parseMIDI(midi);
+assert.equal(parsed.title,fixture.title);
+assert.equal(parsed.meter,3);
+assert.equal(parsed.lengthQ,9);
+assert.equal(JSON.stringify(parsed.notes.map(n=>[n.q0,n.q1,n.pitch])),JSON.stringify([[.5,1.5,40],[2.25,3,43]]));
+assert.equal(JSON.stringify(parsed.chords),JSON.stringify([{q4:0,root:10,q:'m7'},{q4:2.5,root:3,q:'add9'},{q4:6,root:5,q:'7'}]));
+assert.equal(JSON.stringify(fixture),frozen);
+assert.equal((M.toMusicXML(fixture).match(/<measure number=/g)||[]).length,3);
+// Inspect SMF track endings and chord note-offs, independent of the importer.
+function inspectTracks(bytes){
+  const d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let p=14;const out=[];
+  for(let i=0;i<d.getUint16(10);i++){
+    const end=p+8+d.getUint32(p+4);p+=8;let tick=0,lastOff=0;
+    function vlq(){let n=0,b;do{b=bytes[p++];n=(n<<7)|(b&127);}while(b&128);return n;}
+    while(p<end){tick+=vlq();const status=bytes[p++];if(status===255){const ty=bytes[p++],len=vlq();p+=len;if(ty===47)break;}
+      else if((status&240)===192){p++;}else{if((status&240)===128)lastOff=tick;p+=2;}}
+    out.push({tick,lastOff});p=end;
+  }return out;
+}
+assert.equal(JSON.stringify(inspectTracks(midi)),JSON.stringify([{tick:4320,lastOff:0},{tick:4320,lastOff:1440},{tick:4320,lastOff:4320}]));
+const noTail=M.parseMIDI(M.toPerformanceMIDI(fixture,[{on:.2,off:1.2,pitch:45,lyric:'가'}]));
+assert.equal(noTail.lengthQ,1.8);
+assert.equal(noTail.notes[0].lyric,'가');
+assert.equal(noTail.chords.length,0);
+console.log('Score MIDI round trip: original melody/chords, triple meter, final rest and exact performance timing passed');
+
