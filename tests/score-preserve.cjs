@@ -411,3 +411,27 @@ console.log('MIDI staff: compound meter, bar-crossing ties, short final bar and 
  valid=false;assert.equal(await c.modelValidTest(data.buffer),false);
  console.log('PASS model fallback, canonical cache key, cached reuse, integrity rejection (mock transport/digest)');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Validate the independent 6-row segmentation contract using deterministic
+// non-musical samples, including overlap, end-of-file and stereo orientation.
+(async()=>{
+ const c={self:{},Float32Array};
+ vm.runInNewContext(fs.readFileSync('stem-six-worker.js','utf8')+'\nglobalThis.six={chunked,SEG,STRIDE,LABELS};',c);
+ const {chunked,SEG,STRIDE,LABELS}=c.six,n=SEG+123,L=new Float32Array(n),R=new Float32Array(n);
+ let calls=0;
+ for(let i=0;i<n;i++){L[i]=i%23/100;R[i]=-(i%17)/100;}
+ const rows=await chunked(L,R,async input=>{
+    calls++;const data=new Float32Array(12*SEG);
+    for(let k=0;k<6;k++)for(let t=0;t<SEG;t++){data[(k*2)*SEG+t]=input[t]*(k+1);data[(k*2+1)*SEG+t]=input[SEG+t]*(k+1);}
+    return {dims:[1,6,2,SEG],data};
+ },()=>{});
+ assert.equal(calls,2);assert.equal(rows.map(r=>r.label).join(','),LABELS.join(','));
+ for(const [i,row] of rows.entries()){
+   assert.equal(row.L.length,n);assert.equal(row.R.length,n);
+   for(const t of [0,1,STRIDE-1,STRIDE,SEG-1,n-1]){
+     assert(Math.abs(row.L[t]-L[t]*(i+1))<1e-6);assert(Math.abs(row.R[t]-R[t]*(i+1))<1e-6);
+   }
+ }
+ await assert.rejects(chunked(L,R,async()=>({dims:[1,2,2,SEG],data:new Float32Array(4*SEG)}),()=>{}),/출력 구조/);
+ console.log('PASS six-stem worker: correct row order, overlap, exact length, stereo, invalid tensor rejection (mock inference)');
+})().catch(e=>{console.error(e);process.exitCode=1});
