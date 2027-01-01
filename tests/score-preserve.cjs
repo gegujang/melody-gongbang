@@ -24,3 +24,20 @@ assert.equal(harmony[1].root,9);
 assert.equal(JSON.stringify(minor),original);
 assert.equal(ctx.api.chordsFromMelody({...minor,meter:0}).length,0);
 console.log('5 accompaniment assertions passed');
+
+
+// Timed automatic lyrics: do not use instrumental notes merely to fill a word.
+const lyricFixture = [{on:0,off:.5,pitch:60},{on:2,off:2.4,pitch:62},{on:2.5,off:3,pitch:64},{on:12,off:13,pitch:65}];
+const words = [{text:'가나',t0:2,t1:3},{text:'오류',t0:7,t1:8},{text:'잘못',t0:NaN,t1:9}];
+const syl = ctx.api.toSyllables(words);
+assert.equal(syl.map(s=>s.s).join(''),'가나오류');
+assert.equal(ctx.api.alignSyllables(lyricFixture,syl),2);
+assert.equal(lyricFixture.map(n=>n.lyric||'-').join(''),'-가나-');
+assert.equal(lyricFixture.map(n=>n.pitch).join(','),'60,62,64,65');
+const held = [{on:0,off:3,pitch:60}];
+const split = ctx.api.splitForSyllables(held,[{t0:2},{t0:1},{t0:1},{t0:NaN}]);
+assert.equal(split.map(n=>`${n.on}:${n.off}`).join(','),'0:1,1:2,2:3');
+const typed = [{on:0,off:1,pitch:60}];
+assert.equal(ctx.api.alignSyllables(typed,[{s:'가',t0:5,ui:4}],{skip:6,cap:2.5}),1);
+assert.equal(typed[0].sylIdx,4);
+console.log('7 Korean lyric timing and preservation assertions passed');
