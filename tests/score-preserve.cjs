@@ -206,3 +206,17 @@ assert.equal(JSON.stringify(tieFixture),tieBefore);
 const chordDegree=M.toMusicXML(tieFixture);
 assert.ok(chordDegree.includes('<kind text="add9">major</kind><degree print-object="no"><degree-value>9</degree-value><degree-alter>0</degree-alter><degree-type>add</degree-type></degree><offset>2</offset>'));
 console.log('Explicit MIDI tie chain, raw attacks and MusicXML added ninth passed');
+
+// MIDI preview preserves meter and creates one staff measure per bar.
+// A sustained note crossing a bar must appear again with a tie, not disappear.
+const previewFixture={title:'MIDI & staff',meter:6,beatType:8,bpm:100,fifths:0,mode:'major',lengthQ:7,
+ notes:[{q0:.5,q1:1,pitch:60,lyric:'가 & 나'},{q0:2.5,q1:3.5,pitch:62,lyric:'다'},{q0:6,q1:7,pitch:64}],chords:[{q4:3,root:0,q:'add9'}]};
+const previewBefore=JSON.stringify(previewFixture);
+const preview=M.toPreviewXML(previewFixture);
+assert.equal((preview.match(/<measure number=/g)||[]).length,3);
+assert.ok(preview.includes('<beats>6</beats><beat-type>8</beat-type>'));
+assert.ok(preview.includes('<tie type="start"/>')&&preview.includes('<tie type="stop"/>'));
+assert.ok(preview.includes('<type>eighth</type>')&&preview.includes('<text>가 &amp; 나</text>'));
+assert.ok(preview.includes('<degree-value>9</degree-value>'));
+assert.equal(JSON.stringify(previewFixture),previewBefore);
+console.log('MIDI staff: compound meter, bar-crossing ties, short final bar and escaped lyrics passed');

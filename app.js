@@ -347,40 +347,7 @@ const App = (() => {
     return ctl;
   }
 
-  function scToSimpleXml(sc, title) {
-    const fifths = sc.fifths || 0, meter = sc.meter || 4, beatType = sc.beatType || 4, div = 4;
-    const STEP_SHARP = [['C',0],['C',1],['D',0],['D',1],['E',0],['F',0],['F',1],['G',0],['G',1],['A',0],['A',1],['B',0]];
-    const STEP_FLAT  = [['C',0],['D',-1],['D',0],['E',-1],['E',0],['F',0],['G',-1],['G',0],['A',-1],['A',0],['B',-1],['B',0]];
-    const sp = fifths < 0 ? STEP_FLAT : STEP_SHARP;
-    const barQ = meter * (4 / beatType);
-    const ms = sc.measureStarts && sc.measureStarts.length ? sc.measureStarts : [0];
-    let out = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><work><work-title>${(title||sc.title||'악보').replace(/[<>&]/g,'')}</work-title></work><part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list><part id="P1">`;
-    ms.forEach((q0, idx) => {
-      const q1 = idx + 1 < ms.length ? ms[idx + 1] : Math.max(q0 + barQ, sc.lengthQ || q0 + barQ);
-      out += `<measure number="${idx + 1}">`;
-      if (idx === 0) out += `<attributes><divisions>${div}</divisions><key><fifths>${fifths}</fifths></key><time><beats>${meter}</beats><beat-type>${beatType}</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><sound tempo="${Math.round(sc.bpm || 120)}"/>`;
-      const ns = (sc.notes || []).filter(n => n.q0 >= q0 - 1e-4 && n.q0 < q1 - 1e-4).sort((a, b) => a.q0 - b.q0);
-      let cur = q0;
-      for (const n of ns) {
-        if (n.q0 > cur + 0.05) {
-          const rd = Math.max(1, Math.round((n.q0 - cur) * div));
-          out += `<note><rest/><duration>${rd}</duration><type>quarter</type></note>`;
-          cur = n.q0;
-        }
-        const dur = Math.max(1, Math.round((Math.min(q1, n.q1) - cur) * div));
-        const pc = ((n.pitch % 12) + 12) % 12, oct = Math.floor(n.pitch / 12) - 1;
-        const [st, al] = sp[pc];
-        out += `<note><pitch><step>${st}</step>${al ? `<alter>${al}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration><type>quarter</type>${n.lyric ? `<lyric><text>${n.lyric.replace(/[<>&]/g,'')}</text></lyric>` : ''}</note>`;
-        cur += dur / div;
-      }
-      if (cur < q1 - 0.05) {
-        const rd = Math.max(1, Math.round((q1 - cur) * div));
-        out += `<note><rest/><duration>${rd}</duration><type>quarter</type></note>`;
-      }
-      out += `</measure>`;
-    });
-    return out + `</part></score-partwise>`;
-  }
+  function scToSimpleXml(sc, title) { return Score.toPreviewXML(sc, title); }
   let osmd4 = null;
   async function renderScore4(sc, xml, onSeek) {
     const box = $('t4scoreBox'), hl = $('t4mhl'), ph = $('t4playhead'), wrap = $('t4scoreWrap');
@@ -397,10 +364,10 @@ const App = (() => {
     const mBoxes = [];
     const buildBars4 = () => {
       const spq = 60 / ((sc.bpm || 120) * (curTempoPct / 100));
-      const ms = sc.measureStarts && sc.measureStarts.length ? sc.measureStarts : [0];
+      const ms = Score.arrangementBarStarts(sc);
       const order = sc.unroll ? sc.unroll.order : ms.map((_, i) => [i + 1, 1]);
       return ms.map((q, i) => {
-        const q1 = i + 1 < ms.length ? ms[i + 1] : (sc.lengthQ || q + (sc.meter || 4));
+        const q1 = i + 1 < ms.length ? ms[i + 1] : sc.lengthQ;
         const [pm] = order[i] || [i + 1, 1];
         return { n: i + 1, pm, t0: curCountIn + q * spq, t1: curCountIn + q1 * spq };
       });
@@ -1436,7 +1403,7 @@ const App = (() => {
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     progDone('p3', `악보 반주 준비 완료 — ${secs}초 · 템포 ${Math.round(sc.bpm)} · 키 ${H.keyName} · ${sc.meter}/${sc.beatType || 4} · 악보 ${sc.unroll ? sc.unroll.printedBars : bars.length}마디 → 연주 ${bars.length}마디${sc.unroll && sc.unroll.folded ? ' (되돌이표·D.S. 펼침)' : ''}`);
     T.results.banjugi = { fromScore: true, bpm: sc.bpm, key: H.keyName, meter: sc.meter, bars: bars.length, printedBars: sc.unroll ? sc.unroll.printedBars : null, folded: sc.unroll ? sc.unroll.folded : false, order: order.map(o => o.join(':')).join(' '), syls: syls.length, secs: +secs };
-    return { buf, H, bars, lines: finalLines, syls, title, acc: null, fromScore: true, xml: sc._xml || (state.t1 && state.t1.xml) || null };
+    return { buf, H, bars, lines: finalLines, syls, title, acc: null, fromScore: true, xml: sc._xml || Score.toPreviewXML(sc, title) };
   }
   function t3Init() {
     fillLyricOptions('o3lyr', 'none');
