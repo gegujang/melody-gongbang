@@ -700,12 +700,13 @@ const App = (() => {
   }
   // 2.4단계: 노래 파일에서 소리가 실제로 끝나는 시각 (끝의 조용한 부분 빼고) — 후주 마디까지 악보에 남기려고
   function musicEnd(x, sr) {
-    const W = Math.round(sr * 0.05), n = Math.floor(x.length / W); if (!n) return x.length / sr;
+    const W = Math.max(1, Math.round(sr * 0.05)), n = Math.ceil(x.length / W); if (!n) return 0;
     const rms = new Float32Array(n); let peak = 0;
-    for (let i = 0; i < n; i++) { let s = 0; for (let k = i * W; k < (i + 1) * W; k++) s += x[k] * x[k]; rms[i] = Math.sqrt(s / W); if (rms[i] > peak) peak = rms[i]; }
+    for (let i = 0; i < n; i++) { const end = Math.min(x.length, (i + 1) * W); let s = 0; for (let k = i * W; k < end; k++) s += x[k] * x[k]; rms[i] = Math.sqrt(s / (end - i * W)); if (rms[i] > peak) peak = rms[i]; }
+    if (!(peak > 1e-8)) return 0;
     const thr = peak * 0.01; // 최대 소리보다 40dB 작으면 조용함
     let i = n - 1; while (i > 0 && rms[i] < thr) i--;
-    return (i + 1) * W / sr;
+    return Math.min(x.length, (i + 1) * W) / sr;
   }
   // build quantized song from analysis; beatMul 2 = half tempo (2 tracked beats per quarter), 0.5 = double
   function buildSong(H, notes, title, beatMul, keepLyr, preserveRhythm = false) {
@@ -715,7 +716,10 @@ const App = (() => {
     const grid = DSP.makeGrid(beats);
     const bpm = DSP.beatBpm(beats);
     let q = Score.quantize(notes, grid, 4, !!keepLyr, preserveRhythm);
-    const first = q.length ? q[0].u0 / 4 : 0;
+    const firstNote = q.length ? q[0].u0 / 4 : 0;
+    // Preserve the tracked instrumental pickup even if the first sung note
+    // occurs much later; keep the existing beat phase and chord indices.
+    const first = preserveRhythm && H.musicEnd > 0 ? Math.min(0, firstNote) : firstNote;
     let b0 = phase % meter; while (b0 > first) b0 -= meter;
     q.forEach(n => { n.u0 -= b0 * 4; n.u1 -= b0 * 4; });
     q = q.filter(n => n.u1 > 0);
@@ -734,9 +738,15 @@ const App = (() => {
       }
     }
     const lastNote = q.length ? q[q.length - 1].u1 : 0;
-    let endU = Math.ceil(Math.max(lastNote, 16) / (meter * 4)) * meter * 4;
+    let endU = Math.ceil(Math.max(lastNote, meter * 4) / (meter * 4)) * meter * 4;
     // 2.4단계: 마지막 노래 뒤 후주(반주만 있는 마디)도 소리가 끝날 때까지 마디로 남김
-    if (H.musicEnd) { let k = beats.length - 1; while (k > 0 && beats[k] > H.musicEnd) k--; const uEnd = Math.ceil(Math.max(0, k - b0) / meter) * meter * 4; if (uEnd > endU) endU = uEnd; }
+    if (Number.isFinite(H.musicEnd) && H.musicEnd > 0) {
+      // A final partial beat may start a new measure, even beyond the last
+      // tracked beat. Use continuous beat position rather than flooring it.
+      const endBeat = grid.pos(H.musicEnd) - b0;
+      const uEnd = Math.ceil(Math.max(0, endBeat - 1e-9) / meter) * meter * 4;
+      if (uEnd > endU) endU = uEnd;
+    }
     const song = { title, fifths: H.fifths, mode: H.key.mode, meter, bpm, notes: q, chords: chords.filter(c => c.u < endU), nBars: endU / (meter * 4) };
     return { song, bars: Math.max(endU / (meter * 4), Math.ceil(Math.max(lastNote, ...song.chords.map(c => c.u + 1)) / (meter * 4))), b0, beats, grid };
   }
@@ -2289,7 +2299,7 @@ const App = (() => {
     document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
     t1Init(); t2Init(); t3Init(); t4Init();
     lyricAutoLabels().catch(e => log('plan fail', e.message));
-    T.dbg = { buildSong, applySong, foldSong }; // 시험용 (헤드리스 시험에서 같은 분석 결과로 다시 그리기)
+    T.dbg = { buildSong, musicEnd, applySong, foldSong }; // 시험용 (헤드리스 시험에서 같은 분석 결과로 다시 그리기)
     T.ready = true; T.sandboxed = sandboxed; log('ready', { sandboxed, origin: location.origin });
   }
   return { init, loadScript, state, showTab, saveFile, sandboxed, friendly, showError, lyrClick, lyrUpdate, renderScore, setView3, applyEditedSong, createBlankSong };
