@@ -214,7 +214,7 @@ const fs=require('node:fs');
     const staffMidi=await page.evaluate(()=>Array.from(Score.toMIDI({title:'MIDI staff',bpm:120,meter:4,fifths:0,mode:'major',nBars:3,
       notes:[{u0:14,u1:18,pitch:60,lyric:'가'},{u0:32,u1:36,pitch:64,lyric:'나'}],chords:[{u:16,root:0,q:'add9'}]})));
     await page.locator('#f4').setInputFiles({name:'staff-preview.mid',mimeType:'audio/midi',buffer:Buffer.from(staffMidi)});
-    await page.waitForFunction(()=>App.state.t4?.sc.title==='MIDI staff'&&!!App.state.t4.xml4);
+    await page.waitForFunction(()=>App.state.t4?.sc?.title==='MIDI staff'&&!!App.state.t4.xml4);
     const staff=await page.evaluate(()=>{
       const S=App.state.t4,parsed=Score.parseMusicXML(S.xml4);
       return {starts:parsed.measureStarts,length:parsed.lengthQ,notes:parsed.notes.map(n=>[n.q0,n.q1,n.pitch,n.lyric]),chords:parsed.chords};
