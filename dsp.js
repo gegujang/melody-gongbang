@@ -476,9 +476,59 @@ const DSP = (() => {
     return { notes: j, tune };
   }
 
+  // Find smooth, periodic vocal vibrato using the continuous pitch contour.
+  // A genuine trill has stable pitch plateaus; do not flatten those.
+  // No note times, gaps or non-preserve processing are changed by this step.
+  function vibratoCenters(m, fps) {
+    const n = Math.round(.55 * fps), stride = Math.max(1, Math.round(.065 * fps));
+    const sums = new Float32Array(m.length), weights = new Uint16Array(m.length);
+    if (n < 20 || m.length < n) return m;
+    const bases = [];
+    for (let hz = 4; hz <= 8; hz += .25) {
+      const c = Array.from({length:n}, (_,i) => Math.cos(2*Math.PI*hz*i/fps));
+      const s = Array.from({length:n}, (_,i) => Math.sin(2*Math.PI*hz*i/fps));
+      const cm = c.reduce((a,b)=>a+b,0)/n, sm = s.reduce((a,b)=>a+b,0)/n;
+      let cc=0,ss=0,cs=0;
+      for (let i=0;i<n;i++) { c[i]-=cm;s[i]-=sm;cc+=c[i]*c[i];ss+=s[i]*s[i];cs+=c[i]*s[i]; }
+      bases.push({c,s,cc,ss,cs,cm,sm,det:cc*ss-cs*cs});
+    }
+    function scan(start) {
+      let lo=Infinity,hi=-Infinity,sum=0,flat=0;
+      for(let i=0;i<n;i++){
+        const v=m[start+i]; if(!v)return;
+        lo=Math.min(lo,v);hi=Math.max(hi,v);sum+=v;
+        if(i&&Math.abs(v-m[start+i-1])<.055)flat++;
+      }
+      if(hi-lo<1.35||hi-lo>3.05||flat/(n-1)>.28)return;
+      const mean=sum/n;let energy=0;
+      for(let i=0;i<n;i++)energy+=(m[start+i]-mean)**2;
+      let best=.90, center=null;
+      for(const b of bases){
+        let yc=0,ys=0;
+        for(let i=0;i<n;i++){const v=m[start+i]-mean;yc+=v*b.c[i];ys+=v*b.s[i];}
+        const a=(yc*b.ss-ys*b.cs)/b.det, z=(ys*b.cc-yc*b.cs)/b.det;
+        const r=(a*yc+z*ys)/energy, mid=mean-a*b.cm-z*b.sm, amp=Math.hypot(a,z);
+        if(r>best&&amp>=.64&&amp<=1.5&&Math.abs(mid-Math.round(mid))<.33){best=r;center=mid;}
+      }
+      if(center==null)return;
+      for(let i=start;i<start+n;i++){sums[i]+=center;weights[i]++;}
+    }
+    // Align windows to each voiced run's edges as well as its interior.
+    for(let a=0;a<m.length;){
+      if(!m[a]){a++;continue;}
+      let b=a+1;while(b<m.length&&m[b])b++;
+      if(b-a>=n){for(let i=a;i+n<=b;i+=stride)scan(i);if((b-a-n)%stride)scan(b-n);}
+      a=b;
+    }
+    const result=m.slice();
+    for(let i=0;i<result.length;i++)if(weights[i])result[i]=sums[i]/weights[i];
+    return result;
+  }
+
   // Preservation mode: do not glue adjacent syllables, erase short
   // chromatic notes, or fill measured silence. Only smooth within a voiced run.
   function segmentPreserved(m, rms, fps, tune, duration) {
+    m = vibratoCenters(m, fps);
     const N = m.length, sm = new Float32Array(N), notes = [];
     for (let i = 0; i < N; i++) {
       if (!m[i]) continue;
