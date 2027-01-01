@@ -41,3 +41,27 @@ const typed = [{on:0,off:1,pitch:60}];
 assert.equal(ctx.api.alignSyllables(typed,[{s:'가',t0:5,ui:4}],{skip:6,cap:2.5}),1);
 assert.equal(typed[0].sylIdx,4);
 console.log('7 Korean lyric timing and preservation assertions passed');
+
+
+// Exercise the real buildSong and musicEnd functions without a DOM.
+const appSource=fs.readFileSync('app.js','utf8');
+const start=appSource.indexOf('  function musicEnd(x, sr) {');
+const end=appSource.indexOf('  // 2.3단계: 구간 연습기호',start);
+assert.ok(start>=0&&end>start);
+const audioCtx={};
+vm.runInNewContext(fs.readFileSync('dsp.js','utf8')+'\n'+fs.readFileSync('score.js','utf8')+'\n'+appSource.slice(start,end)+'\nglobalThis.api={musicEnd,buildSong};',audioCtx);
+const {musicEnd,buildSong}=audioCtx.api;
+const makeHarmony=(musicEnd,phase=0,meter=4)=>({beats:Array.from({length:17},(_,i)=>i*.5),phase,meter,musicEnd,fifths:0,key:{mode:'major'},chordsBeat:Array.from({length:17},()=>({root:0,q:'',name:'C'}))});
+const vocal=[{on:2.5,off:3,pitch:60,lyric:'가'}];
+const late=buildSong(makeHarmony(8.03),vocal,'tail',1,true,true);
+assert.equal(late.song.nBars,5);
+assert.equal(buildSong(makeHarmony(8),vocal,'boundary',1,true,true).song.nBars,4);
+const pickup=buildSong(makeHarmony(8,2),vocal,'pickup',1,true,true);
+assert.equal(pickup.b0,-2);assert.equal(pickup.song.notes[0].u0,28);assert.ok(pickup.song.chords[0].u<pickup.song.notes[0].u0);
+const triple=buildSong(makeHarmony(0,0,3),[],'short triple',1,false,true);
+assert.equal(triple.song.nBars,1);
+const partial=new Float32Array(101);partial[100]=.5;
+assert.equal(musicEnd(partial,1000),.101);assert.equal(musicEnd(new Float32Array(101),1000),0);
+const tailSilence=new Float32Array(200);tailSilence.fill(.5,0,90);
+assert.equal(musicEnd(tailSilence,1000),.1);
+console.log('Full-length score: partial final measure, exact boundary, pickup and short triple passed');
