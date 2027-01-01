@@ -498,7 +498,7 @@ const Score = (() => {
     // Separate percussion tracks share GM channel 10. Each key must belong to only one track.
     const drumKeys=new Map();
     const tempo=Math.round(60000000/Number(bpm)),TPQ=480,enc=new TextEncoder();
-    if(!Number.isFinite(tempo)||tempo<120000||tempo>6000000||!Number.isFinite(duration)||duration<=0||duration>1800||!Array.isArray(stems)||!stems.length||stems.length>15)throw Error('스템 MIDI 설정 오류');
+    if(!Number.isFinite(tempo)||tempo<120000||tempo>6000000||!Number.isFinite(duration)||duration<=0||duration>1800||!Array.isArray(stems)||!stems.length||stems.length>(splitDrums?16:15))throw Error('스템 MIDI 설정 오류');
     const tick=t=>Math.round(t*1000000/tempo*TPQ),end=tick(duration);
     const name=t=>meta(3,Array.from(enc.encode(String(t).slice(0,100))));
     const tracks=[track([{t:0,bytes:meta(0x51,[(tempo>>16)&255,(tempo>>8)&255,tempo&255])},{t:0,bytes:name('Stem MIDI')}],end)];
