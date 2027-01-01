@@ -61,3 +61,30 @@ const held = (p,n)=>Array(n).fill(p);
   assert.ok(Math.abs(DSP.makeGrid([0.2]).pos(0.7)-1)<1e-9);
   console.log('Preserve DSP, waveform timing, raw MIDI round trip, repeated note engraving passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+
+// Variable-tempo edge mapping, sparse beat grids, and evidence-free tempo.
+{
+  const approx=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,`${a} != ${b}`);
+  const input=[.4,.8,1.2,2,2.8], original=input.slice();
+  const g=DSP.makeGrid(input);
+  approx(g.pos(0),-1);approx(g.pos(3.6),5);approx(g.time(-1),0);approx(g.time(5),3.6);
+  for(const p of [-2,-.5,0,.5,2.5,4,5,6.25])approx(g.pos(g.time(p)),p);
+  assert.deepEqual(input,original);
+  approx(DSP.makeGrid([]).time(2),1);
+  approx(DSP.makeGrid([0,0,NaN,.5,1]).pos(.75),1.5);
+  approx(DSP.makeGrid([.3]).pos(.8),1);
+  for(const len of [0,1,10,100,400]){
+    const t=DSP.tempoFine(new Float32Array(len),43.066);
+    assert.equal(t.bpm,100);assert.equal(t.info.fallback,true);
+  }
+  const short=new Float32Array(30);short[5]=1;
+  const t=DSP.tempoFine(short,43.066);assert.ok(Number.isFinite(t.bpm)&&t.bpm>=55&&t.bpm<=200);
+  for(const bpm of [65,90,123]){
+    const fps=43.066,x=new Float32Array(Math.round(fps*20));
+    for(let p=0;p<x.length;p+=60*fps/bpm)x[Math.floor(p)]=5;
+    const r=DSP.tempoFine(x,fps);
+    assert.ok(Math.abs(r.bpm-bpm)<1,`${bpm}: ${r.bpm}`);assert.notEqual(r.info.fallback,true);
+  }
+  console.log('Variable-tempo mapping, sparse grid, silence and three tempo fixtures passed');
+}
