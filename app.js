@@ -1481,6 +1481,7 @@ const App = (() => {
     $('s4').innerHTML = [['제목', S.title], ['키', S.keyName], ['박자', `${sc.meter}/${sc.beatType || 4}`], ['템포', `${Math.round(sc.bpm)} BPM`], ['음표', sc.notes.length], ['가사 음절', nLy], ['코드', sc.chords.length ? sc.chords.length + '개' : '멜로디로 추정']].concat(sc.unroll && sc.unroll.folded ? [['되돌이표·D.S.', `악보 ${sc.unroll.printedBars}마디 → 펼쳐서 ${sc.unroll.order.length}마디`]] : [])
       .map(([a, b]) => `<div class="stat"><small>${esc4(a)}</small><b>${esc4(b)}</b></div>`).join('');
     $('r4').style.display = ''; $('o4style').value = sc.meter === 3 ? 'waltz' : 'ballad'; styleChanged();
+    setTempoRange4(100);vocalControls4(null);
     $('o4k').value = 0; $('o4t').value = 100; $('o4k').oninput(); $('o4t').oninput();
     $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true;
     if ($('b4midi')) $('b4midi').disabled = true;
@@ -1629,6 +1630,38 @@ const App = (() => {
     panel.hidden=false;
     syncRef4(true);
   }
+  function setTempoRange4(pct){
+    const el=$('o4t');
+    el.min=Math.min(70,Math.floor(pct));el.max=Math.max(130,Math.ceil(pct));
+    el.value=Math.round(pct);
+  }
+  function sourceTempo4(sc,ref){
+    const pct=6000*sc.lengthQ/(sc.bpm*ref.duration);
+    const bpm=sc.bpm*pct/100;
+    return bpm>=10&&bpm<=1000&&pct>=1&&pct<=10000&&sc.meter*4/(sc.beatType||4)*60/bpm<=120?pct:null;
+  }
+  function attachPerformance4(A,ref,opts,saved,preferAudio){
+    if(!saved?.enabled||!ref?.audio||opts.transpose!==0)return;
+    const length=A.dur-A.countIn-2.5;
+    if(Math.abs(length-ref.duration)>.0001)return;
+    if(ref.vocals)A.previewVocal=ref.vocals;
+    if(!preferAudio||saved.followChords)return;
+    const live={};
+    for(const [kind,id] of Object.entries(saved.routes)){
+      if(id!==refChoices4[kind][1]||!ref.audio[kind])continue;
+      if(id==='drums'?!opts.drums:!opts.inst[id])continue;
+      if((opts.melodyGuide&&opts.melodyInst===id)||opts.soloInst===id)continue;
+      live[id]=ref.audio[kind];
+    }
+    if(Object.keys(live).length)A.stemAudio=live;
+  }
+  function vocalControls4(A){
+    if(!$('refVocal'))return;
+    $('refVocal').disabled=$('refVocalVol').disabled=!A?.previewVocal;
+    const n=Object.keys(A?.stemAudio||{}).length;
+    $('refPlayInfo').textContent=!A?'':(n?'원곡 악기 '+n+'개 사용':'가상악기 연주')+
+      (A.previewVocal?' · 원곡 보컬 사용 가능':' · 원곡 보컬은 음원 분석 후 원키·원곡 빠르기에서 들을 수 있습니다.');
+  }
   function resetReference4(){
     if($('refParts')){$('refParts').hidden=true;$('refRows').replaceChildren();}
     refJob4?.abort();refJob4=null;
@@ -1680,8 +1713,12 @@ const App = (() => {
         });
         $('o4drum').checked=!!ref.tracks.drums;
         $('o4adlib').checked=$('o4introSolo').checked=false;
-        const pct=Math.round(100*ref.bpm/S.sc.bpm);
-        $('o4t').value=Math.min(130,Math.max(70,pct));$('o4t').oninput();
+        const pct=sourceTempo4(S.sc,ref);
+        $('refChord').checked=false;
+        $('o4mel').checked=false;$('o4solo').value='none';
+        $('o4k').value=0;$('o4k').oninput();
+        if($('refVocal'))$('refVocal').checked=true;
+        setTempoRange4(pct??100);$('o4t').oninput();
         $('refUse').disabled=false;$('refUse').checked=true;
         showRef4(ref);
         const panel=$('o4inst').closest('details');
@@ -1689,7 +1726,7 @@ const App = (() => {
           panel.open=true;
           if(panel.getClientRects().length)panel.scrollIntoView({block:'start'});
         }
-        status.textContent='분석 완료 · 아래 악기 선택창에 자동으로 반영했습니다.'+(pct<70||pct>130?' 길이 차이가 커서 빠르기를 제한했습니다. 악보 반복과 여백을 확인하세요.':'');
+        status.textContent='분석 완료 · 아래 악기 선택창에 자동으로 반영했습니다.'+(pct==null?' 길이 차이가 커서 가상악기로 연주합니다. 악보 반복과 여백을 확인하세요.':'');
       }catch(e){
         if(refJob4===job)status.textContent=job.signal.aborted?'분석 중단됨':'분석 실패 · '+e.message;
       }finally{
@@ -1715,9 +1752,22 @@ const App = (() => {
     g.gain.value = +($('o4mvol')?.value ?? 100) / 100;
     s.buffer = buf; s.connect(g); g.connect(comp); comp.connect(ctx.destination);
     const offset = Math.max(0, Math.min(buf.duration - 0.05, startAt));
-    const t0 = ctx.currentTime;
+    const A=state.t4?.A;
+    const vocal=A?.previewVocal;
+    const monitor=vocal&&['b4accplay','tlPlay','b4MixPlay'].includes(btn.id);
+    const voice=monitor?ctx.createGain():null;
+    const setVocal=()=>{
+      if(voice)voice.gain.setTargetAtTime($('refVocal').checked?+$('refVocalVol').value/100:0,ctx.currentTime,.015);
+    };
     if(ctx.state==='suspended')ctx.resume().catch(()=>{});
-    s.start(0, offset);
+    const t0=ctx.currentTime+.025;
+    if(monitor&&offset<A.countIn+vocal.duration){
+      const vs=ctx.createBufferSource();vs.buffer=vocal;
+      voice.gain.value=$('refVocal').checked?+$('refVocalVol').value/100:0;
+      vs.connect(voice);voice.connect(g);
+      vs.start(t0+Math.max(0,A.countIn-offset),Math.max(0,offset-A.countIn));
+    }
+    s.start(t0,offset);
     t4Mixer.timelineUpdate(offset);
     btn.textContent = '■ 멈춤';
     const timer = setInterval(() => {
@@ -1726,8 +1776,8 @@ const App = (() => {
     }, 50);
     const stop = () => { clearInterval(timer); try { s.stop(); } catch { } ctx.close(); btn.textContent = label; state.t4?.scoreCtl?.clear(); };
     const setGain = v => { try { g.gain.setTargetAtTime(v, ctx.currentTime, 0.02); } catch { g.gain.value = v; } };
-    s.onended = () => { clearInterval(timer); if(ctx.state!=='closed')ctx.close().catch(()=>{}); if (player4 && player4.btn === btn) { player4 = null; btn.textContent = label; state.t4?.scoreCtl?.clear(); } };
-    player4 = { stop, btn, setGain, buf, label };
+    s.onended = () => { clearInterval(timer); if(ctx.state!=='closed')ctx.close().catch(()=>{}); if (player4?.stop === stop) { player4 = null; btn.textContent = label; state.t4?.scoreCtl?.clear(); } };
+    player4 = { stop, btn, setGain, setVocal, buf, label };
   }
   // ---------- ④ 악기별 트랙 믹서 · 이펙트(EQ·리버브·딜레이) · 마스터링 · WAV/MP3 엔진
   const t4Mixer = (() => {
@@ -2178,6 +2228,7 @@ const App = (() => {
       $('b4stemFiles').innerHTML='';t4Mixer.reset(StudioTracks.trackIds(next),true);enableExports(S);
     }});
     function enableExports(S) {
+      vocalControls4(S?.A);
       const ready=!!S?.A, tracks=ready&&StudioTracks.trackIds(S.A).length>0;
       for(const id of exportButtons)$(id).disabled=!ready||(id!=='b4midi'&&id!=='b4projectSave'&&!tracks)||(id==='b4cubaseZip'&&exportingCubase);
       requestAutosave4();
@@ -2204,12 +2255,16 @@ const App = (() => {
     if($('refUse')){
       $('refUse').onchange=()=>{syncRef4(true);invalidate();};
       $('refChord').onchange=invalidate;
+      if($('refSound'))$('refSound').onchange=invalidate;
+      if($('refVocal')){
+        $('refVocal').onchange=$('refVocalVol').oninput=()=>player4?.setVocal?.();
+      }
     }
     for(const id of ['o4melinst','o4solo','o4adlib','o4introSolo','o4synth'])$(id).onchange=invalidate;
     function restoreOpts(o) {
       sel.value=o.style;styleChanged();
       $('o4k').value=o.transpose;$('v4k').textContent=o.transpose===0?'원키':(o.transpose>0?'+':'')+o.transpose;
-      $('o4t').value=o.tempoPct;$('v4t').textContent=o.tempoPct;$('v4bpm').textContent=Math.round(state.t4.sc.bpm*o.tempoPct/100);
+      setTempoRange4(o.tempoPct);$('v4t').textContent=Math.round(o.tempoPct);$('v4bpm').textContent=Math.round(state.t4.sc.bpm*o.tempoPct/100);
       $('o4melinst').value=o.melodyInst;$('o4solo').value=o.soloInst;$('o4synth').value=o.synthMode;
       $('o4adlib').checked=o.adlib;$('o4introSolo').checked=o.instrumentalSolo;$('o4drum').checked=o.drums;$('o4mel').checked=o.melodyGuide;
       document.querySelectorAll('#o4inst [data-inst]').forEach(c=>c.checked=!!o.inst[c.dataset.inst]);
@@ -2339,7 +2394,7 @@ const App = (() => {
       try {
         let audio,engine;
         try {audio=await Synth.renderAccompFast(A,opts,(l,f)=>prog('p4',l,f*.85));engine='fast';}
-        catch(e){log('fast render fail → old',e.message);audio=await Synth.renderAccomp(A,opts,(l,f)=>prog('p4',l,f*.85));engine='webaudio';}
+        catch(e){if(A.stemAudio)throw e;log('fast render fail → old',e.message);audio=await Synth.renderAccomp(A,opts,(l,f)=>prog('p4',l,f*.85));engine='webaudio';}
         const norm=await Mix.normalizeLimit(Mix.toStereo(audio,audio.length),-14,-1,f=>prog('p4','반주 음량 최적화 (−14 LUFS)',.85+.14*f));
         const clicks=await Synth.clickBuffer(A);
         if(state.t4!==S||S.A!==A)return;
@@ -2368,7 +2423,12 @@ const App = (() => {
         const nextOpts=opts4();
         const saved=S.reference?{duration:S.reference.duration,tracks:S.reference.tracks,routes:{...S.reference.routes},
           enabled:$('refUse').checked,followChords:$('refChord').checked}:null;
+        if(saved?.enabled){
+          const exact=sourceTempo4(S.sc,saved);
+          if(exact&&Math.round(exact)===nextOpts.tempoPct)nextOpts.tempoPct=exact;
+        }
         const next=Synth.arrange(taggedScore4(S.sc,$('o4lyr').value),nextOpts,saved?.enabled?saved:null);
+        attachPerformance4(next,S.reference,nextOpts,saved,$('refSound')?.checked);
         S.opts=nextOpts;S.A=next;S.savedReference=saved;S.acc=null;S.guide=null;S.final=null;S.edited=false;
         $('b4guideplay').disabled=true;$('r4b').style.display='none';$('b4stemFiles').innerHTML='';
         t4Mixer.reset(StudioTracks.trackIds(S.A));editor.reset();
