@@ -1502,9 +1502,35 @@ const App = (() => {
     }).then(c => { S.scoreCtl = c; }).catch(() => {});
   }
   // ---------- ④ 가사 ↔ 음표 맞추기 (2.1단계)
+  function arrangementLyrics4(text){
+    const tags=[];
+    // Preserve UTF-16 positions for editing syllables in the original textarea.
+    const plain=text.replace(/\[([^\]\r\n]+)\]/g,(full,label,pos)=>{
+      tags.push({label:label.trim(),pos});
+      return ' '.repeat(full.length);
+    });
+    return {tags,toks:Score.lyricTokens(plain)};
+  }
+  function taggedScore4(sc,text){
+    if(sc.sections?.length||!sc.notes.length)return sc;
+    const {tags,toks}=arrangementLyrics4(text);
+    const sections=[];
+    let i=0;
+    for(const {label,pos} of tags){
+      while(i<toks.length&&toks[i].pos<pos)i++;
+      if(!/^(intro|verse|pre[- ]?chorus|chorus|bridge|interlude|instrumental|outro|전주|간주|후렴|절|브릿지|후주|엔딩)/i.test(label))continue;
+      const instrumental=/^(intro|interlude|instrumental|outro|전주|간주|후주|엔딩)/i.test(label);
+      const q4=instrumental?(i?sc.notes[i-1]?.q1:0):sc.notes[i]?.q0;
+      if(!Number.isFinite(q4)||q4>=sc.lengthQ)continue;
+      const entry={q4,label:label.replace(/^instrumental/i,'Interlude')};
+      if(sections.length&&sections[sections.length-1].q4===q4)sections.pop();
+      sections.push(entry);
+    }
+    return sections.length?{...sc,sections}:sc;
+  }
   function lyrState() {
     const S = state.t4; if (!S) return null;
-    const toks = Score.lyricTokens($('o4lyr').value), N = S.sc.notes.length;
+    const toks = arrangementLyrics4($('o4lyr').value).toks, N = S.sc.notes.length;
     return { S, toks, N, M: toks.length, syl: S.sc.notes.map((_, i) => toks[i] ? toks[i].t : '') };
   }
   function lyrUpdate() {
@@ -1612,10 +1638,28 @@ const App = (() => {
     $('refStatus').textContent='';
   }
   function bindReference4(){
-    $('refAudio').onchange=resetReference4;
+    $('refAudio').onchange=()=>{
+      resetReference4();
+      if($('refAudio').files.length)$('refStatus').textContent='가사를 입력한 뒤 사용 권한을 확인하면 분석이 시작됩니다. 가사는 생략할 수 있습니다.';
+    };
+    $('refRights').onchange=()=>{
+      if(!$('refRights').checked){refJob4?.abort();return;}
+      if($('refAudio').files.length&&!state.t4?.reference)$('refRun').click();
+      else if(!$('refAudio').files.length)$('refStatus').textContent='원곡 음원을 먼저 선택하세요.';
+    };
+    for(const button of document.querySelectorAll('#refTags button')){
+      button.onclick=()=>{
+        const ta=$('refLyrics'),pos=ta.selectionStart;
+        const prefix=pos&&ta.value[pos-1]!=='\n'?'\n':'';
+        ta.setRangeText(prefix+button.textContent+'\n',pos,pos,'end');
+        ta.focus();ta.oninput();
+      };
+    }
     $('refLyrics').oninput=()=>{$('o4lyr').value=$('refLyrics').value;lyrChanged();};
     $('refStop').onclick=()=>refJob4?.abort();
     $('refRun').onclick=async()=>{
+      if(refJob4)return;
+      if($('b4acc').disabled){$('refStatus').textContent='편곡 작업이 끝난 뒤 분석을 눌러 주세요.';return;}
       const S=state.t4,file=$('refAudio').files[0],status=$('refStatus');
       if(!file)return status.textContent='원곡 음원을 선택하세요.';
       if(!$('refRights').checked)return status.textContent='사용 권한을 확인하세요.';
@@ -1627,6 +1671,7 @@ const App = (() => {
           if(refJob4===job)status.textContent=label+' '+Math.round((f||0)*100)+'%';
         });
         if(refJob4!==job||S!==state.t4)return;
+        job.signal.throwIfAborted();
         S.reference=ref;
 
         document.querySelectorAll('#o4inst [data-inst]').forEach(c=>{
@@ -1638,7 +1683,12 @@ const App = (() => {
         $('o4t').value=Math.min(130,Math.max(70,pct));$('o4t').oninput();
         $('refUse').disabled=false;$('refUse').checked=true;
         showRef4(ref);
-        status.textContent='악기를 확인하고 반주 만들기를 누르세요.'+(pct<70||pct>130?' 길이 차이가 커서 빠르기를 제한했습니다. 악보 반복과 여백을 확인하세요.':'');
+        const panel=$('o4inst').closest('details');
+        if(panel){
+          panel.open=true;
+          if(panel.getClientRects().length)panel.scrollIntoView({block:'start'});
+        }
+        status.textContent='분석 완료 · 아래 악기 선택창에 자동으로 반영했습니다.'+(pct<70||pct>130?' 길이 차이가 커서 빠르기를 제한했습니다. 악보 반복과 여백을 확인하세요.':'');
       }catch(e){
         if(refJob4===job)status.textContent=job.signal.aborted?'분석 중단됨':'분석 실패 · '+e.message;
       }finally{
@@ -2123,7 +2173,10 @@ const App = (() => {
       $('b4stemFiles').innerHTML='';enableExports(S);t4Mixer.reset([]);editor.reset();
       if(had)progDone('p4','설정이 바뀌었어요 — 반주를 다시 만들어 주세요.');
     };
-    sel.onchange=()=>{styleChanged();syncRef4(true);invalidate();};
+    sel.onchange=()=>{
+      if(!$('refUse')?.checked||!state.t4?.reference)styleChanged();
+      syncRef4(true);invalidate();
+    };
     $('o4inst').onchange=()=>{syncRef4();invalidate();};
     if($('refUse')){
       $('refUse').onchange=()=>{syncRef4(true);invalidate();};
@@ -2266,11 +2319,17 @@ const App = (() => {
       finally{rendering=false;$('b4acc').disabled=false;$('f4project').disabled=false;editor.setBusy(false);enableExports(state.t4);}
     }
     $('b4acc').onclick=async()=>{
+      if(refJob4){
+        const group=$('refRun').closest('details');
+        if(group)group.open=true;
+        $('refStatus').scrollIntoView({block:'center'});
+        return;
+      }
       const S=state.t4;if(!S?.sc||rendering||!$('b4stop').disabled)return;
       try{
         if(S.edited&&!window.confirm('자동 반주를 새로 만들면 현재 트랙 편집이 사라집니다. 계속할까요?'))return;
         if(player4){player4.stop();player4=null;}
-        S.opts=opts4();S.A=Synth.arrange(S.sc,S.opts,$('refUse')?.checked&&S.reference?{...S.reference,followChords:$('refChord').checked}:null);S.acc=null;S.guide=null;S.final=null;S.edited=false;
+        S.opts=opts4();S.A=Synth.arrange(taggedScore4(S.sc,$('o4lyr').value),S.opts,$('refUse')?.checked&&S.reference?{...S.reference,followChords:$('refChord').checked}:null);S.acc=null;S.guide=null;S.final=null;S.edited=false;
         $('b4guideplay').disabled=true;$('r4b').style.display='none';$('b4stemFiles').innerHTML='';
         t4Mixer.reset(StudioTracks.trackIds(S.A));editor.reset();
         await renderCurrent(S);
