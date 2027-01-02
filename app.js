@@ -1498,7 +1498,7 @@ const App = (() => {
     S.xml4 = xml4;
     renderScore4(sc, xml4, tSeek => {
       if (player4 && player4.buf) playBuf(player4.buf, player4.btn, player4.label, tSeek);
-      else if (S.acc) playBuf(S.acc, $('b4accplay'), '▶ 반주 듣기', tSeek);
+      else if (S.acc) playBuf(S.acc, $('b4accplay'), '▶ 편곡 듣기', tSeek);
     }).then(c => { S.scoreCtl = c; }).catch(() => {});
   }
   // ---------- ④ 가사 ↔ 음표 맞추기 (2.1단계)
@@ -2015,13 +2015,13 @@ const App = (() => {
 
       if ($('b4MixPlay')) $('b4MixPlay').onclick = async () => {
         const btn = $('b4MixPlay');
-        if (player4 && player4.btn === btn) { playBuf(null, btn, '▶ 믹스·마스터 반주 듣기'); return; }
+        if (player4 && player4.btn === btn) { playBuf(null, btn, '▶ 믹스·마스터 편곡 듣기'); return; }
         btn.disabled = true;
         try {
           const buf = stateMix.renderedBuf || await renderMixMaster((l, f) => prog('p4', l, f));
           progDone('p4', '믹스·마스터 반주 재생 중');
           btn.disabled = false;
-          playBuf(buf, btn, '▶ 믹스·마스터 반주 듣기');
+          playBuf(buf, btn, '▶ 믹스·마스터 편곡 듣기');
         } catch (e) { btn.disabled = false; showError('p4', e); }
       };
 
@@ -2277,7 +2277,7 @@ const App = (() => {
       }catch(e){showError('p4',e);}
     };
     $('teRender').onclick=()=>renderCurrent(state.t4);
-    $('b4accplay').onclick = () => playBuf(state.t4.acc, $('b4accplay'), '▶ 반주 듣기');
+    $('b4accplay').onclick = () => playBuf(state.t4.acc, $('b4accplay'), '▶ 편곡 듣기');
     if ($('b4midi')) $('b4midi').onclick = () => {
       const S = state.t4; if (!S || !S.sc || !S.A) return;
       try {
