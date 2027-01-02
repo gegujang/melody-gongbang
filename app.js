@@ -827,7 +827,28 @@ const App = (() => {
   function applyStatsOnly() {
     const S = state.t1, song = S.song, nLy = song.notes.filter(n => n.lyric).length;
     const check=$('scoreCheck1');
-    if(check) check.textContent=`악보 생성 결과 · 가사 붙은 음표 ${nLy}개 · 기악 음표 ${song.notes.filter(n=>n.inst).length}개 · 한 음표에 한글 여러 음절 ${song.notes.filter(n=>(String(n.lyric||'').match(/[가-힣]/g)||[]).length>1).length}곳`;
+    if(check){
+      const shown=S.shown||song, issues=[];
+      shown.notes.forEach((n,idx)=>{
+        if(n.inst)return;
+        for(const [v,val] of Object.entries({1:n.lyric,2:n.lyric2,...n.lyricN})){
+          const word=String(val||'').normalize('NFC');
+          if((word.match(/[가-힣]/g)||[]).length>1)
+            issues.push({idx,v:+v,word,bar:1+Math.floor(n.u0/((shown.meter||4)*4))});
+        }
+      });
+      check.replaceChildren('현재 악보 · 기악 음표 '+shown.notes.filter(n=>n.inst).length+'개 · 한 음표에 한글 여러 음절 '+issues.length+'곳');
+      if(issues.length){
+        const list=document.createElement('details'),title=document.createElement('summary');
+        title.textContent='가사 확인할 마디 보기';list.append(title);
+        for(const x of issues){
+          const b=document.createElement('button');b.type='button';b.className='btn';
+          b.textContent=x.bar+'마디 · '+x.v+'절 '+x.word;
+          b.onclick=()=>AnnieEditor.focusLyric(x.idx,x.v);list.append(b);
+        }
+        check.append(list);
+      }
+    }
     if (S.sheetCtx) {
       const M = S.sheetCtx.meta;
       $('s1').innerHTML = [['템포', `${Math.round(song.bpm)} BPM` + (S.align ? '' : '')], ['조성(키)', `${M.keyName} (${M.mode === 'major' ? '장조' : '단조'})`], ['박자', `${M.meter}/4`], ['마디 수', S.fold && S.shown !== S.flat ? `${S.fold.nBarsIn} → ${S.fold.nBarsOut} (접음)` : S.sheetCtx.barsU.length], ['음표 수', song.notes.filter(n => !n.inst).length + (M.nInstFill ? ` (+전주·간주 ${M.nInstFill})` : '')], ['코드', S.showChords ? `${song.chords.length}개 표시` : '숨김'], ['가사 음절', nLy ? `${song.notes.reduce((t, n) => t + (n.lyric ? (Sheet.unitsOf(n.lyric).length || 1) : 0), 0)}` + (S.sheetCtx.lyrSource === 'file' ? ' (악보 가사)' : S.sheetCtx.lyrSource === 'typed' ? ' (넣은 가사)' : ' (음원 받아쓰기)') : '없음'], ['걸린 시간', S.times.total ? fmtDur(S.times.total) : '계산 중']]
