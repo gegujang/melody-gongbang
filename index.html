@@ -428,7 +428,7 @@ body.mg-work #tabs{display:none}
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
     <details class="arr-fold"><summary>원곡 음원 · 가사 입력 · 악기 분석</summary>
-      <p class="hint">악보와 전주·반복·엔딩 순서가 같은 음원을 넣어 주세요. 전체 길이에 맞춰 연주를 배치합니다. 6분 이내 · 첫 분석 시 모델 약 136MB · 기기에서 처리</p>
+      <p class="hint">악보와 전주·반복·엔딩 순서가 같은 음원을 넣어 주세요. 원키와 원곡 빠르기에서는 분리한 악기 소리를 우선 사용합니다. 6분 이내 · 첫 분석 시 모델 약 136MB · 기기에서 처리</p>
       <div class="row">
         <label>원곡 음원 <input id="refAudio" type="file" accept="audio/*"></label>
       </div>
@@ -450,8 +450,10 @@ body.mg-work #tabs{display:none}
         <button type="button" id="refRun">원곡 악기와 연주 분석</button>
         <button type="button" id="refStop" disabled>중단</button>
         <label><input id="refUse" type="checkbox" disabled> 원곡 연주 적용</label>
+        <label><input type="checkbox" id="refSound" checked> 원곡 악기 소리 우선</label>
         <label><input id="refChord" type="checkbox"> 추정한 음을 악보 코드에 맞추기</label>
       </div>
+      <p class="hint">음색이나 음표를 바꾼 트랙은 가상악기로 연주합니다. 키·빠르기 변경이나 코드 보정 시 악기는 MIDI로 전환됩니다. 프로젝트를 다시 열면 원곡 소리는 재분석이 필요합니다.</p>
       <p class="hint" role="status" id="refStatus"></p>
 
     </details>
@@ -479,6 +481,9 @@ body.mg-work #tabs{display:none}
     <div class="row">
       <button class="big" id="b4acc">반주 만들기</button>
       <button class="btn" id="b4accplay" disabled>▶ 편곡 듣기</button>
+      <label class="chk"><input type="checkbox" id="refVocal" checked disabled> 원곡 보컬 듣기</label>
+      <label class="field"><span>원곡 보컬 음량 · 미리듣기 전용</span><input type="range" id="refVocalVol" min="0" max="180" value="100" disabled></label>
+      <span class="hint" id="refPlayInfo" role="status"></span>
       <div class="field" style="flex:0 1 220px"><span>전체 음량 <b id="v4mvol">100</b>%</span><input type="range" id="o4mvol" min="20" max="200" step="5" value="100"></div>
     </div>
     <div class="prog" id="p4"><div class="bar"><i></i></div><div class="txt"></div></div>
@@ -635,12 +640,12 @@ body.mg-work #tabs{display:none}
 <script src="score.js?v=20270102kit1"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
-<script src="synth.js?v=20270102audio2"></script>
+<script src="synth.js?v=20270102live1"></script>
 <script src="sep.js?v=2027010120"></script>
 <script src="annie_editor.js"></script>
-<script src="studio_tracks.js?v=20270102resume1"></script>
+<script src="studio_tracks.js?v=20270102live1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102audio2"></script>
+<script src="app.js?v=20270102live1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
 </body></html>
