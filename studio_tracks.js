@@ -370,6 +370,18 @@ const StemMidi=(()=>{
         if(dur<Math.min(.028,beat*.07))continue;
       }else{
         for(const [key,a] of active)if(a.off<=n.on)active.delete(key);
+        // A pair of quiet partials can trigger each other's chord protection.
+        // Only suppress an isolated pair fully inside the same sustained root.
+        if((kindName==='guitar'||kindName==='piano')&&dur<=brief&&v<=73&&next&&
+           next.on===n.on&&next.off===n.off&&next.velocity<=73&&
+           !nearbyPitch(n,sorted[i-1])&&!nearbyPitch(next,sorted[i+2])&&
+           (same?.off??-Infinity)<n.on-beat&&(last.get(next.pitch)?.off??-Infinity)<n.on-beat){
+          const root=active.get(n.pitch-19);
+          if(next.pitch===n.pitch+5&&root?.velocity>=100&&
+             root.on+brief<n.on&&root.off>n.off+brief){
+            i++;continue;
+          }
+        }
         if(!chordAttack&&dur<=brief&&v<=73&&Array.from(active.values()).some(a=>
           a.velocity>=92&&a.off>=n.off-.012&&a.off-a.on>=dur*1.5))continue;
       }
