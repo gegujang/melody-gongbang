@@ -310,6 +310,36 @@ const Synth = (() => {
   function chordTones(c) { return Score.chordIntervals(c.q).map(x => (c.root + x) % 12); }
   function voice(c, lo) { return chordTones(c).map(pc => lo + ((pc - lo) % 12 + 12) % 12).sort((a, b) => a - b); }
 
+  // Standard tuning, root on a bass string. Prefer open positions and keep
+  // the fretted notes within a four-fret window.
+  const acousticShapes=new Map();
+  function acousticShape(c){
+    const tones=chordTones(c),key=tones.join(',');
+    if(acousticShapes.has(key))return acousticShapes.get(key);
+    const tuning=[40,45,50,55,59,64];
+    let best=[],score=-Infinity;
+    for(let lo=1;lo<=9;lo++){
+      const choices=tuning.map(p=>[0,lo,lo+1,lo+2,lo+3].map(f=>p+f).filter(n=>tones.includes(n%12)));
+      function visit(i,notes){
+        if(i===6){
+          if(notes.length<3)return;
+          const covered=new Set(notes.map(p=>p%12));
+          const merit=covered.size*30+notes.length*3-lo*1.8+
+            (covered.has(tones[1])?6:0)+(covered.has(tones.at(-1))?5:0);
+          if(merit>score){best=notes;score=merit;}
+          return;
+        }
+        if(!notes.length&&i<2)visit(i+1,notes);
+        const options=choices[i].filter(p=>notes.length?p>notes.at(-1):p%12===c.root);
+        for(const p of options)visit(i+1,[...notes,p]);
+        if(notes.length&&!options.length)visit(i+1,notes);
+      }
+      visit(0,[]);
+    }
+    if(!best.length)best=voice(c,48);
+    acousticShapes.set(key,best);
+    return best;
+  }
   function noteVelocity(v){
     return Number.isFinite(v)?Math.max(1,Math.min(127,v)):85;
   }
@@ -592,6 +622,53 @@ const Synth = (() => {
         const q=(t-countIn+.006)/spq;
         let i=0;while(i+1<rows.length&&rows[i+1].q4<=q)i++;
         return rows[i];
+      }
+      if(on('guitar')&&rows.some(r=>r.acoustic)&&chords.length){
+        let keep=0;
+        for(const e of ev)if(e.inst!=='guitar'||e.lead||!at(e.t).acoustic)ev[keep++]=e;
+        ev.length=keep;
+        const lastPick=new Map();
+        for(const [b,q] of starts.entries()){
+          const end=starts[b+1]??len,r=at(time(q));
+          if(!r.acoustic||!active(r,'guitar'))continue;
+          const change=chords.filter(c=>c.q4>q+1e-6&&c.q4<end-1e-6).map(c=>c.q4);
+          const grid=new Set([q,...change]);
+          for(let n=1;q+n*beatQ/2<end-1e-6;n++)grid.add(q+n*beatQ/2);
+          const ticks=[...grid].sort((a,b)=>a-b);
+          const gain=intensity[sectionAt(q)];
+          for(const [j,pos] of ticks.entries()){
+            const c=chordAt(pos),shape=acousticShape(c),n=shape.length;
+            const next=ticks[j+1]??end,limit=change.find(x=>x>pos+1e-6)??end;
+            const step=Math.round((pos-q)*2/beatQ),anchor=j===0||change.includes(pos);
+            const down=anchor||step%2===0,accent=anchor||step===4;
+            const variation=3*Math.sin(11.4*pos+b);
+            const play=(index,delay,stop,v)=>{
+              const pitch=shape[index],start=pos+delay;
+              if(stop-start<.001)return;
+              const prev=lastPick.get(pitch);
+              if(prev&&prev.t+prev.d>time(start))prev.d=Math.max(.0001,time(start)-prev.t);
+              const before=ev.length;
+              emit('guitar',start,stop-start,pitch,(v+variation)*gain,false,limit);
+              if(ev.length>before)lastPick.set(pitch,ev[before]);
+            };
+            if(r.acoustic==='pick'){
+              const order=b%2?[0,n-2,n-1,n-2,1,n-3,n-1,n-2]:[0,n-3,n-2,n-1,1,n-2,n-1,n-3];
+              const index=anchor?0:order[step%8];
+              play(index,0,Math.min(limit,pos+beatQ*(index<2?1.76:1.34)),index===0?83:index===n-1?74:62);
+            }else{
+              const ending=sectionAt(q)==='outro'&&b===starts.length-1;
+              if(!anchor&&(ending||step%8===1||step%8===4&&b%2))continue;
+              const count=down?(accent?n:Math.min(4,n)):Math.min(3,n);
+              const spread=Math.min((accent?.049:down?.032:.022)/spq,(next-pos)*.34);
+              for(let k=0;k<count;k++){
+                const index=down?n-count+k:n-1-k;
+                const stop=ending?limit:next-(next-pos)*(down?.07:.18);
+                play(index,spread*k/(count-1),stop,(accent?85:down?72:59)-k*2);
+              }
+            }
+          }
+        }
+        ev.sort((a,b)=>a.t-b.t);
       }
       const heard=new Map(rows.map(r=>[r,new Set()]));
       let w=0;
