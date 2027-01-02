@@ -107,6 +107,7 @@ const StudioTracks = (() => {
     assert(Math.abs(a.bpm-s.bpm*o.tempoPct/100)<1e-6);
     assert(integer(o.countInBars,0,4)&&Math.abs(a.countIn-o.countInBars*s.meter*(4/s.beatType)*a.spq)<1e-6);
     const options={style:o.style,transpose:o.transpose,tempoPct:o.tempoPct,synthMode:o.synthMode,soloInst:o.soloInst,melodyInst:o.melodyInst,countInBars:o.countInBars,drums:!!o.drums,melodyGuide:!!o.melodyGuide,adlib:!!o.adlib,instrumentalSolo:!!o.instrumentalSolo,inst:{},vol:{}};
+    if(typeof o.sessionPrompt==='string'&&o.sessionPrompt.length<=1200)options.sessionPrompt=o.sessionPrompt;
     for(const id of ids){if(id!=='drums')options.inst[id]=!!o.inst?.[id];const v=o.vol?.[id]??1;assert(finite(v,0,1.5));options.vol[id]=v;}
     assert(m&&Array.isArray(m.tracks)&&m.tracks.length<=ids.length);
     const tracks=m.tracks.map(t=>{
@@ -178,13 +179,14 @@ const StudioTracks = (() => {
       assert(buf.numberOfChannels>=2,'스테레오 WAV가 필요해요.');
       const wav=Mix.stemWavBlob(buf,A.countIn);
       assert(wav.size===44+n*4,'WAV 파일 길이가 일치하지 않아요.');
-      files.push({name,data:wav});
-      manifest.tracks.push({id,label:label(id),file:name,startSample:0,lengthSamples:n});
+      const midi=name.replace('audio/','midi/').replace('_Dry.wav','.mid');
+      files.push({name,data:wav},{name:midi,data:Score.toArrangementMIDI(P.score,stem(A,id),P.options)});
+      manifest.tracks.push({id,label:label(id),file:name,midi,startSample:0,lengthSamples:n});
     }
     const readme=['멜로디공방 · Cubase/DAW 전달용 ZIP','',P.title,
       'Tempo: '+A.bpm+' BPM (quarter note), Meter: '+P.score.meter+'/'+P.score.beatType,
       'WAV: 44.1 kHz stereo 16-bit PCM, Dry, count-in removed. All files start at score time zero.',
-      '', '1. ZIP 압축을 풀고 arrangement.mid를 Cubase로 가져옵니다. MIDI 파일의 템포/박자를 확인합니다. 기존 프로젝트에 병합할 때는 Ignore Master Track Events on Merge를 끄거나 템포/박자를 직접 맞춥니다.',
+      '', '1. ZIP 압축을 풀고 arrangement.mid를 Cubase로 가져옵니다. MIDI 파일의 템포/박자를 확인합니다. 개별 악기만 편집하려면 midi 폴더에서 원하는 트랙을 선택하세요. 기존 프로젝트에 병합할 때는 Ignore Master Track Events on Merge를 끄거나 템포/박자를 직접 맞춥니다.',
       '2. audio 폴더의 WAV 파일을 모두 같은 곡 시작점(1.1.1.0)에 배치합니다. 오디오의 자동 템포 추종을 끄고 원래 길이를 유지합니다. 원래 악기별 MIDI는 편집용입니다.',
       '3. 중복 재생을 피하려면 MIDI 악기 또는 WAV 중 한쪽을 뮤트합니다.',
       '4. studio.mgproject.json은 멜로디공방 ④에서 다시 불러올 수 있습니다. track-map.json은 트랙·마커 안내입니다.',
