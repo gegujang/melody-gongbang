@@ -1436,10 +1436,35 @@ const App = (() => {
     }
     return new TextDecoder().decode(ab);
   }
-  async function readScoreFile(f) {
+  async function chooseMidiMelody(bytes) {
+    const score=Score.parseMIDI(bytes,{listTracks:true});
+    const choices=score.melodyChoices;
+    delete score.melodyChoices;
+    if(!choices || choices.length<2)return score;
+    const dialog=document.createElement('dialog');
+    if(!dialog.showModal)return score;
+    dialog.style.cssText='max-width:min(90vw,440px);border-radius:14px;padding:20px';
+    dialog.innerHTML='<form method="dialog"><label><b>악보에 쓸 주선율 선택</b><select style="display:block;width:100%;margin:14px 0"></select></label><p>화음은 동시에 시작하는 음 중 가장 높은 음으로 표시합니다.</p><div class="row"><button value="ok">악보 열기</button><button value="cancel">취소</button></div></form>';
+    const select=dialog.querySelector('select');
+    for(const t of choices){
+      const label=(t.name||'트랙 '+(t.index+1))+' · 채널 '+t.channel+' · '+t.count+'음'+(t.selected?' (자동 선택)':'');
+      select.add(new Option(label,String(t.index),t.selected,t.selected));
+    }
+    document.body.append(dialog);
+    try{
+      await new Promise(resolve=>{dialog.onclose=resolve;dialog.showModal();});
+      if(dialog.returnValue!=='ok')return null;
+      const trackIndex=Number(select.value);
+      return choices.some(t=>t.selected&&t.index===trackIndex)?score:Score.parseMIDI(bytes,{trackIndex});
+    }finally{dialog.remove();}
+  }
+  async function readScoreFile(f,chooseTrack=false) {
     const name = f.name.toLowerCase();
     if(f.size>20000000)throw new Error('악보/MIDI 파일은 20MB 이하만 지원해요.');
-    if (name.endsWith('.mid') || name.endsWith('.midi') || name.endsWith('.kar')) return Score.parseMIDI(new Uint8Array(await f.arrayBuffer()));
+    if (name.endsWith('.mid') || name.endsWith('.midi') || name.endsWith('.kar')) {
+      const bytes=new Uint8Array(await f.arrayBuffer());
+      return chooseTrack?chooseMidiMelody(bytes):Score.parseMIDI(bytes);
+    }
     const xt = await xmlTextOf(f); const sc = Score.parseMusicXML(xt); sc._xml = xt; return sc;
   }
   function setScore4(sc, title) {
@@ -2101,7 +2126,7 @@ const App = (() => {
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushAutosave4();});
     if(!enabled.checked)autoStatus.textContent='자동저장 꺼짐 (보관본 유지)';
     refreshRecovery();
-    dropInit('d4', 'f4', 'f4n', async f => { try { setScore4(await readScoreFile(f), f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${esc4(e.message)}</div>`; T.results.error4 = e.message; } });
+    dropInit('d4', 'f4', 'f4n', async f => { try { $('f4').value=''; const imported=await readScoreFile(f,true); if(!imported){$('f4n').textContent=state.t4?.title||'';return;} setScore4(imported, f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${esc4(e.message)}</div>`; T.results.error4 = e.message; } });
     $('b4from1').onclick = loadScoreFrom1;
     let lyrT = null; $('o4lyr').addEventListener('input', () => { clearTimeout(lyrT); lyrT = setTimeout(lyrChanged, 250); });
     $('b4lyrReset').onclick = () => { const S = state.t4; if (!S) return; $('o4lyr').value = S.lyrFromScore || ''; lyrChanged(); };
