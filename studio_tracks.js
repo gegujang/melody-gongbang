@@ -986,5 +986,27 @@ const StemMidi=(()=>{
     }
   }
   if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{mount(document.getElementById('stem-midi-web'));mount(document.getElementById('stem-midi-pc'),true);});
-  return {kind,multiModels,midiChanges,tidyTiming,cleanMidi,pitchNotes,estimateBpm,mono};
+  async function referenceParts(file,sc,signal,notify){
+    const buf=await DSP.decodeFile(file), duration=buf.duration;
+    const stems=await sixSeparate(buf,signal,notify);
+    const bpm=sc.lengthQ*60/duration, tracks={}, levels={};
+    for(const s of stems){
+      check(signal);
+      if(s.kind==='vocals')continue;
+      const x=mono(await DSP.decodeFile(s.blob));
+      let power=0;
+      for(const sample of x)power+=sample*sample;
+      const level=levels[s.kind]=Math.sqrt(power/x.length);
+      if(level<.0003)continue;
+      const raw=await pitchNotes(x,s.kind,signal,f=>notify(s.label+' 연주 분석',f));
+      const notes=tidyTiming(cleanMidi(raw,s.kind,bpm),s.kind,bpm,duration);
+      if(notes.length)tracks[s.kind]=notes;
+    }
+    check(signal);
+    const peak=Math.max(...Object.values(levels));
+    for(const k of Object.keys(tracks))if(levels[k]<peak*.045)delete tracks[k];
+    if(!Object.keys(tracks).length)throw Error('반주 악기를 찾지 못했습니다. 원곡 파일을 확인하세요.');
+    return {tracks,duration,bpm};
+  }
+  return {referenceParts,kind,multiModels,midiChanges,tidyTiming,cleanMidi,pitchNotes,estimateBpm,mono};
 })();
