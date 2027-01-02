@@ -670,6 +670,60 @@ const Synth = (() => {
         }
         ev.sort((a,b)=>a.t-b.t);
       }
+      if(on('piano')&&rows.some(r=>r.keys)&&chords.length){
+        let keep=0;
+        for(const e of ev)if(e.inst!=='piano'||!at(e.t).keys)ev[keep++]=e;
+        ev.length=keep;
+        const bounds=[...new Set([...starts,...chords.map(x=>x.q4)].filter(x=>x>=0&&x<len)),len].sort((a,b)=>a-b);
+        let previous=[];
+        for(let i=0;i<bounds.length-1;i++){
+          const q=bounds[i],stop=bounds[i+1],r=at(time(q)),c=chordAt(q);
+          if(!r.keys||!active(r,'piano')||!c){previous=[];continue;}
+          const span=stop-q,arp=r.keys==='arp',withBass=on('bass')&&active(r,'bass');
+          const low=withBass?43:34,root=low+(c.root-low%12+12)%12;
+          // Choose an inversion with short right-hand movements, above the left hand.
+          const candidates=[];
+          for(let floor=Math.max(root+4,54);floor<=65;floor++){
+            const pitches=voice(c,floor);
+            if(pitches.at(-1)>76)continue;
+            const movement=pitches.reduce((sum,p,j)=>sum+Math.abs(p-(previous[j]??(58+4*j))),0);
+            candidates.push({pitches,cost:movement+Math.abs(pitches.at(-1)-69)*.38});
+          }
+          const right=candidates.sort((a,b)=>a.cost-b.cost)[0]?.pitches||voice(c,57);
+          previous=right;
+          const gain=intensity[sectionAt(q)],held=new Map(),first=ev.length;
+          const play=(p,start,d,v)=>{
+            if(start>=stop-1e-6)return;
+            const prev=held.get(p);
+            if(prev)prev.d=Math.min(prev.d,time(start)-prev.t);
+            const index=ev.length;
+            emit('piano',start,Math.min(d,stop-start),p,(v+2*Math.sin(start*3.1))*gain,false,stop);
+            if(ev.length>index)held.set(p,ev[index]);
+          };
+          const ring=r.pedal?span:beatQ*.78;
+          play(root,q,Math.min(span*.95,ring),withBass?52:71);
+          if(!withBass&&span>=3*beatQ){
+            const fifth=root+(Score.chordIntervals(c.q)[2]??7);
+            if(fifth<right[0])play(fifth,q+2*beatQ,Math.min(ring,span*.43),56);
+          }
+          if(arp){
+            const order=[0,1,right.length-1,1,0,right.length-1,1,0];
+            for(let j=0;j*beatQ/2<span-1e-6;j++){
+              const k=order[j%8],start=q+j*beatQ/2;
+              play(right[k],start,r.pedal?beatQ*1.38:beatQ*.46,k===right.length-1?79:j%4?60:69);
+            }
+          }else{
+            const pulse=span>=3.5*beatQ&&sectionAt(q)!=='outro'?2*beatQ:span;
+            for(let start=q;start<stop-1e-6;start+=pulse){
+              const width=Math.min(pulse,stop-start);
+              right.forEach((p,j)=>play(p,start+j*Math.min(.006/spq,width*.04),width*(r.pedal?.91:.66),
+                (start===q?72:63)+(j===right.length-1?9:0)));
+            }
+          }
+          if(r.pedal&&ev.length>first&&span*spq>.13)ev[first].pedalEnd=time(stop);
+        }
+        ev.sort((a,b)=>a.t-b.t);
+      }
       const heard=new Map(rows.map(r=>[r,new Set()]));
       let w=0;
       for(const e of ev){
