@@ -17,3 +17,16 @@ assert.equal(read([kit,keys]).notes[0].pitch,84);
 assert.equal(read([keys,{...voice,notes:[]}]).notes[0].pitch,84);
 assert.throws(()=>read([kit]),/드럼 전용/);
 console.log('Stem import PASS');
+
+const bytes=Score.toStemMIDI([keys,kit,voice,{...keys,notes:[]}],120,4);
+const choices=Score.parseMIDI(bytes,{listTracks:true}).melodyChoices;
+assert.equal(choices.length,2);
+assert.equal(choices[0].index,1);
+assert.equal(choices[1].selected,true);
+assert.equal(choices[1].name,voice.label);
+const chosen=Score.parseMIDI(bytes,{trackIndex:1});
+assert.equal(chosen.notes[0].pitch,84);
+assert.equal(chosen.lengthQ,8);
+assert.equal(chosen.midiTracks[0].melody,true);
+for(const trackIndex of [0,2,4,99])assert.throws(()=>Score.parseMIDI(bytes,{trackIndex}),/선율 트랙/);
+console.log('Track selection PASS');
