@@ -1537,7 +1537,7 @@ const App = (() => {
   function lyrChanged() { lyrUpdate(); requestAutosave4(); const S = state.t4; if (S && S.guide) { S.guide = null; $('b4guideplay').disabled = true; $('p4').querySelector('.txt').textContent = '가사가 바뀌었어요 — "가이드 보컬 만들기"를 다시 눌러 주세요.'; } }
   function loadScoreFrom1() {
     const S1 = state.t1; if (!S1) return;
-    const sc = Score.parseMusicXML(S1.xml); setScore4(sc, S1.title); $('f4n').textContent = '① 에서 만든 악보: ' + S1.title;
+    const sc = Score.parseMusicXML(S1.xml); setScore4(sc, S1.title); $('f4n').textContent = '편집한 악보 · ' + S1.title;
   }
   function styleChanged() {
     const st = Synth.STYLES[$('o4style').value];
