@@ -11,10 +11,10 @@ class Worker{
  return {run:async()=>({stems:{dims:[1,6,2,343980],data:new Float32Array(12*343980)}})};
  }}};
  const self={crossOriginIsolated:true,postMessage:m=>this.onmessage({data:m})};
- vm.runInNewContext(worker,{self,mockOrt,navigator:{hardwareConcurrency:8},Float32Array});
+ vm.runInNewContext(worker,{Blob,self,mockOrt,navigator:{hardwareConcurrency:8},Float32Array});
  self.onmessage({data});
  }}
-const api=vm.runInNewContext(src+'\nStemMidi',{Worker,Float32Array,TextEncoder,Mix:{wavBlob:()=>new Blob()}});
+const api=vm.runInNewContext(src+'\nStemMidi',{Blob,Worker,Float32Array,TextEncoder,Mix:{wavBlob:()=>new Blob()}});
 const buf={length:100,duration:100/44100,sampleRate:44100,getChannelData:()=>new Float32Array(100)};
 const run=()=>api.sixSeparate(buf,new AbortController().signal,()=>{});
 (async()=>{
