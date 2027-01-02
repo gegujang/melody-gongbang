@@ -1713,8 +1713,11 @@ $('sourcePanel').hidden=false;$('sourcePanel').open=false;$('stemMap4').replaceC
     const genres={rockballad:/[락록]발라드|rockballad/,kballad:/k-?발라드|kballad/,folkrock:/포크[락록]|folkrock/,slowrock:/슬로[우]?[락록]|slowrock/,rockdance:/[락록]댄스|rockdance/,poprock:/팝[락록]|poprock|rock/,citypop:/시티팝|citypop/,jazzpop:/재즈팝|jazzpop/,jazz:/재즈|스윙|jazz|swing/,shuffle:/셔플|shuffle/,disco:/디스코|disco/,gogo:/고고|gogo/,funk:/펑[키크]|funk/,bossa:/보사노바|bossa/,trot:/트로트|trot/,ccm:/찬양|ccm/,waltz:/왈츠|waltz/,ballad:/발라드|ballad/,acoustic:/포크|어쿠스틱|acoustic|folk/};
     const style=Object.keys(genres).find(k=>genres[k].test(text))||chosen;
     const kinds={eguitar:'일렉(?:트릭)?기타|electricguitar|eguitar',epiano:'전자피아노|일렉피아노|건반|epiano|electricpiano',guitar:'통기타|어쿠스틱기타|기타|acousticguitar|guitar',piano:'피아노|piano',bass:'베이스|bass',strings:'스트링|현악|strings?',wind:'색소폰|관악|sax|wind',accordion:'아코디언|accordion',percussion:'퍼커션|봉고|셰이커|percussion',drums:'드럼|drums?'};
+    const acousticMode=s=>/핑거스타일|핑거피킹|fingerstyle|fingerpick|통기타아르페지오/.test(s)?'pick':
+      /스트로크|스트럼|스트러밍|strum/.test(s)?'strum':'';
     function read(s){
       const yes=[],no=[];
+      if(acousticMode(s)&&!/일렉기타|electricguitar/.test(s))yes.push('guitar');
       for(const [id,pat] of Object.entries(kinds)){
         s=s.replace(new RegExp('(?:no|without)?(?:'+pat+')(?:은|는|을|를)?(?:없이|없는|빼고|제외|금지|빼줘)?','g'),m=>{
           (/^(no|without)|없이|없는|빼고|제외|금지|빼줘/.test(m)?no:yes).push(id);return ' ';
@@ -1759,7 +1762,9 @@ $('sourcePanel').hidden=false;$('sourcePanel').open=false;$('stemMap4').replaceC
       if(yes.length)ids=only(phrase)||thin?yes:[...band,...yes];
       ids=[...new Set(ids.length?ids:band)].filter(k=>!base.no.includes(k)&&!no.includes(k));
       const gain=/잔잔|조용|soft/.test(phrase)?.77:/강렬|웅장|폭발|power/.test(phrase)?1.12:s==='final'?1.07:s==='second'?1.03:1;
-      return {bar,q4:starts[bar],label:({final:'Final Chorus',second:'Verse 2',build:'Pre-Chorus'})[s]||s,ids,gain,locked:!!phrase||only(pieces[0])};
+      const acoustic=acousticMode(phrase)||acousticMode(pieces[0])||
+        (style==='acoustic'?'pick':style==='folkrock'?'strum':'');
+      return {bar,q4:starts[bar],acoustic,label:({final:'Final Chorus',second:'Verse 2',build:'Pre-Chorus'})[s]||s,ids,gain,locked:!!phrase||only(pieces[0])||!!acousticMode(pieces[0])};
     });
     if(!sections.some(s=>s.ids.length))throw Error('연주할 악기를 한 가지 이상 지정하세요.');
     if(/잔잔|차분|부드|soft|gentle/.test(text))for(const row of sections)if(!row.locked)row.gain*=.86;
@@ -3383,7 +3388,7 @@ $('refStatus').textContent='악기 스템을 선택하고 분석하세요. 악�
             $('o4adlib').checked=plan.fills;$('o4introSolo').checked=plan.solo&&band.has('eguitar');
             $('o4solo').value='none';$('o4mel').checked=$('sessionGuide4').checked;syncMelody4();
             const names={intro:'전주',verse:'1절','Verse 2':'2절',chorus:'후렴','Final Chorus':'마지막 후렴',outro:'엔딩',interlude:'간주',bridge:'브리지','Pre-Chorus':'프리코러스'};
-            info.textContent=(ai?'브라우저 AI':'키워드 편곡')+' · '+Synth.STYLES[plan.style].label+' · '+({off:'필인 끔',light:'절제된 리듬',natural:'자연스러운 리듬',bold:'강한 리듬'})[plan.rhythm]+(plan.inferred?' · 구간 추정':' · 구간 태그')+'\n'+plan.sections.map(r=>(r.bar+1)+'마디 '+names[r.label]+' · '+(r.ids.map(k=>Synth.INSTR[k]?.label||'드럼').join(', ')||'쉼')).join('\n');
+            info.textContent=(ai?'브라우저 AI':'키워드 편곡')+' · '+Synth.STYLES[plan.style].label+' · '+({off:'필인 끔',light:'절제된 리듬',natural:'자연스러운 리듬',bold:'강한 리듬'})[plan.rhythm]+(plan.inferred?' · 구간 추정':' · 구간 태그')+'\n'+plan.sections.map(r=>(r.bar+1)+'마디 '+names[r.label]+' · '+(r.ids.map(k=>k==='guitar'&&r.acoustic?(r.acoustic==='pick'?'통기타 핑거스타일':'통기타 스트로크'):Synth.INSTR[k]?.label||'드럼').join(', ')||'쉼')).join('\n');
             S.planKey=key;S.session=plan;
           }
           sc={...sc,sections:S.session.sections};
