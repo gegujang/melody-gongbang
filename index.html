@@ -440,13 +440,13 @@ body.mg-work #tabs{display:none}
     <div class="row"><label class="chk"><input type="checkbox" id="o4autosave" checked>프로젝트 자동저장 (이 브라우저)</label><span id="auto4status" role="status" class="hint">반주 생성 후 자동저장합니다.</span></div>
     <div class="row"><label class="field"><span>자동저장 보관본</span><select id="auto4list"><option value="">보관본 확인 중…</option></select></label>
       <button class="btn" id="b4recover" disabled>보관본 복구</button><button class="btn" id="b4forget" disabled>보관본 삭제</button></div>
-    <div class="hint">악보·편곡·가사·믹서 설정과 편곡 생성 시점의 스템 분석 결과를 저장합니다. 원본 음원은 포함하지 않습니다. 녹음과 렌더링 WAV는 따로 저장하세요. 브라우저 데이터 삭제 시 보관본도 사라집니다.</div>
+    <div class="hint">악보·편곡·가사·믹서 설정과 편곡 생성 시점의 스템 분석 결과를 저장합니다. 원본 음원은 포함하지 않습니다. 프로젝트를 다시 열면 가상악기로 재생됩니다. 녹음과 렌더링 WAV는 따로 저장하세요. 브라우저 데이터 삭제 시 보관본도 사라집니다.</div>
   </div>
     </details>
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
     <div class="arr-choices" role="radiogroup" aria-label="편곡 방식">
-<label><input name="arrMode" type="radio" id="refUse"> <strong>스템 연주 유지</strong><small>악보 길이에 맞춰 스템에서 추정한 음과 리듬을 가상악기로 연주합니다.</small></label>
+<label><input name="arrMode" type="radio" id="refUse"> <strong>원곡 유지</strong><small>수노 스템을 그대로 듣고 원하는 악기만 가상악기로 바꿉니다.</small></label>
 <input type="checkbox" id="mixMode" hidden>
 <label><input name="arrMode" type="radio" id="scoreMode" checked> <strong>새 스타일</strong><small>악보 코드와 선택한 스타일로 새 반주를 만듭니다. 악보만 있어도 됩니다.</small></label>
     </div>
@@ -501,7 +501,7 @@ body.mg-work #tabs{display:none}
 <button type="button" id="refRun">스템 연주 분석</button>
         <button type="button" id="refStop" disabled>중단</button>
 
-<input type="checkbox" id="refSound" hidden>
+<input type="checkbox" id="refSound" checked hidden>
         <label><input id="refChord" type="checkbox"> 추정한 음을 악보 코드에 맞추기</label>
       </div>
 <p class="hint">같은 악기로 지정한 파일은 한 트랙으로 합칩니다. 보컬은 원키와 원래 길이에서 미리듣기에 사용합니다.</p>
@@ -518,7 +518,7 @@ body.mg-work #tabs{display:none}
       <fieldset id="refParts" hidden style="min-width:0;border:1px solid #879b9655;border-radius:10px">
         <legend>스템 연주 · 가상악기 배정</legend>
         <div id="refRows"></div>
-        <p class="hint">체크를 풀면 해당 연주가 빠집니다. 음색을 바꿔도 연주 타이밍은 유지됩니다. 아래 반주 설정에서 악기를 더 선택할 수 있습니다.</p>
+        <p class="hint">원키·원래 빠르기에서 원음을 사용합니다. 키·빠르기 변경, 코드 보정 또는 음색 변경 시 가상악기로 전환됩니다. MIDI는 분석한 음표로 저장됩니다. 체크를 풀면 해당 연주가 빠집니다. 음색을 바꿔도 연주 타이밍은 유지됩니다. 아래 반주 설정에서 악기를 더 선택할 수 있습니다.</p>
       </fieldset>
     <div class="row">
       <div class="field"><span>멜로디 악기</span><select id="o4melinst"><option value="none">없음</option><option value="flute">플루트</option><option value="piano">피아노</option><option value="epiano">일렉 피아노</option><option value="guitar">어쿠스틱 기타</option><option value="eguitar">일렉기타</option><option value="wind">윈드(색소폰)</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
@@ -650,12 +650,12 @@ body.mg-work #tabs{display:none}
 <script src="score.js?v=bandtone1"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
-<script src="synth.js?v=sunostems2"></script>
+<script src="synth.js?v=realstem3"></script>
 <script src="sep.js?v=2027010120"></script>
 <script src="annie_editor.js?v=versecheck1"></script>
-<script src="studio_tracks.js?v=sunostems2"></script>
+<script src="studio_tracks.js?v=realstem3"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=sunostems2"></script>
+<script src="app.js?v=realstem3"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=sunostems2"></script><!-- home-end -->
 </body></html>
