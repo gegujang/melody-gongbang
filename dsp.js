@@ -500,7 +500,7 @@ const DSP = (() => {
     const m = new Float32Array(N);
     const A = P.act, vad = opts.vad || 0;
     const actAt = i => { if (!A || !vad) return 1; const t = (i * hop + (P.centered ? 0 : 256)) / sr; const k = Math.round((t - A.off) * A.fps); return A.v[Math.max(0, Math.min(A.v.length - 1, k))]; };
-    const minPitchHz=opts.preserve?Math.max(35,Math.min(65,Number(opts.minPitchHz)||55)):65;
+    const minPitchHz=opts.preserve?Math.max(29,Math.min(65,Number(opts.minPitchHz)||55)):65;
     for (let i = 0; i < N; i++) m[i] = (f0[i] >= minPitchHz && f0[i] < 1100 && conf[i] > 0.6 && rms[i] > gate && actAt(i) >= vad) ? 69 + 12 * Math.log2(f0[i] / 440) : 0;
     if(opts.preserve && opts.recoverQuiet && !vad && gate>0)recoverQuietPitch(m,P,gate,fps,minPitchHz);
     const octaveGuard=opts.preserve&&opts.octaveEvidence&&!vad?recoverOctaveIslands(m,P,fps):null;
