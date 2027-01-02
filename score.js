@@ -816,8 +816,13 @@ const Score = (() => {
     // instrumental or low-register melody cannot be mistaken for the chords.
     const ownChords = tracks.find(t=>t.name==='코드');
     const ownMelody = ownChords && tracks.find(t=>t.name==='멜로디' && t.notes.length);
-    let mel = ownMelody || tracks.find(t => t.name === 'Melody - Original' && t.notes.length) || tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
+    // Stem exports assign GM program 54 to vocals even when the user named the file differently.
+    const stemExport = format===1 && tracks[0].name==='Stem MIDI' && !tracks[0].notes.length;
+    const stemVoice = stemExport && tracks.find(t=>t.prog===54 && t.notes.some(n=>n.ch!==9));
+    let mel = ownMelody || stemVoice || tracks.find(t => t.name === 'Melody - Original' && t.notes.length) || tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
     function avg(t) { return t.notes.reduce((s, n) => s + n.pitch, 0) / t.notes.length; }
+    if (!mel && totalNotes && tracks.every(t=>t.notes.every(n=>n.ch===9)))
+      throw new Error('드럼 전용 MIDI입니다. 주선율 악보에는 보컬이나 선율 악기가 포함된 MIDI를 선택하세요.');
     if (!mel) throw new Error('음표 없음');
     let lyrTrack = mel.lyr.length ? mel : tracks.find(t => t.lyr.length);
     const ns = mel.notes.slice().sort((a, b) => a.t0 - b.t0 || b.pitch - a.pitch).filter((n, i, A) => i === 0 || n.t0 !== A[i - 1].t0);
@@ -827,14 +832,21 @@ const Score = (() => {
       while(lo<hi){const mid=(lo+hi)>>1;if(notes[mid].q0<=target-.05)lo=mid+1;else hi=mid;}
       if(lo<notes.length&&Math.abs(notes[lo].q0-target)<.05&&!notes[lo].lyric)notes[lo].lyric=l.s;
     }
-    const lengthQ = Math.max(notes.reduce((m,n)=>Math.max(m,n.q1),0), ownMelody ? Math.max(ownMelody.endTick,tracks[0].endTick)/tpq : 0);
+    const lengthQ = Math.max(notes.reduce((m,n)=>Math.max(m,n.q1),0), stemExport ? Math.max(...tracks.map(t=>t.endTick))/tpq : ownMelody ? Math.max(ownMelody.endTick,tracks[0].endTick)/tpq : 0);
     const chords = [];
     if (ownMelody) for (const {tick,s} of ownChords.texts) {
       const m = /^([A-G])([#b]?)(.*)$/.exec(s);
       if (!m || !Object.hasOwn(QUALITIES,m[3]) || tick/tpq >= lengthQ) continue;
       chords.push({q4:tick/tpq,root:(STEP_PC[STEPS.indexOf(m[1])]+(m[2]==='#'?1:m[2]==='b'?-1:0)+12)%12,q:m[3]});
     }
-    return { title, fifths, mode, meter: beats, beatType, bpm: 60000000 / tempo, notes, chords, lengthQ };
+    const result = { title, fifths, mode, meter: beats, beatType, bpm: 60000000 / tempo, notes, chords, lengthQ };
+    if(stemExport){
+      result.midiTracks=tracks.slice(1).map(t=>({
+        name:t.name,program:t.prog,channel:t.notes.length?t.notes[0].ch+1:null,
+        noteCount:t.notes.length,melody:t===mel
+      }));
+    }
+    return result;
   }
 
   // Use MusicXML's actual measure boundaries (including pickup/short measures).
