@@ -623,6 +623,57 @@ const Synth = (() => {
           }
         }
       }
+      if(opts.session.rhythm && opts.session.rhythm!=='off'){
+        // Limit changes to the last beat before a lift. Work in score time so
+        // the count-in, tempo and irregular measure lengths stay aligned.
+        const weight=opts.session.rhythm;
+        const bass=ev.filter(e=>e.inst==='bass').sort((a,b)=>a.t-b.t);
+        const hits=drum.slice().sort((a,b)=>a.t-b.t);
+        let bi=0,di=0;
+        for(let i=1;i<rows.length;i++){
+          const r=rows[i],prev=rows[i-1],q=r.q4;
+          if(!/chorus|interlude/i.test(r.label)||/pre[- ]?chorus/i.test(r.label))continue;
+          const bar=starts[r.bar-1],span=q-bar;
+          if(!Number.isFinite(span)||span<2*beatQ||q-prev.q4<2*beatQ)continue;
+          const big=weight==='bold'||(weight==='natural'&&/final/i.test(r.label));
+          const unit=beatQ*spq,down=time(q),from=down-unit;
+          while(di<hits.length&&hits[di].t<time(bar)-1e-6)di++;
+          const drumIn=opts.drums!==false&&r.ids.includes('drums');
+          const prevDrums=prev.ids.includes('drums')&&hits[di]?.t<down;
+          const step=unit*(/shuffle|slowrock|jazzpop/.test(style)?1/3:0.5);
+          const pickup=down-step;
+          if(drumIn){
+            const barHits=[];
+            for(let j=di;j<hits.length&&hits[j].t<=down+.02;j++)barHits.push(hits[j]);
+            const accent=(t,k,v)=>{
+              if(!barHits.some(x=>Math.abs(x.t-t)<.025&&(x.k===k||(['tom','snare','rim'].includes(k)&&['tom','snare','rim'].includes(x.k)))))
+                drum.push({t,k,v});
+            };
+            if(prevDrums&&weight!=='light'){
+              if(big&&unit>.31)accent(from+(unit-step)*.5,'snare',.49);
+              accent(pickup,'tom',big?.91:.68);
+            }
+            if(weight!=='light')accent(down,'crash',big?.89:.62);
+            accent(down,'kick',weight==='light'?.67:.96);
+          }
+          if(!on('bass')||!prev.ids.includes('bass')||!r.ids.includes('bass'))continue;
+          while(bi<bass.length&&bass[bi].t<down-.018)bi++;
+          const last=bass[bi-1],first=bass[bi];
+          if(!last||last.t<time(bar)-.01||!first||first.t>down+.025)continue;
+          first.v=Math.min(122,first.v+(big?9:4));
+          if(weight==='light'||last.t>=pickup-.08||step<.09||last.t+last.d<from-.05)continue;
+          const chord=chordAt(q-step/spq);
+          if(!chord)continue;
+          // Select a nearby chord tone moving into the next bass attack.
+          const candidates=Score.chordIntervals(chord.q).flatMap(n=>[24,36,48].map(o=>o+chord.root+n))
+            .filter(p=>p>=28&&p<=54&&p!==first.p&&Math.abs(first.p-p)<=7)
+            .sort((a,b)=>Math.abs(a-first.p)-Math.abs(b-first.p));
+          if(!candidates.length)continue;
+          last.d=Math.min(last.d,pickup-last.t-.012);
+          ev.push({inst:'bass',p:candidates[0],t:pickup,d:step*.78,v:big?88:74});
+        }
+        ev.sort((a,b)=>a.t-b.t);drum.sort((a,b)=>a.t-b.t);
+      }
     }
     // Replace only detected accompaniment parts, before adding score leads.
     if(reference){
