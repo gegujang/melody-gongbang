@@ -572,6 +572,7 @@ const App = (() => {
     const PT = await DSP.yinPitch(v11, 11025, 128, f => P('멜로디 음높이 찾기', sub('pit', f)), MP.yin); mark('pitch');
     if (useSimple && vocal22.act) PT.act = vocal22.act;
     const seg = DSP.segmentNotes(PT, MP.seg);
+    const reviewNotes=seg.notes.map(({on,off,pitch})=>({on,off,pitch}));
     let notes = seg.notes; log('raw notes', notes.length, 'tune', seg.tune.toFixed(2));
     let words = [], lyrText = '', lyrInfo = null;
     // 2.2단계: 사용자가 넣은 가사(구간 태그 포함). 있으면 Whisper는 글자 시각만 맞추는 데 씀
@@ -619,7 +620,7 @@ const App = (() => {
     const r = buildSong(H, notes, opts.title || file.name.replace(/\.[^.]+$/, ''), 1, typed, opts.pitchMode === 'preserve');
     mark('total'); // 분석이 끝난 시점 (악보 그리기 전) — '걸린 시간' 칸에 바로 보이도록 먼저 기록
     const showChords = opts.kind !== 'vocal';
-    state.t1 = { H, notes, words, syl, lyrText, title: r.song.title, beatMul: 1, preserveRhythm: preserve, performanceNotes: preserve ? notes.map(n => ({ ...n })) : null, file: file.name, buf, times, kind: opts.kind, showChords, stems, LP: typed ? LP : null, typedInfo, view: 'fold', unitAnch: typed ? unitAnch : null };
+    state.t1 = { H, reviewNotes, notes, words, syl, lyrText, title: r.song.title, beatMul: 1, preserveRhythm: preserve, performanceNotes: preserve ? notes.map(n => ({ ...n })) : null, file: file.name, buf, times, kind: opts.kind, showChords, stems, LP: typed ? LP : null, typedInfo, view: 'fold', unitAnch: typed ? unitAnch : null };
     showStems(stems, r.song.title);
     $('o1chd').checked = showChords; $('chdNote').style.display = showChords ? 'none' : '';
     await applySong(r);
@@ -688,7 +689,7 @@ const App = (() => {
     }
     mark('total');
     const M = ctx.meta;
-    state.t1 = { H: H ? { ...H, fifths: M.fifths } : { bpm: M.bpm, keyName: M.keyName, key: { tonic: M.tonic, mode: M.mode }, fifths: M.fifths, meter: M.meter }, notes: [], words, syl: [], lyrText: '', title: opts.title || M.title || '곡', beatMul: 1, file: file ? file.name : opts.xname, buf, times, kind: 'xml', showChords: true, stems: null, LP: ctx.LP, typedInfo: null, view: 'fold', sheetCtx: ctx, align };
+    state.t1 = { H: H ? { ...H, fifths: M.fifths } : { bpm: M.bpm, keyName: M.keyName, key: { tonic: M.tonic, mode: M.mode }, fifths: M.fifths, meter: M.meter }, notes: [], words, syl: [], lyrText: '', title: opts.title || M.title || '곡', beatMul: 1, file: file ? file.name : opts.xname, buf, times, kind: 'xml', showChords: true, stems: null, LP: ctx.LP, typedInfo: null, view: 'fold', sheetCtx: ctx, align, reviewNotes:aNotes };
     ctx.meta.title = state.t1.title;
     showStems(null);
     $('o1chd').checked = true; $('chdNote').style.display = 'none';
@@ -853,6 +854,83 @@ const App = (() => {
     d.textContent = `악보 표기(2.4): 8·16분음표를 박(4/4에서 8분음표만이면 반 마디)마다 빔으로 묶음 ${E.beams}묶음 · 박·마디 가운데를 넘는 음은 붙임줄로 나눔 · 쉼표는 박 위치에` + (E.held ? ` · 가사 없이 이어지는 같은 음 → 붙임줄 ${E.held}곳` : '') + (E.slurs ? ` · 한 글자 여러 음(멜리스마) 이음줄 ${E.slurs}곳` : '');
     box.appendChild(d);
   }
+  let reviewAudio, reviewSource;
+  function scoreDifferences(S){
+    const song=S.shown, raw=S.reviewNotes;
+    if(!song || !raw?.length || (!S.align && !S.beatsUsed?.length))return [];
+    const grid=S.align?null:DSP.makeGrid(S.beatsUsed);
+    const time=S.align?S.align.toTime:u=>grid.time(u/4+S.b0);
+    const units=S.align?S.align.toU:t=>(grid.pos(t)-S.b0)*4;
+    const len=(song.meter||4)*4, visits=new Map(), result=[];
+    if(S.fold && S.view!=='unfold')S.fold.map?.forEach(({bar,pass},i)=>{
+      if(bar==null)return;
+      if(!visits.has(bar))visits.set(bar,[]);
+      visits.get(bar).push({shift:(i-bar)*len,pass});
+    });
+    const sources=[raw,S.H?.instrumentNotes||[]];
+    song.notes.forEach((n,idx)=>{
+      const bar=Math.floor(n.u0/len);
+      for(const {shift,pass} of visits.get(bar)||[{shift:0,pass:1}]){
+        const start=time(n.u0+shift),end=time(n.u1+shift);
+        if(!(end>start))continue;
+        let best=null,weight=0;
+        for(const r of sources[n.inst?1:0]){
+          if(r.on>=end)break;
+          if(r.off<=start)continue;
+          const overlap=Math.min(end,r.off)-Math.max(start,r.on);
+          if(overlap<.08 || overlap<.45*Math.min(end-start,r.off-r.on))continue;
+          const w=overlap/(Math.max(end,r.off)-Math.min(start,r.on));
+          if(w>weight){best=r;weight=w;}
+        }
+        if(!best)continue;
+        const delta=best.on-start, offset=units(best.on)-shift;
+        const pitch=best.pitch!==n.pitch && weight>=.45 && best.off-best.on>=.14;
+        const timing=!n.tiePrev && !n.preserveAttack && weight>=.4 && Math.abs(delta)>=.085 &&
+          Math.abs(offset-n.u0)>=.75 && Math.abs(offset-n.u0)<=2;
+        if(pitch||timing)result.push({idx,bar,pass,start,end,pitch:n.pitch,target:pitch?best.pitch:n.pitch,
+          at:timing?Math.round(offset):n.u0,delta:timing?Math.round(delta*1000):0});
+      }
+    });
+    return result.sort((a,b)=>a.start-b.start);
+  }
+  function reviewPanel(S,host){
+    if(reviewSource){reviewSource.stop();reviewSource=null;}
+    if(!S.buf || !S.reviewNotes?.length)return;
+    const rows=scoreDifferences(S), box=document.createElement('details'), title=document.createElement('summary');
+    title.textContent='원곡과 음정·박자 비교 · 확인 후보 '+rows.length+'곳';
+    box.append(title,'원음에서 추정한 값입니다. 원곡을 듣고 편집창에서 확인한 뒤 적용하세요. 접힌 마디의 음표 수정은 모든 절에 적용됩니다.');
+    const name=p=>['도','도♯','레','레♯','미','파','파♯','솔','솔♯','라','라♯','시'][p%12]+(Math.floor(p/12)-1);
+    for(const x of rows){
+      const row=document.createElement('div'), play=document.createElement('button'), edit=document.createElement('button');
+      row.className='row';play.type=edit.type='button';play.className=edit.className='btn';
+      row.append((x.bar+1)+'마디 · '+x.pass+'회차 · '+x.start.toFixed(2)+'초 '+
+        (x.pitch!==x.target?name(x.pitch)+' → '+name(x.target)+' ':'')+
+        (x.delta?'원음이 '+Math.abs(x.delta)+'ms '+(x.delta>0?'늦음':'빠름'):''));
+      play.textContent='원곡 듣기';edit.textContent='수정값 보기';
+      play.onclick=async()=>{
+        try{
+          reviewAudio ||=new AudioContext();await reviewAudio.resume();
+          if(reviewSource)reviewSource.stop();
+          const src=reviewAudio.createBufferSource();reviewSource=src;
+          src.buffer=S.buf;src.connect(reviewAudio.destination);
+          const from=Math.max(0,x.start-.6);
+          src.onended=()=>{play.textContent='원곡 듣기';if(reviewSource===src)reviewSource=null;};
+          play.textContent='다시 듣기';src.start(0,from,Math.min(5,x.end+.5-from));
+        }catch{play.textContent='재생 실패';}
+      };
+      edit.onclick=()=>{
+        AnnieEditor.focusLyric(x.idx,x.pass);
+        const n=S.shown.notes[x.idx];
+        $('aeNotePitch').value=x.target;
+        if(x.at>=0 && x.at<n.u1){
+          $('aeNoteStart').value=x.at/4;$('aeNoteDuration').value=(n.u1-x.at)/4;
+        }
+        $('aeNoteApply').scrollIntoView({block:'center'});$('aeNotePitch').focus();
+      };
+      row.append(play,edit);box.append(row);
+    }
+    host.append(box);
+  }
   function applyStatsOnly() {
     const S = state.t1, song = S.song, nLy = song.notes.filter(n => n.lyric).length;
     const check=$('scoreCheck1');
@@ -877,6 +955,7 @@ const App = (() => {
         }
         check.append(list);
       }
+      reviewPanel(S,check);
     }
     if (S.sheetCtx) {
       const M = S.sheetCtx.meta;
