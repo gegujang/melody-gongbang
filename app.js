@@ -1471,7 +1471,7 @@ const App = (() => {
     flushAutosave4();
     if($('refAudio')){
       resetReference4();
-      $('refAudio').value=$('refText').value='';
+      $('refAudio').value='';
     }
     if (player4) { player4.stop(); player4 = null; }
     const S = state.t4 = { sc, title: title || sc.title || '곡', acc: null, guide: null, takes: [], take: null };
@@ -1557,17 +1557,6 @@ const App = (() => {
   function bindReference4(){
     $('refAudio').onchange=resetReference4;
     $('refLyrics').oninput=()=>{$('o4lyr').value=$('refLyrics').value;lyrChanged();};
-    $('refText').onchange=async()=>{
-      const S=state.t4,file=$('refText').files[0];
-      if(!file)return;
-      try{
-        if(file.size>100000)throw Error('가사는 100KB 이하로 올려 주세요.');
-        const lyrics=await file.text();
-        if(S!==state.t4||file!==$('refText').files[0])return;
-        $('o4lyr').value=lyrics.replace(/\[[^\]\r\n]*\]/g,'').replace(/<\d+:\d+(?:\.\d+)?>/g,'').trim();
-        lyrChanged();
-      }catch(e){$('refStatus').textContent=e.message;}
-    };
     $('refStop').onclick=()=>refJob4?.abort();
     $('refRun').onclick=async()=>{
       const S=state.t4,file=$('refAudio').files[0],status=$('refStatus');
