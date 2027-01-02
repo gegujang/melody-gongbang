@@ -578,7 +578,7 @@ const Synth = (() => {
         drum.length=0;
         for(const n of tracks.drums){
           if(n.on<0||n.on>=duration)continue;
-          const k=({36:'kick',38:'snare',45:'tom',49:'crash'})[n.pitch]||'hat';
+          const k=GM_KIT[n.pitch]||'hat';
           drum.push({t:time(n.on*scale),k,v:Math.min(1.25,noteVelocity(n.velocity)/100)});
         }
       }
@@ -609,9 +609,15 @@ const Synth = (() => {
     const start=Math.round(buf.sampleRate*.55),end=Math.round((buf.duration-.5)*buf.sampleRate),fade=Math.round(buf.sampleRate*.06);
     return end-start>fade*2?{start,end,fade}:null;
   }
+  const TOM_HZ={floorLow:79,floorHigh:94,tom:110,tomMid:126,tomHigh:146,tomTop:168};
+  const GM_KIT={
+    35:'kick',36:'kick',37:'rim',38:'snare',40:'snare',
+    41:'floorLow',43:'floorHigh',45:'tom',47:'tomMid',48:'tomHigh',50:'tomTop',
+    49:'crash',57:'crash'
+  };
   function drumHit(ctx,out,t,k,vel=1){
     if(!(vel>0))return;
-    const sr=ctx.sampleRate, seconds=k==='crash'?1.2:k==='hat' ? .12:k==='kick'||k==='tom' ? .5:.31;
+    const sr=ctx.sampleRate, seconds=k==='crash'?1.2:k==='hat' ? .12:k==='kick'||TOM_HZ[k] ? .5:.31;
     const b=ctx.createBuffer(1,Math.ceil(sr*seconds),sr), mono=b.getChannelData(0);
     drumFast(mono,new Float32Array(mono.length),sr,0,k,vel,1,t);
     const src=ctx.createBufferSource();src.buffer=b;src.connect(out);src.start(t);
@@ -686,12 +692,20 @@ const Synth = (() => {
       return;
     }
     if (k === 'click' || k === 'clickHi') { const f = k === 'clickHi' ? 1760 : 1320, n = Math.round(0.08 * sr); for (let i = 0; i < n; i++) { const tt = i / sr; put(i, Math.sin(2 * Math.PI * f * tt) * expEnv(0.5, 0.001, tt, 0.06)); } return; }
-    if (k === 'tom') {
-      let phase = 0;
-      for (let i = 0; i < Math.round(.5 * sr); i++) {
-        const sec = i / sr;
-        phase += 2 * Math.PI * (110 + 56 * Math.exp(-sec * 44)) / sr;
-        put(i, (Math.sin(phase) + .22 * Math.sin(phase * 1.59)) * expEnv(.58 * vel, .001, sec, .43));
+    const tomHz=TOM_HZ[k];
+    if (tomHz) {
+      const hard=Math.min(1,vel), base=tomHz*(1+.009*noise());
+      const n=Math.round(.5*sr);
+      let phase=0, skin=0;
+      for(let i=0;i<n;i++){
+        const sec=i/sr, x=noise();
+        skin+=.46*(x-skin);
+        phase+=2*Math.PI*base*(1+(.23+.28*hard)*Math.exp(-sec/.023))/sr;
+        const body=.56*Math.sin(phase)*Math.exp(-sec/.104)
+          +.18*Math.sin(phase*1.59)*Math.exp(-sec/.055)
+          +.09*hard*Math.sin(phase*2.14)*Math.exp(-sec/.032);
+        const stick=(.12+.32*hard)*(x-skin)*Math.exp(-sec/.006);
+        put(i,(body+stick)*vel*Math.min(1,sec/.0008,(n-i)/64));
       }
       return;
     }
