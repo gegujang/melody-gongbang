@@ -687,6 +687,34 @@ const Synth = (() => {
     return buf;
   }
   async function renderAccompFast(A,opts,onp){
+    if(!A.stemAudio)return renderVirtual(A,opts,onp);
+    // Stem exports also carry the arrangement metadata. Mix only requested parts.
+    const active=new Set(A.ev.map(e=>e.inst));
+    if(A.drum.length)active.add('drums');
+    const live=Object.keys(A.stemAudio).filter(id=>active.has(id));
+    if(!live.length)return renderVirtual(A,opts,onp);
+    const virtual={...A,ev:A.ev.filter(e=>!live.includes(e.inst)),drum:live.includes('drums')?[]:A.drum};
+    const sr=44100,offset=Math.round(A.countIn*sr);
+    const out=virtual.ev.length||virtual.drum.length||opts.clicksInMix
+      ?await renderVirtual(virtual,opts,onp)
+      :new AudioBuffer({length:Math.ceil(A.dur*sr),numberOfChannels:2,sampleRate:sr});
+    for(const [i,id] of live.entries()){
+      onp?.('원곡 연주 불러오는 중 · '+(INSTR[id]?.label||'드럼'),i/live.length);
+      const buf=await DSP.decodeFile(A.stemAudio[id],sr);
+      const gain=opts.vol?.[id]??1;
+      for(let c=0;c<2;c++){
+        const src=buf.getChannelData(Math.min(c,buf.numberOfChannels-1)),dst=out.getChannelData(c);
+        const n=Math.min(src.length,dst.length-offset);
+        for(let j=0;j<n;j++)dst[offset+j]+=src[j]*gain;
+      }
+    }
+    if(opts.dry){
+      for(let c=0;c<2;c++)for(const v of out.getChannelData(c))
+        if(!Number.isFinite(v)||Math.abs(v)>1)throw Error('원곡 트랙 음량을 낮춰 주세요.');
+    }
+    return out;
+  }
+  async function renderVirtual(A,opts,onp){
     if(opts.dry)return renderSamples(A,opts,onp);
     try{
       return checkPlayback(await renderSamples(A,opts,onp),A,opts);
