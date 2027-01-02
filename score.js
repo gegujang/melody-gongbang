@@ -554,6 +554,30 @@ const Score = (() => {
     return Array.from({length:15},(_,i)=>i-7).filter(n=>((7*n)%12+12)%12===pc)
       .sort((a,b)=>Math.abs(a)-Math.abs(b)||Math.abs(a-f)-Math.abs(b-f))[0];
   }
+  // Input consists of adjacent note-on/off pairs. Resolve collisions after
+  // conversion to ticks and GM mapping, independently for every key.
+  function cleanPart(events,windowTicks){
+    const out=[],pairs=[],last=new Map();
+    for(let i=0;i<events.length;i++){
+      const e=events[i];
+      if((e.bytes[0]&240)===144)pairs.push([e,events[++i]]);
+      else out.push(e);
+    }
+    pairs.sort((x,y)=>x[0].t-y[0].t);
+    for(const pair of pairs){
+      const [on,off]=pair,key=on.bytes[1],prev=last.get(key);
+      if(prev&&prev[1].t>on.t){
+        if(on.t-prev[0].t<=windowTicks){
+          prev[0].bytes[2]=Math.max(prev[0].bytes[2],on.bytes[2]);
+          prev[1].t=Math.max(prev[1].t,off.t);
+          continue;
+        }
+        prev[1].t=on.t;
+      }
+      last.set(key,pair);out.push(on,off);
+    }
+    return out;
+  }
   function toArrangementMIDI(song, arrangement, opts = {}) {
     if (!song || !Array.isArray(song.notes) || !arrangement || !Array.isArray(arrangement.ev)) {
       throw new Error('먼저 악보를 불러오고 반주를 만들어 주세요.');
@@ -581,6 +605,7 @@ const Score = (() => {
       { t: 0, bytes: nameMeta(song.title || 'Melody Gongbang') }
     ];
     const tracks = [track(metaTrack)];
+    const overlapWindow=Math.min(12,Math.round(.012*TPQ/midiSpq));
 
     const melody = [{ t: 0, o: -10, bytes: nameMeta('Melody - Original') }];
     for (const n of song.notes) {
@@ -594,7 +619,7 @@ const Score = (() => {
         { t: b, o: -1, bytes: [0x80, pitch, 0] }
       );
     }
-    if (opts.melodyGuide !== false) tracks.push(track(melody));
+    if (opts.melodyGuide !== false) tracks.push(track(cleanPart(melody,0)));
 
     const gm = { piano: 0, epiano: 4, guitar: 24, eguitar: 27, strings: 48, bass: 33, wind: 66, flute: 73, accordion: 21, percussion: null };
     const names = { piano: 'Piano', epiano: 'Electric Piano', guitar: 'Acoustic Guitar', eguitar: 'Electric Guitar', strings: 'Strings', bass: 'Bass', wind: 'Saxophone', flute: 'Flute', accordion: 'Accordion', percussion: 'Percussion' };
@@ -613,19 +638,23 @@ const Score = (() => {
       for (const e of parts) {
         if (e.inst !== inst || !Number.isFinite(+e.t)) continue;
         const a = toTick(+e.t);
-        const b = Math.max(a + 1, toTick(+e.t + Math.max(0.03, +(e.d || 0.2))));
+        const b = Math.max(a + 1, toTick(+e.t + Math.max(0, +(e.d ?? 0.2))));
         const key = Math.max(0, Math.min(127, Math.round(+e.p)));
         if(!Number.isFinite(key))continue;
         // GM percussion channel: high/low bongo and cabasa for the shaker.
         const p=hand?(key>=70?69:key>=59?60:61):key;
         const v = Math.max(1, Math.min(127, Math.round(e.v == null ? 88 : +e.v)));
         if (!Number.isFinite(p)) continue;
+        if(inst==='piano'&&Number.isFinite(e.pedalEnd)){
+          const up=toTick(e.pedalEnd)-1;
+          if(up>a+2)events.push({t:a+1,o:2,bytes:[0xB0|ch,64,100]},{t:up,o:-2,bytes:[0xB0|ch,64,0]});
+        }
         events.push(
           { t: a, o: 1, bytes: [0x90 | ch, p, v] },
           { t: b, o: -1, bytes: [0x80 | ch, p, 0] }
         );
       }
-      tracks.push(track(events));
+      tracks.push(track(cleanPart(events,overlapWindow)));
     }
 
     if (Array.isArray(arrangement.drum) && arrangement.drum.length) {
@@ -641,7 +670,7 @@ const Score = (() => {
           { t: b, o: -1, bytes: [0x89, p, 0] }
         );
       }
-      tracks.push(track(drum));
+      tracks.push(track(cleanPart(drum,overlapWindow)));
     }
 
     const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1,
