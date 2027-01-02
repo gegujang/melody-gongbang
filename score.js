@@ -594,7 +594,7 @@ const Score = (() => {
         { t: b, o: -1, bytes: [0x80, pitch, 0] }
       );
     }
-    tracks.push(track(melody));
+    if (opts.melodyGuide !== false) tracks.push(track(melody));
 
     const gm = { piano: 0, epiano: 4, guitar: 24, eguitar: 27, strings: 48, bass: 32, wind: 66, flute: 73, accordion: 21, percussion: 12 };
     const names = { piano: 'Piano', epiano: 'Electric Piano', guitar: 'Acoustic Guitar', eguitar: 'Electric Guitar', strings: 'Strings', bass: 'Bass', wind: 'Saxophone', flute: 'Flute', accordion: 'Accordion', percussion: 'Percussion' };
