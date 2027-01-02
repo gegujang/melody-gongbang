@@ -37,6 +37,21 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 #mg-unified-nav details div{position:absolute;right:0;top:100%;background:#163a3c;border-radius:12px;padding:6px;width:175px;box-shadow:0 8px 30px #0003;max-height:65vh;overflow:auto}
 #mg-unified-nav details a{justify-content:flex-start}
 #mg-unified-nav :focus-visible,#mg-modes a:focus-visible{outline:3px solid #eca75f;outline-offset:1px}
+#t4 .ref-layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,31%,360px);grid-template-rows:auto 1fr;gap:12px 22px}
+#t4 .ref-layout>*{min-width:0;overflow-wrap:anywhere}
+#t4 .ref-file label,#t4 #refAudio{max-width:100%;box-sizing:border-box}
+#t4 .ref-options{grid-column:1;grid-row:2}
+#t4 .ref-options .row{margin:14px 0;gap:12px}
+#t4 .ref-options .row label{flex-basis:100%}
+#t4 .ref-words{grid-column:2;grid-row:1/3;align-self:start;background:#f2f7f5;border:1px solid #d4e4df;border-radius:12px;padding:12px}
+#t4 .ref-title{display:flex;align-items:center;justify-content:space-between;color:#184f45}
+#t4 .ref-words small{font-size:12px;color:#49675f;line-height:1.5}
+#t4 #refTags{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0}
+#t4 #refTags button{flex:0 0 auto;width:auto;min-height:29px;font-size:12px;font-weight:600;padding:4px 7px;border-radius:7px;color:#22584d;background:white;border:1px solid #c5dcd5}
+#t4 #refTags button:hover{background:#ddf2eb}
+#t4 #refLyrics{display:block;box-sizing:border-box;width:100%;min-height:200px;resize:vertical;padding:12px;margin:0 0 7px;background:white;color:#183b34;border:1px solid #b6d0c7;border-radius:8px;font:inherit;font-size:15px;line-height:1.65}
+#t4 #refLyrics:focus{outline:2px solid #187963;outline-offset:1px}
+@media(max-width:800px){#t4 .ref-layout{display:flex;flex-direction:column}#t4 .ref-words{align-self:stretch}#t4 #refLyrics{height:255px;font-size:16px}}
 #t4 .arr-fold{margin:7px 0;padding:0 14px;background:#fff;border:1px solid #cdded8;border-radius:10px;min-width:0}
 #t4 .arr-fold>summary{cursor:pointer;padding:11px 0;color:#174f46;font-size:15px;font-weight:700;line-height:1.5}
 #t4 .arr-fold>summary::marker{color:#187963}
@@ -428,11 +443,15 @@ body.mg-work #tabs{display:none}
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
     <details class="arr-fold"><summary>원곡 음원 · 가사 입력 · 악기 분석</summary>
+      <div class="ref-layout">
+        <div class="ref-file">
       <p class="hint">악보와 전주·반복·엔딩 순서가 같은 음원을 넣어 주세요. 원키와 원곡 빠르기에서는 분리한 악기 소리를 우선 사용합니다. 6분 이내 · 첫 분석 시 모델 약 136MB · 기기에서 처리</p>
       <div class="row">
         <label>원곡 음원 <input id="refAudio" type="file" accept="audio/*"></label>
       </div>
-      <label for="refLyrics" style="display:block;margin:12px 0 6px"><strong>가사 입력</strong> · 가이드 보컬과 자동 연동</label>
+        </div>
+        <div class="ref-words">
+      <label for="refLyrics" class="ref-title"><strong>가사 입력</strong><small>가이드 보컬 연동</small></label>
       <div id="refTags" class="row" role="group" aria-label="가사 구간 삽입">
         <button class="btn" type="button">[Intro]</button>
         <button class="btn" type="button">[Verse 1]</button>
@@ -443,8 +462,10 @@ body.mg-work #tabs{display:none}
         <button class="btn" type="button">[Bridge]</button>
         <button class="btn" type="button">[Outro]</button>
       </div>
-      <div class="hint">구간 버튼을 누르면 커서 위치에 표시가 들어갑니다. 대괄호 안의 글자는 부르지 않습니다. 악보에 구간 표시가 없으면 가사와 음표 순서로 위치를 추정합니다.</div>
-      <textarea id="refLyrics" rows="8" style="width:100%;box-sizing:border-box;resize:vertical;line-height:1.6;padding:10px" placeholder="[Intro]&#10;[Verse 1]&#10;여기에 1절 가사를 입력하세요.&#10;&#10;[Chorus]&#10;후렴 가사를 입력하세요."></textarea>
+      <textarea id="refLyrics" rows="13" placeholder="[Intro]&#10;[Verse 1]&#10;여기에 1절 가사를 입력하세요.&#10;&#10;[Chorus]&#10;후렴 가사를 입력하세요."></textarea>
+          <small>구간 버튼으로 커서 위치에 표시를 넣으세요. 대괄호 안의 글자는 부르지 않습니다.</small>
+        </div>
+        <div class="ref-options">
       <label class="chk"><input type="checkbox" id="refRights"> 음원과 분리 모델 사용 권한을 확인했습니다. (체크 시 자동 분석)</label>
       <div class="row">
         <button type="button" id="refRun">원곡 악기와 연주 분석</button>
@@ -455,7 +476,8 @@ body.mg-work #tabs{display:none}
       </div>
       <p class="hint">음색이나 음표를 바꾼 트랙은 가상악기로 연주합니다. 키·빠르기 변경이나 코드 보정 시 악기는 MIDI로 전환됩니다. 프로젝트를 다시 열면 원곡 소리는 재분석이 필요합니다.</p>
       <p class="hint" role="status" id="refStatus"></p>
-
+        </div>
+      </div>
     </details>
     <div class="row">
       <div class="field"><span>스타일</span><select id="o4style"></select></div>
