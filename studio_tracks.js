@@ -426,16 +426,29 @@ const StemMidi=(()=>{
           if(k===0&&rise[1]>d*1.5)continue;
           if(k===2&&rise[1]>d*2)continue;
           let pitch=[36,45,38,42][k];
+          let on=Math.min(duration,(center+hop/2)/SR);
           if(k===3){
-            const energy=offset=>{
+            // Locate the high-frequency attack within the analysis window.
+            const energy=start=>{
               let sum=0;
-              for(let u=center+offset+1;u<Math.min(x.length,center+offset+512);u++)sum+=(x[u]-x[u-1])**2;
+              for(let u=Math.max(2,start);u<Math.min(x.length,start+96);u++)
+                sum+=(x[u]-2*x[u-1]+x[u-2])**2;
               return sum;
             };
-            const attack=energy(0);
-            if(attack>0&&Math.min(energy(1100),energy(1800))>attack*.16)pitch=49;
+            let best=0,at=center;
+            for(let u=Math.max(0,center-192);u<center+448&&u<x.length;u+=16){
+              const rise=energy(u)-energy(u-96);
+              if(rise>best){best=rise;at=u;}
+            }
+            on=at/SR;
+            // Require a continuous tail. A gap before the next hat is not sustain.
+            const attack=energy(at);
+            let sustained=attack>0&&at+1920<=x.length;
+            for(let u=at+384;sustained&&u<=at+1824;u+=96)
+              if(energy(u)<attack*.065)sustained=false;
+            if(sustained)pitch=49;
           }
-          const on=Math.min(duration,(center+hop/2)/SR),off=Math.min(duration,on+.07);
+          const off=Math.min(duration,on+.07);
           if(off>on)notes.push({on,off,pitch,velocity:Math.round(Math.min(120,50+600*d))});
           last[k]=time;
         }continue;
