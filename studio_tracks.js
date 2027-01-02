@@ -940,14 +940,31 @@ const StemMidi=(()=>{
         const splitName='All_Tracks_Drum_Parts.mid';
         const splitMidi=expanded?Score.toStemMIDI(expanded,bpm,duration,{splitDrums:true}):null;
         if(splitMidi)entries.push({name:splitName,data:splitMidi});
+        // Retain all channels, including unmodified instruments, for aligned A/B imports.
+        const comparison=[];
+        if(cleanMode&&details.some(d=>d.rawCount!==d.count||d.adjusted)){
+          const before=tracks.map((t,i)=>({...t,notes:originals[i]}));
+          comparison.push({name:'Raw/All_Tracks.mid',data:Score.toStemMIDI(before,bpm,duration)});
+          const beforeParts=expanded&&splitKitTracks(before);
+          if(beforeParts)comparison.push({name:'Raw/'+splitName,data:Score.toStemMIDI(beforeParts,bpm,duration,{splitDrums:true})});
+          entries.push(...comparison);
+        }
         const zip=await StudioTracks.zipStore(entries,signal);check(signal);
         const panel=q('results'),title=document.createElement('p');title.textContent=(q('midi-style').value==='raw'?'원음 충실형':'깔끔한 MIDI형 · '+details.reduce((n,t)=>n+t.rawCount-t.count,0)+'음 정리')+' · '+tracks.length+'개 MIDI · '+stems.length+'개 음원 · 공통 '+bpm+' BPM · 원곡 시작점 유지';panel.append(title);
         bundleButton(panel,entries,stems.map((s,i)=>{
           const j=midiStems.indexOf(s);
           return {base:j<0?'audio_only_'+(i+1)+'_'+s.kind:entries[j].name.slice(0,-4),blob:s.blob};
         }),'Stems_Audio_MIDI.zip');
-        link(panel,zip,'Stem_MIDI.zip','전체 MIDI ZIP 저장');link(panel,new Blob([combined],{type:'audio/midi'}),'All_Tracks.mid','멀티트랙 MIDI 저장');
+        link(panel,zip,'Stem_MIDI.zip','전체 MIDI ZIP 저장');link(panel,new Blob([combined],{type:'audio/midi'}),'All_Tracks.mid',cleanMode?'정리된 멀티트랙 MIDI 저장':'멀티트랙 MIDI 저장');
         if(splitMidi)link(panel,new Blob([splitMidi],{type:'audio/midi'}),splitName,'Cubase용 전체 악기 + 드럼 5파트 MIDI 저장');
+        if(comparison.length){
+          const group=document.createElement('details'),summary=document.createElement('summary');
+          summary.textContent='정리 전 전체 MIDI 비교 · ZIP의 Raw 폴더에도 포함';
+          group.append(summary);
+          comparison.forEach((item,i)=>link(group,new Blob([item.data],{type:'audio/midi'}),
+            item.name.replace('Raw/','Raw_'),i?'정리 전 전체 악기 + 드럼 5파트':'정리 전 멀티트랙 MIDI'));
+          panel.append(group);
+        }
         tracks.forEach((t,i)=>{
           const row=document.createElement('div');row.className='row';
           const name=document.createElement('b'),d=details[i];
