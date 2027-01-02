@@ -35,9 +35,19 @@ async function getModel(progress){
 }
 // Keep this separate from ORT so regression tests can exercise overlap, row
 // assignment, stereo and exact length with a deterministic inference stub.
-async function chunked(L,R,infer,progress){
+function wavHeader(n){
+  const h=new DataView(new ArrayBuffer(44));
+  h.setUint32(0,0x52494646);h.setUint32(4,36+4*n,true);h.setUint32(8,0x57415645);
+  h.setUint32(12,0x666d7420);h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,2,true);
+  h.setUint32(24,SR,true);h.setUint32(28,SR*4,true);h.setUint16(32,4,true);h.setUint16(34,16,true);
+  h.setUint32(36,0x64617461);h.setUint32(40,4*n,true);return h.buffer;
+}
+async function chunked(L,R,infer,progress,wav=false){
   if(!(L instanceof Float32Array)||!(R instanceof Float32Array)||!L.length||L.length!==R.length||L.length>MAX)throw Error('6스템 분리는 6분 이하의 44.1kHz 음원을 지원합니다.');
-  const n=L.length,rows=LABELS.map(label=>({label,L:new Float32Array(n),R:new Float32Array(n)})),weights=new Float32Array(n);
+  const n=L.length, capacity=Math.min(n,SEG);
+  const rows=LABELS.map(label=>({label,L:new Float32Array(capacity),R:new Float32Array(capacity),
+    parts:wav?[wavHeader(n)]:[],out:!wav?[new Float32Array(n),new Float32Array(n)]:null}));
+  const weights=new Float32Array(capacity);
   const count=1+Math.max(0,Math.ceil((n-SEG)/STRIDE)),input=new Float32Array(SEG*2);
   for(let i=0;i<count;i++){
     const start=i*STRIDE,len=Math.min(SEG,n-start);input.fill(0);input.set(L.subarray(start,start+len));input.set(R.subarray(start,start+len),SEG);
@@ -46,18 +56,34 @@ async function chunked(L,R,infer,progress){
     try{
       for(let t=0;t<len;t++){
         const w=Math.min(i>0?(t+1)/RAMP:1,i<count-1?(SEG-t)/RAMP:1,1);
-        weights[start+t]+=w;
+        weights[t]+=w;
         for(let k=0;k<6;k++){
           const a=result.data[(k*2)*SEG+t],b=result.data[(k*2+1)*SEG+t];
           if(!Number.isFinite(a)||!Number.isFinite(b))throw Error('6스템 모델 출력 오류');
-          rows[k].L[start+t]+=a*w;rows[k].R[start+t]+=b*w;
+          rows[k].L[t]+=a*w;rows[k].R[t]+=b*w;
         }
       }
     }finally{result.dispose?.();}
     progress((i+1)/count,i+1,count);
+    // Flush only completed samples. The next window still needs the overlap.
+    const flush=i===count-1?len:STRIDE;
+    for(const row of rows){
+      for(let t=0;t<flush;t++){row.L[t]/=weights[t];row.R[t]/=weights[t];}
+      if(wav){
+        const pcm=new DataView(new ArrayBuffer(flush*4));
+        for(let t=0;t<flush;t++){
+          pcm.setInt16(t*4,Math.max(-32768,Math.min(32767,Math.round(row.L[t]*32768))),true);
+          pcm.setInt16(t*4+2,Math.max(-32768,Math.min(32767,Math.round(row.R[t]*32768))),true);
+        }
+        row.parts.push(new Blob([pcm]));
+      }else{
+        row.out[0].set(row.L.subarray(0,flush),start);row.out[1].set(row.R.subarray(0,flush),start);
+      }
+      for(const ch of [row.L,row.R])ch.copyWithin(0,flush,len).fill(0,len-flush);
+    }
+    weights.copyWithin(0,flush,len).fill(0,len-flush);
   }
-  for(let t=0;t<n;t++){const w=weights[t]||1;for(const row of rows){row.L[t]/=w;row.R[t]/=w;}}
-  return rows;
+  return rows.map(r=>wav?{label:r.label,blob:new Blob(r.parts,{type:'audio/wav'})}:{label:r.label,L:r.out[0],R:r.out[1]});
 }
 self.onmessage=async e=>{
   if(e.data.type!=='separate')return;
@@ -93,8 +119,8 @@ self.onmessage=async e=>{
       }
       const tensor=new ort.Tensor('float32',input,[1,2,SEG]);
       try{const out=await session.run({mix:tensor});return out.stems;}finally{tensor.dispose?.();}
-    },(f,i,n)=>{stage='구간 분석';progress('6스템 분리 중 · '+i+'/'+n,.4+.6*f);});
-    const transfer=rows.flatMap(r=>[r.L.buffer,r.R.buffer]);self.postMessage({type:'done',rows},transfer);
+    },(f,i,n)=>{stage='구간 분석';progress('6스템 분리 중 · '+i+'/'+n,.4+.6*f);},e.data.wav===true);
+    const transfer=e.data.wav===true?[]:rows.flatMap(r=>[r.L.buffer,r.R.buffer]);self.postMessage({type:'done',rows},transfer);
   }catch(e){self.postMessage({type:'error',stage,retry:!safe&&['실행 엔진 로딩','모델 초기화','첫 구간 분석'].includes(stage),message:(e.message||String(e))+(detail?' · '+detail:'')});}
   finally{console.error=originalError;try{await session?.release();}catch{}}
 };
