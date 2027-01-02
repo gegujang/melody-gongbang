@@ -395,7 +395,7 @@ const App = (() => {
         osmd4.EngravingRules.DefaultFontStyle = 1;
         const x2 = transposeMusicXML(prepXmlForView(xml), curSemi, curTempoPct / 100, sc.bpm || 120);
         await osmd4.load(x2);
-        osmd4.zoom = Math.max(0.75, Math.min(1.05, (wrap.clientWidth || 720) / 860));
+        osmd4.zoom = 0.85 * Math.max(0.75, Math.min(1.05, (wrap.clientWidth || 720) / 860));
         osmd4.render();
         const scale = 10 * osmd4.zoom;
         mBoxes.length = 0;
