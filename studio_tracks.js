@@ -20,6 +20,11 @@ const StudioTracks = (() => {
   function change(A,lengthQ,id,index,action,values={}) {
     assert(ids.includes(id),'악기를 선택해 주세요.');
     const key=id==='drums'?'drum':'ev', old=A[key], list=old.slice();
+    if(A.stemAudio?.[id]){
+      const stemAudio={...A.stemAudio};
+      delete stemAudio[id];
+      A={...A,stemAudio};
+    }
     if(action!=='add') assert(integer(index,0,old.length-1)&&(key==='drum'||old[index].inst===id),'음표를 다시 선택해 주세요.');
     if(action==='delete'){list.splice(index,1);return {...A,[key]:list};}
     assert(action==='add'||action==='update');
@@ -98,7 +103,7 @@ const StudioTracks = (() => {
     assert(Array.isArray(a.ev)&&a.ev.length<=200000&&a.ev.every(e=>ids.includes(e.inst)&&e.inst!=='drums'&&finite(e.t,a.countIn,end)&&finite(e.d,0.0000001,1800)&&e.t+e.d<=end+1e-6&&integer(e.p,0,127)&&integer(e.v,1,127)));
     assert(Array.isArray(a.drum)&&a.drum.length<=200000&&a.drum.every(e=>drums.includes(e.k)&&finite(e.t,a.countIn,end)&&finite(e.v??1,0,1.27)));
     assert(Array.isArray(a.clicks)&&a.clicks.length<=1024&&a.clicks.every(e=>['click','clickHi'].includes(e.k)&&finite(e.t,0,a.countIn)&&e.t<a.countIn));
-    assert(o&&Object.hasOwn(Synth.STYLES,o.style)&&integer(o.transpose,-6,6)&&finite(o.tempoPct,70,130)&&['auto','builtin'].includes(o.synthMode)&&['none',...ids.filter(i=>i!=='drums')].includes(o.soloInst)&&ids.includes(o.melodyInst)&&o.melodyInst!=='drums');
+    assert(o&&Object.hasOwn(Synth.STYLES,o.style)&&integer(o.transpose,-6,6)&&finite(o.tempoPct,1,10000)&&['auto','builtin'].includes(o.synthMode)&&['none',...ids.filter(i=>i!=='drums')].includes(o.soloInst)&&ids.includes(o.melodyInst)&&o.melodyInst!=='drums');
     assert(Math.abs(a.bpm-s.bpm*o.tempoPct/100)<1e-6);
     assert(integer(o.countInBars,0,4)&&Math.abs(a.countIn-o.countInBars*s.meter*(4/s.beatType)*a.spq)<1e-6);
     const options={style:o.style,transpose:o.transpose,tempoPct:o.tempoPct,synthMode:o.synthMode,soloInst:o.soloInst,melodyInst:o.melodyInst,countInBars:o.countInBars,drums:!!o.drums,melodyGuide:!!o.melodyGuide,adlib:!!o.adlib,instrumentalSolo:!!o.instrumentalSolo,inst:{},vol:{}};
@@ -1027,14 +1032,18 @@ const StemMidi=(()=>{
       if(level<.0003)continue;
       const raw=await pitchNotes(x,s.kind,signal,f=>notify(s.label+' 연주 분석',f));
       if(s.kind==='bass')bassDynamics(raw,x,level);
-      const notes=tidyTiming(cleanMidi(raw,s.kind,bpm),s.kind,bpm,duration);
+      const notes=cleanMidi(raw,s.kind,bpm);
       if(notes.length)tracks[s.kind]=notes;
     }
     check(signal);
     const peak=Math.max(...Object.values(levels));
     for(const k of Object.keys(tracks))if(levels[k]<peak*.045)delete tracks[k];
     if(!Object.keys(tracks).length)throw Error('반주 악기를 찾지 못했습니다. 원곡 파일을 확인하세요.');
-    return {tracks,duration,bpm};
+    const audio=Object.fromEntries(stems.filter(s=>tracks[s.kind]).map(s=>[s.kind,s.blob]));
+    const vocal=stems.find(s=>s.kind==='vocals');
+    const vocals=vocal?await DSP.decodeFile(vocal.blob):null;
+    check(signal);
+    return {tracks,duration,bpm,audio,vocals};
   }
   return {referenceParts,kind,multiModels,midiChanges,tidyTiming,cleanMidi,pitchNotes,estimateBpm,mono};
 })();
