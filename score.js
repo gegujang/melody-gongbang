@@ -625,7 +625,7 @@ const Score = (() => {
 
     if (Array.isArray(arrangement.drum) && arrangement.drum.length) {
       const drum = [{ t: 0, o: -10, bytes: nameMeta('Drums') }];
-      const notes = { kick: 36, snare: 38, hat: 42, rim: 37, click: 37, clickHi: 37 };
+      const notes = { kick: 36, snare: 38, hat: 42, tom: 45, crash: 49, rim: 37, click: 37, clickHi: 37 };
       for (const d of arrangement.drum) {
         const p = notes[d.k];
         if (p == null || !Number.isFinite(+d.t)) continue;
