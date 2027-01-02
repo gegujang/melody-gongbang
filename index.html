@@ -519,6 +519,15 @@ body.mg-work #tabs{display:none}
     </details>
     <div class="row" id="b4stemFiles" style="margin-top:6px"></div>
     <div class="row" style="align-items:center;margin-top:4px"><button class="btn" id="b4scoretog">🎼 악보 진행바 보기</button><span class="hint">반주·가이드·완성곡 재생 시 진행선이 움직이며, 키(♭/♯)를 조정하면 악보도 자동으로 이조됩니다.</span></div>
+    <details id="refSync" class="arr-fold" hidden>
+      <summary>원곡 보컬과 악보 진행선 맞추기</summary>
+      <div class="row">
+        <label class="field"><span>진행선 위치 <b id="refLeadText">+0.10초</b></span><input id="refLead" type="range" min="-2000" max="2000" value="100" step="50"></label>
+        <label class="field"><span>진행선 속도 <b id="refRateText">0.00%</b></span><input id="refRate" type="range" min="-3" max="3" value="0" step="0.05"></label>
+        <button type="button" class="btn" id="refSyncReset">보정 끄기</button>
+      </div>
+      <p class="hint">항상 늦으면 위치를, 뒤로 갈수록 늦으면 속도를 오른쪽으로 옮기세요. 재생 중 바로 적용되며 음원과 MIDI는 바뀌지 않습니다.</p>
+    </details>
     <div class="kscore-wrap" id="t4scoreWrap" style="display:none;margin-top:6px"><div class="kscore-inner" id="t4scoreInner"><div id="t4scoreBox"></div><div class="k3mhl" id="t4mhl"></div><div class="k3playhead" id="t4playhead"></div></div></div>
     <details class="arr-fold"><summary>멀티트랙 · 음표 편집</summary>
     <div id="mg-track-workspace" aria-label="통합 멀티트랙 작업 공간">
@@ -667,7 +676,7 @@ body.mg-work #tabs{display:none}
 <script src="annie_editor.js"></script>
 <script src="studio_tracks.js?v=20270102live1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102score85"></script>
+<script src="app.js?v=20270102sync1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
 </body></html>
