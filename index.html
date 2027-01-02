@@ -447,7 +447,14 @@ body.mg-work #tabs{display:none}
   <div id="r4" style="display:none">
     <div class="arr-choices" role="radiogroup" aria-label="편곡 방식">
       <label><input name="arrMode" type="radio" id="scoreMode" checked> <strong>악보로 새 편곡</strong><small>악보의 코드와 박자를 기준으로 스타일·빠르기·악기를 직접 선택합니다.</small></label>
+      <label><input name="arrMode" type="radio" id="mixMode"> <strong>원곡 스타일 분석</strong><small>음원분리 없이 원곡의 템포와 강세를 따라 악보 코드로 반주합니다.</small></label>
       <label><input name="arrMode" type="radio" id="refUse"> <strong>원곡 연주 유지</strong><small>원곡에서 분리한 악기 소리와 연주 타이밍을 우선합니다.</small></label>
+    </div>
+    <div id="mixPanel" hidden>
+      <label>원곡 음원 <input type="file" id="mixFile" accept="audio/*"></label>
+      <button type="button" id="mixRun">스타일 다시 분석</button>
+      <p class="hint">사용 권한이 있는 음원을 선택하면 기기에서 분석합니다. 악기는 추천값이며 직접 바꿀 수 있습니다. 원곡 보컬은 포함되지 않습니다.</p>
+      <div role="status" id="mixStatus"></div>
     </div>
     <div id="scorePresets" class="row">
       <span>빠른 악기 선택</span>
@@ -626,7 +633,7 @@ body.mg-work #tabs{display:none}
 <script src="dsp.js?v=20270102low1"></script>
 <script src="form.js?v=20270102verse2"></script>
 <script src="sheet.js?v=20270102verse2"></script>
-<script src="score.js?v=phrases2"></script>
+<script src="score.js?v=guideoff2"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
 <script src="synth.js?v=20270102live1"></script>
@@ -634,7 +641,7 @@ body.mg-work #tabs{display:none}
 <script src="annie_editor.js?v=versecheck1"></script>
 <script src="studio_tracks.js?v=20270102live1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=meloff1"></script>
+<script src="app.js?v=mixstyle1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
 </body></html>
