@@ -350,10 +350,15 @@ const StemMidi=(()=>{
     const beat=60/bpm, mono=info[kindName]?.[2]==='mono', drums=kindName==='drums';
     const brief=Math.min(beat*.22,kindName==='strings' ? .16 : kindName==='guitar' ? .105 : .125);
     const sorted=notes.map(n=>({...n})).sort((a,b)=>a.on-b.on||a.pitch-b.pitch);
+    // One polyphonic analysis hop is 512 samples. Check both sides of each
+    // attack so a softer chord tone is independent of pitch sorting.
+    const attackWindow=Math.min(512/SR+1e-6,beat*.12);
+    const nearbyPitch=(n,other)=>other&&other.pitch!==n.pitch&&Math.abs(other.on-n.on)<=attackWindow;
     const out=[],last=new Map(),active=new Map();
     for(let i=0;i<sorted.length;i++){
       const n=sorted[i],dur=n.off-n.on,prev=out[out.length-1],next=sorted[i+1];
       const v=n.velocity??85,same=last.get(n.pitch);
+      const chordAttack=!mono&&!drums&&(nearbyPitch(n,sorted[i-1])||nearbyPitch(n,next));
       if(drums){
         if(same&&n.on-same.on<Math.min(.036,beat*.1)&&v<(same.velocity??85)*.65)continue;
       }else if(mono){
@@ -365,11 +370,11 @@ const StemMidi=(()=>{
         if(dur<Math.min(.028,beat*.07))continue;
       }else{
         for(const [key,a] of active)if(a.off<=n.on)active.delete(key);
-        if(dur<=brief&&v<=73&&Array.from(active.values()).some(a=>
+        if(!chordAttack&&dur<=brief&&v<=73&&Array.from(active.values()).some(a=>
           a.velocity>=92&&a.off>=n.off-.012&&a.off-a.on>=dur*1.5))continue;
       }
       if(!drums&&same&&(!mono||same===prev)&&n.on-same.off<Math.min(.055,beat*.12)&&
-         (n.on<=same.off-.001||(dur<=brief&&v<(same.velocity??85)-12))){
+         (n.on<=same.off-.001||(!chordAttack&&dur<=brief&&v<(same.velocity??85)-12))){
         same.off=Math.max(same.off,n.off);continue;
       }
       out.push(n);last.set(n.pitch,n);active.set(n.pitch,n);
