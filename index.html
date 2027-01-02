@@ -189,7 +189,7 @@ body.mg-work #tabs{display:none}
     <div class="mg-grid">
       <a href="#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small class="mg-need">내 PC 프로그램 필요</small></a>
       <a href="#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><em class="mg-rec">처음이면 이것부터</em><span>노래에서 멜로디와 코드 찾기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
-      <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡·MIDI</strong><span>악보와 수노 스템으로 반주 만들기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡·MIDI</strong><span>악보와 멀티스템으로 반주 만들기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
       <a href="#stems"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-9v14m5-17v20m5-17v14m4-9v4"/></svg><strong>음원 분리·MIDI</strong><span>악기별 WAV와 MIDI 저장</span><small>자동 편곡 도구</small></a>
       <a href="#cubase"><svg viewBox="0 0 24 24"><path d="M12 2v13m-6-6 6 6 6-6M3 16v5h18v-5"/></svg><strong>Cubase 내보내기</strong><span>편곡한 악기별 MIDI와 Dry WAV</span><small>ZIP으로 저장</small></a>
       <a href="#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small class="mg-need">내 PC + Applio 필요</small></a>
@@ -428,7 +428,7 @@ body.mg-work #tabs{display:none}
     <ol><li>전체 ZIP을 풀고 MIDI를 먼저 열어 템포와 악기 트랙을 확인하세요.</li><li>Dry WAV 파일을 각각의 트랙에 놓고 시작점을 첫 마디에 맞추세요.</li><li>같은 악기의 MIDI와 WAV가 겹치면 한쪽을 음소거하고 음색과 믹스를 조절하세요.</li></ol>
   </div>
   <h2>악보로 편곡하기</h2>
-  <p class="lead"><a class="mg-jump" href="#score">악보 편집</a>에서 다듬은 악보를 가져오거나 MusicXML·MXL·MIDI 파일을 여세요. 악보를 연 뒤 수노 스템을 추가할 수 있습니다.</p>
+  <p class="lead"><a class="mg-jump" href="#score">악보 편집</a>에서 다듬은 악보를 가져오거나 MusicXML·MXL·MIDI 파일을 여세요. 악보를 연 뒤 멀티스템을 추가할 수 있습니다.</p>
   <div class="row">
     <label class="drop field" id="d4"><input type="file" id="f4" accept=".musicxml,.xml,.mxl,.mid,.midi,.kar"><b>🎼 악보 파일 고르기</b><br>MusicXML · MXL · MIDI<span class="fname" id="f4n"></span></label>
     <button class="btn" id="b4from1" disabled>편집한 악보 가져오기</button>
@@ -446,7 +446,7 @@ body.mg-work #tabs{display:none}
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
     <div class="arr-choices" role="radiogroup" aria-label="편곡 방식">
-<label><input name="arrMode" type="radio" id="refUse"> <strong>원곡 유지</strong><small>수노 스템을 그대로 듣고 원하는 악기만 가상악기로 바꿉니다.</small></label>
+<label><input name="arrMode" type="radio" id="refUse"> <strong>원곡 유지</strong><small>멀티스템을 그대로 듣고 원하는 악기만 가상악기로 바꿉니다.</small></label>
 <input type="checkbox" id="mixMode" hidden>
 <label><input name="arrMode" type="radio" id="scoreMode" checked> <strong>새 스타일</strong><small>악보 코드와 선택한 스타일로 새 반주를 만듭니다. 악보만 있어도 됩니다.</small></label>
     </div>
@@ -472,7 +472,7 @@ body.mg-work #tabs{display:none}
       <button type="button" class="btn" id="styleBand">스타일 기본 편성</button>
     </div>
     <div id="arrNote" role="status" class="hint"></div>
-<details class="arr-fold" id="sourcePanel" open><summary>수노 스템 여러 개 불러오기</summary>
+<details class="arr-fold" id="sourcePanel" open><summary>멀티스템 불러오기</summary>
       <div class="ref-layout">
         <div class="ref-file">
 <p class="hint">같은 시작점과 길이로 저장한 악기별 파일을 한 번에 고르세요. 파일당 6분 · 100MB 이하. 합본은 제외하세요. <a href="#stems">음원 분리가 필요한 경우 →</a></p>
@@ -655,7 +655,7 @@ body.mg-work #tabs{display:none}
 <script src="annie_editor.js?v=versecheck1"></script>
 <script src="studio_tracks.js?v=realstem3"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=realstem3"></script>
+<script src="app.js?v=multistem1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
-<!-- home-start --><script src="home.js?v=sunostems2"></script><!-- home-end -->
+<!-- home-start --><script src="home.js?v=multistem1"></script><!-- home-end -->
 </body></html>
