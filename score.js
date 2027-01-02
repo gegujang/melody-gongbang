@@ -145,11 +145,11 @@ const Score = (() => {
       out.push(n);
     }
     if (preserveRhythm) return out;
-    // legato: close small gaps (< 1 beat) so the score reads cleanly
-    for (let i = 0; i + 1 < out.length; i++) { const g = out[i + 1].u0 - out[i].u1; if (g > 0 && g < sub) out[i].u1 = out[i + 1].u0; }
+    // Only close a one-slot rounding gap when the actual silence was under half a subdivision.
+    for (let i = 0; i + 1 < out.length; i++) { const g = out[i + 1].u0 - out[i].u1; if (g === 1 && grid.pos(out[i+1].on)-grid.pos(out[i].off) < .55/sub) out[i].u1 = out[i + 1].u0; }
     // merge same-pitch fragments without lyric into previous note
     const m = [];
-    for (const n of out) { const l = m[m.length - 1]; if (l && !n.lyric && l.pitch === n.pitch && l.u1 === n.u0 && l.lyric !== undefined) { l.u1 = n.u1; continue; } m.push(n); }
+    for (const n of out) { const l = m[m.length - 1]; if (l && !n.lyric && !n.preserveAttack && n.on-l.off < .04 && l.pitch === n.pitch && l.u1 === n.u0 && l.lyric !== undefined) { l.u1 = n.u1; l.off=n.off; continue; } m.push(n); }
     return m;
   }
 
