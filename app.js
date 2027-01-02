@@ -480,18 +480,49 @@ const App = (() => {
       return edges.slice(1).map((off,j)=>({...n,on:edges[j],off,preserveAttack:true}));
     });
   }
+  function stableInstrumentNotes(pt,grid,start){
+    const fps=pt.sr/pt.hop;
+    const {notes,tune}=DSP.segmentNotes(pt,{gate:.14,smooth:.06,joinGap:0,mergeGap:.035,minDur:.075});
+    return notes.filter(n=>{
+      if(n.pitch<49 || n.pitch>84) return false;
+      const beats=grid.pos(start+n.off)-grid.pos(start+n.on);
+      if(n.off-n.on<.085 || beats<.18) return false;
+      // Require sustained pitch evidence, especially for fast attacks.
+      const lo=Math.round(n.on*fps),hi=Math.min(pt.f0.length,Math.round(n.off*fps));
+      let stable=0;
+      for(let i=lo;i<hi;i++){
+        if(pt.conf[i]<.68 || !(pt.f0[i]>0)) continue;
+        const midi=69+12*Math.log2(pt.f0[i]/440)-tune;
+        if(Math.abs(midi-n.pitch)<.65) stable++;
+      }
+      return stable>=Math.max(5,(hi-lo)*(beats < .35 ? .72 : .5));
+    });
+  }
+  function fitInstrumentNotes(notes,grid,vocals){
+    const out=[];
+    for(const x of Score.quantize(notes,grid,4,false,true)){
+      // Clip rounded edges only. Never move a phrase across a vocal entry.
+      for(const v of vocals){
+        if(v.u0>=x.u1)break;
+        if(v.u1<=x.u0)continue;
+        if(v.u0<=x.u0)x.u0=v.u1;
+        else x.u1=v.u0;
+      }
+      if(x.u1>x.u0)out.push({...x,inst:true,lyric:'',preserveAttack:true});
+    }
+    return out;
+  }
   async function instrumentalGaps(acc,notes,H) {
-    const bar=60*H.meter/DSP.beatBpm(H.beats), out=[];
+    const grid=DSP.makeGrid(H.beats),out=[];
     const samples=await DSP.resampleArray(acc,22050,11025);
     let end=0;
     for(const n of notes){
-      if(n.on-end >= bar*(end?1.9:.9)){
+      if(grid.pos(n.on)-grid.pos(end) >= (H.meter||4)*(end?1.9:.9)){
         const part=samples.slice(Math.ceil(end*11025),Math.floor(n.on*11025));
         DSP.highpass(part,11025,140);
         const pt=await DSP.yinPitch(part,11025,128,()=>{}, {fmin:140,fmax:1100,centered:true});
-        const group=DSP.segmentNotes(pt,{gate:.14,smooth:.06,joinGap:.06,mergeGap:.06}).notes
-          .filter(x=>x.pitch>=49 && x.pitch<=84 && x.off-x.on>=.14);
-        if(group.length>=2) for(const x of group) out.push({...x,on:x.on+end,off:Math.min(n.on,x.off+end)});
+        const group=stableInstrumentNotes(pt,grid,end);
+        if(group.length>=2 || (group.length===1 && grid.pos(end+group[0].off)-grid.pos(end+group[0].on)>=1)) for(const x of group) out.push({...x,on:x.on+end,off:Math.min(n.on,x.off+end)});
       }
       end=Math.max(end,n.off);
     }
@@ -721,9 +752,7 @@ const App = (() => {
     const bpm = DSP.beatBpm(beats);
     let q = Score.quantize(notes, grid, 4, !!keepLyr, preserveRhythm);
     if(H.instrumentNotes?.length){
-      const extra=Score.quantize(H.instrumentNotes,grid,4,false,true)
-        .filter(x=>!q.some(y=>x.u0<y.u1 && y.u0<x.u1))
-        .map(x=>({...x,inst:true,lyric:''}));
+      const extra=fitInstrumentNotes(H.instrumentNotes,grid,q);
       q=q.concat(extra).sort((a,b)=>a.u0-b.u0);
     }
     const firstNote = q.length ? q[0].u0 / 4 : 0;
