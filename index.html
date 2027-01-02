@@ -414,7 +414,7 @@ body.mg-work #tabs{display:none}
   <div class="row">
     <label class="drop field" id="d4"><input type="file" id="f4" accept=".musicxml,.xml,.mxl,.mid,.midi,.kar"><b>🎼 악보 파일 고르기</b><br>MusicXML · MXL · MIDI<span class="fname" id="f4n"></span></label>
     <button class="btn" id="b4from1" disabled>편집한 악보 가져오기</button>
-    <label class="drop field" id="studioProjectLoad"><input type="file" id="f4project" accept=".json,application/json"><b>프로젝트 불러오기</b><br>편곡·트랙 편집·믹서 설정 복원</label>
+    <label class="drop field" id="studioProjectLoad"><input type="file" id="f4project" accept=".json,application/json"><b>프로젝트 불러오기</b><br>편곡·원곡 분석·트랙·믹서 복원</label>
     <button class="btn" id="b4projectSave" disabled>프로젝트 저장 (.json)</button>
   </div>
     <details class="arr-fold"><summary>자동 저장 · 프로젝트 복구</summary>
@@ -422,7 +422,7 @@ body.mg-work #tabs{display:none}
     <div class="row"><label class="chk"><input type="checkbox" id="o4autosave" checked>프로젝트 자동저장 (이 브라우저)</label><span id="auto4status" role="status" class="hint">반주 생성 후 자동저장합니다.</span></div>
     <div class="row"><label class="field"><span>자동저장 보관본</span><select id="auto4list"><option value="">보관본 확인 중…</option></select></label>
       <button class="btn" id="b4recover" disabled>보관본 복구</button><button class="btn" id="b4forget" disabled>보관본 삭제</button></div>
-    <div class="hint">악보·편곡·가사·믹서 설정만 기기에 저장합니다. 녹음과 렌더링 WAV는 따로 저장하세요. 브라우저 데이터 삭제 시 보관본도 사라집니다.</div>
+    <div class="hint">악보·편곡·가사·믹서 설정과 편곡 생성 시점의 원곡 분석 결과를 저장합니다. 원본 음원은 포함하지 않습니다. 녹음과 렌더링 WAV는 따로 저장하세요. 브라우저 데이터 삭제 시 보관본도 사라집니다.</div>
   </div>
     </details>
   <div id="s4" class="stats"></div>
@@ -638,9 +638,9 @@ body.mg-work #tabs{display:none}
 <script src="synth.js?v=20270102routes1"></script>
 <script src="sep.js?v=2027010120"></script>
 <script src="annie_editor.js"></script>
-<script src="studio_tracks.js?v=20270102fold1"></script>
+<script src="studio_tracks.js?v=20270102resume1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102tags1"></script>
+<script src="app.js?v=20270102resume1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
 </body></html>
