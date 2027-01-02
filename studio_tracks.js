@@ -395,8 +395,8 @@ const StemMidi=(()=>{
   }
   async function pitchNotes(x,kindName,signal,onp){
     if(info[kindName]?.[2]==='mono'){
-      const P=await DSP.yinPitch(x,SR,128,f=>{check(signal);onp(f);},{centered:true,fmin:kindName==='bass'?40:55,fmax:kindName==='bass'?450:1000,octaveEvidence:true});
-      return DSP.segmentNotes(P,{preserve:true,gate:.045,recoverQuiet:true,octaveEvidence:true,minPitchHz:kindName==='bass'?40:55}).notes;
+      const P=await DSP.yinPitch(x,SR,128,f=>{check(signal);onp(f);},{centered:true,fmin:kindName==='bass'?29:55,fmax:kindName==='bass'?450:1000,octaveEvidence:true});
+      return DSP.segmentNotes(P,{preserve:true,gate:.045,recoverQuiet:true,octaveEvidence:true,minPitchHz:kindName==='bass'?29:55}).notes;
     }
     const drums=kindName==='drums',N=drums?1024:4096,hop=drums?256:512,n=Math.ceil(x.length/hop);
     const re=new Float64Array(N),im=new Float64Array(N),win=Float32Array.from({length:N},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/(N-1)));
@@ -422,7 +422,7 @@ const StemMidi=(()=>{
         for(let k=0;k<4;k++){
           const d=rise[k];avg[k]=avg[k]*.96+d*.04;past[k]=levels[k];
           if(falling||d<Math.max(.006,avg[k]*3.5,strongest*.18,Math.max(...levels)*.15)||time-last[k]<.075)continue;
-          if(k===1&&(rise[0]>d||rise[2]>d*.6))continue;
+          if(k===1&&(rise[0]>d*2.3||rise[2]>d*.6))continue;
           if(k===0&&rise[1]>d*1.5)continue;
           if(k===2&&rise[1]>d*2)continue;
           let pitch=[36,45,38,42][k];
@@ -485,7 +485,28 @@ const StemMidi=(()=>{
       }
     }
     for(const [p,v]of active)close(p,v,duration);
-    onp(1);return notes.sort((a,b)=>a.on-b.on||a.pitch-b.pitch);
+    if(drums){
+      // A descending kick can cross both onset bands. Keep a simultaneous tom
+      // when its mid-bass energy persists after the initial strike.
+      const kicks=notes.filter(n=>n.pitch===36);
+      let j=0;
+      for(const tom of notes){
+        if(tom.pitch!==45)continue;
+        while(j<kicks.length&&kicks[j].on<tom.on-.001)j++;
+        if(!kicks[j]||kicks[j].on-tom.on>.05)continue;
+        const start=Math.round((tom.on+.04)*SR);
+        if(start+N>x.length)continue;
+        for(let i=0;i<N;i++){re[i]=x[start+i]*win[i];im[i]=0;}
+        DSP.fft(re,im);
+        let low=0,mid=0;
+        for(let i=3;i<=27;i++){
+          const power=re[i]**2+im[i]**2;
+          if(i<=10)low+=power;else mid+=power;
+        }
+        if(low>mid*25&&low>1)tom.kickTail=true;
+      }
+    }
+    onp(1);return notes.filter(n=>!n.kickTail).sort((a,b)=>a.on-b.on||a.pitch-b.pitch);
   }
   // API accepts installed multi-instrument models only; no forced download.
   function drumId(label){
