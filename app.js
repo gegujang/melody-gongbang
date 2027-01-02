@@ -1716,6 +1716,7 @@ const App = (() => {
     s.buffer = buf; s.connect(g); g.connect(comp); comp.connect(ctx.destination);
     const offset = Math.max(0, Math.min(buf.duration - 0.05, startAt));
     const t0 = ctx.currentTime;
+    if(ctx.state==='suspended')ctx.resume().catch(()=>{});
     s.start(0, offset);
     t4Mixer.timelineUpdate(offset);
     btn.textContent = '■ 멈춤';
@@ -2024,7 +2025,28 @@ const App = (() => {
       if (onProg) onProg('믹스·마스터링 오디오 렌더링 중', 0.72);
       const rendered = await octx.startRendering();
       const norm = await Mix.normalizeLimit(Mix.toStereo(rendered, rendered.length), -14, -1, f => onProg && onProg('마스터 레벨 최적화 (−14 LUFS)', 0.8 + 0.2 * f));
-      const outBuf = Mix.arrToBuffer(norm, sr);
+      let outBuf = Mix.arrToBuffer(norm, sr);
+      const live=active.filter(t=>t.vol>0&&(S.opts.vol?.[t.id]??1)>0);
+      if(!live.length)throw Error('재생할 악기의 음소거와 음량을 확인하세요.');
+      const ids=new Set(live.map(t=>t.id));
+      const expected={ev:source.ev.filter(e=>ids.has(e.inst)),drum:ids.has('drums')?source.drum:[]};
+      if(Synth.checkPlayback){
+        try{Synth.checkPlayback(outBuf,expected,S.opts);}
+        catch(e){
+          if(!options.preview||forceDry||soloTrackId||state.t4!==S||S.A!==source)throw e;
+          onProg?.('믹서 효과를 우회해 소리 복구 중',.95);
+          const L=outBuf.getChannelData(0),R=outBuf.getChannelData(1);
+          L.fill(0);R.fill(0);
+          for(const t of live){
+            const l=t.buf.getChannelData(0),r=t.buf.getChannelData(1);
+            for(let i=0;i<l.length;i++){L[i]+=l[i]*t.vol;R[i]+=r[i]*t.vol;}
+          }
+          for(let i=0;i<L.length;i++){L[i]=Math.tanh(L[i]);R[i]=Math.tanh(R[i]);}
+          Synth.checkPlayback(outBuf,expected,S.opts);
+          $('tlStatus').textContent='믹서 효과를 우회해 재생합니다. 저장 전에 효과 설정을 확인하세요.';
+          return outBuf;
+        }
+      }
       if(state.t4!==S||S.A!==source)throw new Error('반주가 바뀌었어요. 다시 실행해 주세요.');
       if (!soloTrackId && !forceDry) stateMix.renderedBuf = outBuf;
       return outBuf;
@@ -2041,7 +2063,7 @@ const App = (() => {
         if(!$('b4stop').disabled){$('tlStatus').textContent='녹음을 멈춘 뒤 재생해 주세요.';return;}
         timelinePending=true;btn.disabled=true;$('tlRender').disabled=true;
         try{
-          const audio=stateMix.renderedBuf||await renderMixMaster((l,f)=>prog('p4',l,f));
+          const audio=stateMix.renderedBuf||await renderMixMaster((l,f)=>prog('p4',l,f),{preview:true});
           if(state.t4?.A!==A)return;
           if(timelinePos>=timelineDuration()-.02)timelinePos=0;
           playBuf(audio,btn,label,A.countIn+timelinePos);
@@ -2069,7 +2091,7 @@ const App = (() => {
         if (player4 && player4.btn === btn) { playBuf(null, btn, '▶ 믹스·마스터 편곡 듣기'); return; }
         btn.disabled = true;
         try {
-          const buf = stateMix.renderedBuf || await renderMixMaster((l, f) => prog('p4', l, f));
+          const buf = stateMix.renderedBuf || await renderMixMaster((l, f) => prog('p4', l, f),{preview:true});
           progDone('p4', '믹스·마스터 반주 재생 중');
           btn.disabled = false;
           playBuf(buf, btn, '▶ 믹스·마스터 편곡 듣기');
@@ -2321,7 +2343,9 @@ const App = (() => {
         const norm=await Mix.normalizeLimit(Mix.toStereo(audio,audio.length),-14,-1,f=>prog('p4','반주 음량 최적화 (−14 LUFS)',.85+.14*f));
         const clicks=await Synth.clickBuffer(A);
         if(state.t4!==S||S.A!==A)return;
-        S.acc=Mix.arrToBuffer(norm,audio.sampleRate);S.clicks=clicks;S.accEngine=engine;
+        const preview=Mix.arrToBuffer(norm,audio.sampleRate);
+        Synth.checkPlayback?.(preview,A,opts);
+        S.acc=preview;S.clicks=clicks;S.accEngine=engine;
         S.scoreCtl?.setKeyTempo(opts.transpose,opts.tempoPct,A.countIn);
         const secs=((performance.now()-t0)/1000).toFixed(1);
         progDone('p4',`반주 완료 — ${fmtT(S.acc.duration)} 길이 · ${fmtDur(secs)} 걸림 (첫 마디는 카운트인 자리)`);
