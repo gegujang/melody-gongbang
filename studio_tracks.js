@@ -345,6 +345,37 @@ const StemMidi=(()=>{
     for(let i=0;i<n;i++){let e=0;const a=i*hop,b=Math.min(x.length,a+hop);for(let j=a;j<b;j++)e+=x[j]*x[j];e=Math.sqrt(e/Math.max(1,b-a));env[i]=Math.max(0,e-last);last=e;}
     return Math.round(DSP.tempoFine(env,SR/hop).bpm*10)/10;
   }
+  // Work on copies and retain original onsets, including swing and pickups.
+  function cleanMidi(notes,kindName,bpm){
+    const beat=60/bpm, mono=info[kindName]?.[2]==='mono', drums=kindName==='drums';
+    const brief=Math.min(beat*.22,kindName==='strings' ? .16 : kindName==='guitar' ? .105 : .125);
+    const sorted=notes.map(n=>({...n})).sort((a,b)=>a.on-b.on||a.pitch-b.pitch);
+    const out=[],last=new Map(),active=new Map();
+    for(let i=0;i<sorted.length;i++){
+      const n=sorted[i],dur=n.off-n.on,prev=out[out.length-1],next=sorted[i+1];
+      const v=n.velocity??85,same=last.get(n.pitch);
+      if(drums){
+        if(same&&n.on-same.on<Math.min(.036,beat*.1)&&v<(same.velocity??85)*.65)continue;
+      }else if(mono){
+        if(prev&&next&&prev.pitch===next.pitch&&[1,12].includes(Math.abs(n.pitch-prev.pitch))&&
+           dur<Math.min(.068,beat*.15)&&prev.off-prev.on>dur*1.5&&next.off-next.on>dur*1.5&&
+           n.on-prev.off<.022&&next.on-n.off<.022){
+          prev.off=Math.max(prev.off,next.off);i++;continue;
+        }
+        if(dur<Math.min(.028,beat*.07))continue;
+      }else{
+        for(const [key,a] of active)if(a.off<=n.on)active.delete(key);
+        if(dur<=brief&&v<=73&&Array.from(active.values()).some(a=>
+          a.velocity>=92&&a.off>=n.off-.012&&a.off-a.on>=dur*1.5))continue;
+      }
+      if(!drums&&same&&(!mono||same===prev)&&n.on-same.off<Math.min(.055,beat*.12)&&
+         (n.on<=same.off-.001||(dur<=brief&&v<(same.velocity??85)-12))){
+        same.off=Math.max(same.off,n.off);continue;
+      }
+      out.push(n);last.set(n.pitch,n);active.set(n.pitch,n);
+    }
+    return out;
+  }
   async function pitchNotes(x,kindName,signal,onp){
     if(info[kindName]?.[2]==='mono'){
       const P=await DSP.yinPitch(x,SR,128,f=>{check(signal);onp(f);},{centered:true,fmin:kindName==='bass'?40:55,fmax:kindName==='bass'?450:1000,octaveEvidence:true});
@@ -499,12 +530,14 @@ const StemMidi=(()=>{
       '<label>분리 방식<select data-web-model><option value="six" selected>6스템 · 보컬 / 드럼 / 베이스 / 기타 / 피아노 / 기타 악기 (시험판)</option><option value="two">2스템 · 보컬 / 반주 (빠른 방식)</option></select></label><small>6스템은 약 136MB 모델, CPU 처리, 최대 6분입니다. 피아노와 기타는 음원별로 누음이 있을 수 있습니다. 모델: HT-Demucs 6s · StemSplitio ONNX 변환. 모델 이용 조건 확인 후 사용하세요. 상업용 사용은 라이선스 확인이 필요합니다.</small><details><summary>모델 다운로드 실패 시 · 직접 등록</summary><p><a data-model-link href="'+SIX_URL+'" target="_blank" rel="noopener noreferrer">6스템 모델 내려받기 (약 136MB)</a></p><label>받은 ONNX 모델 파일<input data-model-file type="file" accept=".onnx"></label><button type="button" data-install>모델 직접 등록</button><small>선택한 분리 방식에 맞는 검증된 모델만 저장됩니다. 원본 음원은 외부로 전송하지 않습니다.</small></details>')+
       '<div class="row"><button type="button" data-auto>분리 후 MIDI 일괄 변환</button><button type="button" data-split>음원만 분리</button></div></section><section data-step="drum" hidden><h3>드럼 세부 트랙</h3><label>드럼 전체 WAV/MP3<input data-kit type="file" accept="audio/*,.wav,.mp3"></label>'+(pc?'<div class="row"><button type="button" data-kit-load>PC 드럼 모델 조회</button><select data-kit-model aria-label="드럼 분리 모델"></select><button type="button" data-kit-ai>5파트 WAV 분리 및 MIDI 변환</button></div><small>Applio에 다섯 드럼 파트를 각각 출력하는 모델이 설치되어 있어야 합니다. 분리 탭의 포트를 사용합니다.</small>':'')+'<button type="button" data-kit-run>드럼 한 파일에서 5파트 MIDI 추정</button><p>파일을 비우면 직전 분리 결과의 드럼을 사용합니다. 타격 주파수와 잔향을 분석하므로 겹친 소리나 열린 하이햇은 잘못 구분될 수 있습니다. 음원은 원본 드럼으로 저장됩니다.</p><h4>파트별 음원이 있는 경우</h4><p>킥 · 스네어 · 하이햇 · 탐 · 심벌을 각각 이미 분리한 WAV/MP3로 가져올 수 있습니다. 5스템 AI 모델은 별도 검증 중입니다. 주파수 필터만으로 악기별 WAV를 분리했다고 표시하지 않습니다.</p><div data-drum-inputs></div><button type="button" data-drum-midi>드럼 파트 MIDI 변환</button></section><section data-step="midi" hidden><button type="button" data-resume disabled>분리 결과 MIDI 변환</button>'+
       '<label>이미 분리된 음원 여러 개 (같은 시작점, 선택)<input data-stems type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.flac"></label><div data-assign></div><button type="button" data-manual>선택한 스템 MIDI 일괄 변환</button></section><section data-step="result" hidden><p>완료된 음원과 MIDI를 아래에서 저장하세요.</p></section><label><input type="checkbox" data-vocal-midi '+(pc?'checked':'')+'> 보컬도 MIDI로 변환</label><label>공통 BPM (비우면 추정)<input data-bpm type="number" min="20" max="300" step=".1" placeholder="자동"></label>'+
+      '<label>MIDI 출력 방식 <select data-midi-style><option value="clean" selected>깔끔한 MIDI형 (기본)</option><option value="raw">원음 충실형</option></select></label><small>짧은 잔음과 중복음을 줄이고 연주 타이밍은 유지합니다. 분리 음원은 바뀌지 않습니다.</small>'+
       '<label><input data-consent type="checkbox"> 이 음원과 분리 모델의 사용 권한을 확인했습니다.</label>'+
       '<div class="row"><button type="button" data-stop disabled>중단</button><progress data-progress max="1" value="0"></progress><span data-status role="status">대기 중</span></div><div data-results></div><p>보컬·베이스는 주선율, 화음 악기는 다중 음높이 추정, 드럼은 킥·스네어·하이햇·탐·심벌 추정입니다. Other에는 여러 악기가 섞일 수 있고, 실제 채보 정확도는 음원에 따라 달라집니다.</p></div>';
     const q=s=>host.querySelector('[data-'+s+']'),status=s=>q('status').textContent=s;
     let models=[],controller=null,urls=[],sepOwned=false,retained=null;
     function step(name){for(const panel of host.querySelectorAll('[data-step]'))panel.hidden=panel.dataset.step!==name;for(const b of host.querySelectorAll('[data-show]'))b.setAttribute('aria-pressed',String(b.dataset.show===name));}
     for(const b of host.querySelectorAll('[data-show]'))b.onclick=()=>step(b.dataset.show);
+    const tidy=(notes,kind,bpm)=>q('midi-style').value==='raw'?notes:cleanMidi(notes,kind,bpm);
     const drumParts=[['Kick','킥',36],['Snare','스네어',38],['HiHat','하이햇',42],['Toms','탐',45],['Cymbals','심벌',49]];
     function splitKitTracks(tracks){
       const kit=tracks.find(t=>t.kind==='drums');
@@ -532,7 +565,7 @@ const StemMidi=(()=>{
         const buf=await DSP.decodeFile(blob),x=mono(buf);
         const bpm=q('bpm').value===''?estimateBpm(!file&&retained?.sourceBuf?mono(retained.sourceBuf):x):Number(q('bpm').value);
         if(!Number.isFinite(bpm)||bpm<20||bpm>300)throw Error('BPM은 20~300 사이로 입력하세요.');
-        const notes=await pitchNotes(x,'drums',c.signal,f=>q('progress').value=f);
+        const notes=tidy(await pitchNotes(x,'drums',c.signal,f=>q('progress').value=f),'drums',bpm);
         if(!notes.length)throw Error('타격음을 찾지 못했습니다.');
         const midi=(label,hits)=>Score.toStemMIDI([{label,kind:'drums',program:0,notes:hits}],bpm,buf.duration);
         const entries=drumParts.map(([id,name,pitch])=>{
@@ -601,7 +634,7 @@ const StemMidi=(()=>{
           check(signal);const blob=p.output||p.el.files[0];if(!blob.size||blob.size>maxBytes)throw Error('100MB 이하의 드럼 음원을 선택하세요.');
           const buf=await DSP.decodeFile(blob),x=mono(buf);if(ai&&Math.abs(duration-buf.duration)>.05)throw Error(p.name+' 길이가 원본과 다릅니다.');if(!ai)duration=Math.max(duration,buf.duration);if(bpm==null)bpm=estimateBpm(x);
           if(!Number.isFinite(bpm)||bpm<20||bpm>300)throw Error('BPM 20~300 범위에서 입력하세요.');
-          const notes=await drumNotes(x,p.pitch,signal);tracks.push({label:p.id,kind:'drums',program:0,notes});blobs.push(blob);q('progress').value=(i+1)/chosen.length;
+          const notes=tidy(await drumNotes(x,p.pitch,signal),'drums',bpm);tracks.push({label:p.id,kind:'drums',program:0,notes});blobs.push(blob);q('progress').value=(i+1)/chosen.length;
         }
         const entries=tracks.map(t=>({name:t.label+'.mid',data:Score.toStemMIDI([t],bpm,duration)}));
         const combined=Score.toStemMIDI([{label:'Drum Kit',kind:'drums',notes:tracks.flatMap(t=>t.notes)}],bpm,duration);
@@ -718,20 +751,21 @@ const StemMidi=(()=>{
           if(sourceBuf&&Math.abs(buf.duration-sourceBuf.duration)>Math.max(.25,sourceBuf.duration*.005))throw Error(s.label+' 스템 길이가 원곡과 달라 시간축을 확인하세요.');
           duration=Math.max(duration,buf.duration);
           if(bpm==null)bpm=estimateBpm(x);
-          const notes=await pitchNotes(x,s.kind,signal,f=>q('progress').value=.5+.5*(i+f)/midiStems.length);
+          const raw=await pitchNotes(x,s.kind,signal,f=>q('progress').value=.5+.5*(i+f)/midiStems.length);
+          const notes=tidy(raw,s.kind,bpm);
           // Multiple imported files with similar drum names cannot share one percussion channel.
           if(s.kind==='drums'&&tracks.some(t=>t.kind==='drums'))throw Error('드럼 스템은 하나만 선택하세요.');
-          tracks.push({label:s.label,kind:s.kind,program:info[s.kind][1],notes});details.push({label:s.label,kind:s.kind,count:notes.length});
+          tracks.push({label:s.label,kind:s.kind,program:info[s.kind][1],notes});details.push({label:s.label,kind:s.kind,count:notes.length,rawCount:raw.length});
         }
         check(signal);if(!tracks.some(t=>t.notes.length))throw Error('검출된 음표가 없습니다.');
         const entries=tracks.map((t,i)=>({name:'stem_'+String(i+1).padStart(2,'0')+'_'+t.kind+'.mid',data:Score.toStemMIDI([t],bpm,duration)}));
-        const combined=Score.toStemMIDI(tracks,bpm,duration);entries.push({name:'All_Tracks.mid',data:combined},{name:'stem_info.json',data:JSON.stringify({bpm,duration,tracks:details,estimated:true},null,2)});
+        const combined=Score.toStemMIDI(tracks,bpm,duration);entries.push({name:'All_Tracks.mid',data:combined},{name:'stem_info.json',data:JSON.stringify({bpm,duration,tracks:details,estimated:true,midiStyle:q('midi-style').value},null,2)});
         const expanded=splitKitTracks(tracks);
         const splitName='All_Tracks_Drum_Parts.mid';
         const splitMidi=expanded?Score.toStemMIDI(expanded,bpm,duration,{splitDrums:true}):null;
         if(splitMidi)entries.push({name:splitName,data:splitMidi});
         const zip=await StudioTracks.zipStore(entries,signal);check(signal);
-        const panel=q('results'),title=document.createElement('p');title.textContent=tracks.length+'개 MIDI · '+stems.length+'개 음원 · 공통 '+bpm+' BPM · 원곡 시작점 유지';panel.append(title);
+        const panel=q('results'),title=document.createElement('p');title.textContent=(q('midi-style').value==='raw'?'원음 충실형':'깔끔한 MIDI형 · '+details.reduce((n,t)=>n+t.rawCount-t.count,0)+'음 정리')+' · '+tracks.length+'개 MIDI · '+stems.length+'개 음원 · 공통 '+bpm+' BPM · 원곡 시작점 유지';panel.append(title);
         bundleButton(panel,entries,stems.map((s,i)=>{
           const j=midiStems.indexOf(s);
           return {base:j<0?'audio_only_'+(i+1)+'_'+s.kind:entries[j].name.slice(0,-4),blob:s.blob};
@@ -746,5 +780,5 @@ const StemMidi=(()=>{
     }
   }
   if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{mount(document.getElementById('stem-midi-web'));mount(document.getElementById('stem-midi-pc'),true);});
-  return {kind,multiModels,pitchNotes,estimateBpm,mono};
+  return {kind,multiModels,cleanMidi,pitchNotes,estimateBpm,mono};
 })();
