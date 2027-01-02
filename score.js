@@ -596,23 +596,27 @@ const Score = (() => {
     }
     if (opts.melodyGuide !== false) tracks.push(track(melody));
 
-    const gm = { piano: 0, epiano: 4, guitar: 24, eguitar: 27, strings: 48, bass: 32, wind: 66, flute: 73, accordion: 21, percussion: 12 };
+    const gm = { piano: 0, epiano: 4, guitar: 24, eguitar: 27, strings: 48, bass: 33, wind: 66, flute: 73, accordion: 21, percussion: null };
     const names = { piano: 'Piano', epiano: 'Electric Piano', guitar: 'Acoustic Guitar', eguitar: 'Electric Guitar', strings: 'Strings', bass: 'Bass', wind: 'Saxophone', flute: 'Flute', accordion: 'Accordion', percussion: 'Percussion' };
     const instruments = [...new Set(arrangement.ev.map(e => e.inst))].filter(k => Object.prototype.hasOwnProperty.call(gm, k));
     let channel = 1; // Channel 0 belongs to the original melody.
     for (const inst of instruments) {
       if (channel === 9) channel++;
       if (channel > 15) throw new Error('MIDI 악기 트랙이 너무 많습니다.');
-      const ch = channel++;
+      const hand=inst==='percussion';
+      const ch=hand?9:channel++;
       const events = [
         { t: 0, o: -10, bytes: nameMeta(names[inst] || String(inst)) },
-        { t: 0, bytes: [0xC0 | ch, gm[inst]] }
+        ...(hand?[]:[{ t: 0, bytes: [0xC0 | ch, gm[inst]] }])
       ];
       for (const e of arrangement.ev) {
         if (e.inst !== inst || !Number.isFinite(+e.t)) continue;
         const a = toTick(+e.t);
         const b = Math.max(a + 1, toTick(+e.t + Math.max(0.03, +(e.d || 0.2))));
-        const p = Math.max(0, Math.min(127, Math.round(+e.p)));
+        const key = Math.max(0, Math.min(127, Math.round(+e.p)));
+        if(!Number.isFinite(key))continue;
+        // GM percussion channel: high/low bongo and cabasa for the shaker.
+        const p=hand?(key>=70?69:key>=59?60:61):key;
         const v = Math.max(1, Math.min(127, Math.round(e.v == null ? 88 : +e.v)));
         if (!Number.isFinite(p)) continue;
         events.push(
