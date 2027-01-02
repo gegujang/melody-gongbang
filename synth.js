@@ -515,7 +515,10 @@ const Synth = (() => {
     // Replace only detected accompaniment parts, before adding score leads.
     if(reference){
       const {tracks,duration}=reference, scale=len/duration;
-      const source={piano:'piano',guitar:'guitar',bass:'bass',strings:'other'};
+      const routes=reference.routes;
+      const source=routes && Object.keys(routes).length
+        ? Object.fromEntries(Object.entries(routes).filter(([k])=>k!=='drums').map(([k,id])=>[id,k]))
+        : {piano:'piano',guitar:'guitar',bass:'bass',strings:'other'};
       const parts=Object.keys(source).filter(k=>on(k)&&tracks[source[k]]?.length);
       let write=0;
       for(const e of ev)if(!parts.includes(e.inst))ev[write++]=e;
