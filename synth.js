@@ -260,6 +260,12 @@ const Synth = (() => {
   function chordTones(c) { return Score.chordIntervals(c.q).map(x => (c.root + x) % 12); }
   function voice(c, lo) { return chordTones(c).map(pc => lo + ((pc - lo) % 12 + 12) % 12).sort((a, b) => a - b); }
 
+  function noteVelocity(v){
+    return Number.isFinite(v)?Math.max(1,Math.min(127,v)):85;
+  }
+  function drumLevel(v){
+    return Number.isFinite(v)?Math.max(0,Math.min(1.27,v)):1;
+  }
   function arrange(sc, opts = {}, reference = null) {
     const style = Object.hasOwn(STYLES, opts.style) ? opts.style : 'ballad';
     const st = STYLES[style], meter = Number(sc.meter ?? 4), beatQ = 4 / Number(sc.beatType ?? 4);
@@ -539,13 +545,13 @@ const Synth = (() => {
           if(prev&&prev.t+prev.d>time(q)){
             if(time(q)-prev.t<.035){
               prev.d=Math.max(prev.d,time(stop)-prev.t);
-              prev.v=Math.max(prev.v,n.velocity);
+              prev.v=Math.max(prev.v,noteVelocity(n.velocity));
               continue;
             }
             prev.d=time(q)-prev.t;
           }
           const before=ev.length;
-          emit(inst,q,stop-q,p,n.velocity,false);
+          emit(inst,q,stop-q,p,noteVelocity(n.velocity),false);
           if(ev.length>before)last.set(p,ev[before]);
         }
       }
@@ -554,7 +560,7 @@ const Synth = (() => {
         for(const n of tracks.drums){
           if(n.on<0||n.on>=duration)continue;
           const k=({36:'kick',38:'snare',45:'tom',49:'crash'})[n.pitch]||'hat';
-          drum.push({t:time(n.on*scale),k,v:Math.min(1.25,n.velocity/100)});
+          drum.push({t:time(n.on*scale),k,v:Math.min(1.25,noteVelocity(n.velocity)/100)});
         }
       }
     }
@@ -594,6 +600,7 @@ const Synth = (() => {
       source.buffer = buffer; source.connect(out); source.start(t);
       return;
     }
+    if(!(vel>0))return;
     const g = ctx.createGain(); g.connect(out);
     if (k === 'kick') { const o = ctx.createOscillator(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12); g.gain.setValueAtTime(0.9 * vel, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(g); o.start(t); o.stop(t + 0.4); return; }
     if (k === 'click' || k === 'clickHi') { const o = ctx.createOscillator(); o.frequency.value = k === 'clickHi' ? 1760 : 1320; g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06); o.connect(g); o.start(t); o.stop(t + 0.08); return; }
@@ -623,13 +630,13 @@ const Synth = (() => {
       const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
       const loop=sustainLoop(e.inst,cache[e.inst],buf,rate,e.d);
       if(loop){s.loop=true;s.loopStart=loop.start/buf.sampleRate;s.loopEnd=loop.end/buf.sampleRate;}
-      const g = ctx.createGain(); const vel = (e.v / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' || e.inst === 'wind' ? 0.5 : 0.25;
+      const g = ctx.createGain(); const vel = (noteVelocity(e.v) / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' || e.inst === 'wind' ? 0.5 : 0.25;
       g.gain.setValueAtTime(vel, e.t); g.gain.setValueAtTime(vel, e.t + e.d); g.gain.exponentialRampToValueAtTime(0.0005, e.t + e.d + rel);
       s.connect(g); g.connect(busses[e.inst]); s.start(e.t); s.stop(e.t + e.d + rel + 0.05);
       if ((++i & 255) === 0) { onp && onp('반주 만드는 중', 0.5 + 0.3 * i / A.ev.length); await DSP.sleep0(); }
     }
     const dg = ctx.createGain(); dg.gain.value = 0.78 * (opts.vol?.drums ?? 1); dg.connect(master);
-    for (const d of A.drum) drumHit(ctx, dg, d.t, d.k, d.v ?? 1);
+    for (const d of A.drum) drumHit(ctx, dg, d.t, d.k, drumLevel(d.v));
     if (opts.clicksInMix) for (const c of A.clicks) drumHit(ctx, dg, c.t, c.k);
     onp && onp('반주 녹음(렌더링) 중', 0.85);
     return await ctx.startRendering();
@@ -642,6 +649,7 @@ const Synth = (() => {
   }
   const expEnv = (v0, v1, t, T) => t >= T ? v1 : v0 * Math.pow(v1 / v0, t / T);
   function drumFast(L, R, sr, t, k, vel, gain) {
+    if(!(vel>0)||!gain)return;
     const i0 = Math.round(t * sr); if (i0 >= L.length) return;
     const put = (i, v) => { const j = i0 + i; if (j >= 0 && j < L.length) { L[j] += v * gain; R[j] += v * gain; } };
     if (k === 'kick') { let ph = 0; const n = Math.round(0.4 * sr); for (let i = 0; i < n; i++) { const tt = i / sr, f = tt < 0.12 ? 120 * Math.pow(42 / 120, tt / 0.12) : 42; ph += 2 * Math.PI * f / sr; put(i, Math.sin(ph) * expEnv(0.9 * vel, 0.001, tt, 0.35)); } return; }
@@ -664,7 +672,31 @@ const Synth = (() => {
     for (let i = 0; i < n; i++) { const x = Math.random() * 2 - 1, y = co[0] * x + co[1] * x1 + co[2] * x2 - co[3] * y1 - co[4] * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; put(i, y * expEnv(g0, 0.001, i / sr, T)); }
     if (k === 'snare') { const m = Math.round(0.12 * sr); for (let i = 0; i < m; i++) { const tt = i / sr; put(i, Math.sin(2 * Math.PI * 190 * tt) * expEnv(0.3 * vel, 0.001, tt, 0.1)); } }
   }
-  async function renderAccompFast(A, opts, onp) {
+  // Check actual attacks, not rests, count-in or the reverb tail.
+  function checkPlayback(buf,A,opts){
+    const sr=buf.sampleRate,L=buf.getChannelData(0),R=buf.numberOfChannels>1?buf.getChannelData(1):L;
+    const audible=new Uint8Array(Math.ceil(L.length/sr));
+    for(let i=0;i<L.length;i++){
+      if(!Number.isFinite(L[i])||!Number.isFinite(R[i]))throw Error('편곡 소리 데이터 오류');
+      if(Math.abs(L[i])>1e-7||Math.abs(R[i])>1e-7)audible[Math.floor(i/sr)]=1;
+    }
+    const missing=t=>!audible[Math.floor(t)]&&!audible[Math.floor(t+.25)];
+    if(A.ev.some(e=>(opts.vol?.[e.inst]??1)>0&&missing(e.t))||
+       ((opts.vol?.drums??1)>0&&A.drum.some(e=>drumLevel(e.v)>0&&missing(e.t))))
+      throw Error('연주 구간에 소리가 없습니다.');
+    return buf;
+  }
+  async function renderAccompFast(A,opts,onp){
+    if(opts.dry)return renderSamples(A,opts,onp);
+    try{
+      return checkPlayback(await renderSamples(A,opts,onp),A,opts);
+    }catch(error){
+      if(error instanceof RangeError)throw error;
+      onp?.('내장 악기로 소리 복구 중',0);
+      return checkPlayback(await renderSamples(A,{...opts,synthMode:'builtin'},onp,true),A,opts);
+    }
+  }
+  async function renderSamples(A, opts, onp, direct=false) {
     const SR = 44100, N = Math.ceil(A.dur * SR);
     const insts = [...new Set(A.ev.map(e => e.inst))];
     const mode = opts.synthMode || 'auto';
@@ -681,14 +713,14 @@ const Synth = (() => {
       const { buf, rate } = await sample(cache[e.inst], e.p, dctx);
       const ch0 = buf.getChannelData(0), ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
       const bus = (GAIN[e.inst] || 0.9) * (opts.vol?.[e.inst] ?? 1), th = ((opts.dry ? 0 : (PAN[e.inst] ?? 0)) + 1) * Math.PI / 4;
-      const vel = (e.v / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' || e.inst === 'wind' ? 0.5 : 0.25;
+      const vel = (noteVelocity(e.v) / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' || e.inst === 'wind' ? 0.5 : 0.25;
       const pan = opts.dry ? 0 : (PAN[e.inst] ?? 0), x = (pan <= 0 ? pan + 1 : pan) * Math.PI / 2, gl = Math.cos(x), gr = Math.sin(x);
       const loop=sustainLoop(e.inst,cache[e.inst],buf,rate,e.d+rel);
       const i0 = Math.round(e.t * SR), requested=Math.round((e.d + rel + 0.05) * SR);
       const len=loop?requested:Math.min(requested,Math.floor((ch0.length-1)/rate));
       const sus = e.d * SR, decay = rel * SR, k = Math.log(0.0005 / vel);
       const tone=cache[e.inst]?.builtin&&['piano','epiano','guitar','eguitar','bass'].includes(e.inst);
-      const alpha=tone?1-Math.exp(-2*Math.PI*(1800+11500*(e.v/127)**2)/SR):1;
+      const alpha=tone?1-Math.exp(-2*Math.PI*(1800+11500*(noteVelocity(e.v)/127)**2)/SR):1;
       let p=0,la=0,lb=0;
       const at=(ch,q)=>{const x=q|0,f=q-x;return ch[x]+(ch[x+1]-ch[x])*f;};
       for (let n = 0; n < len; n++) {
@@ -715,12 +747,21 @@ const Synth = (() => {
       const OL = out.getChannelData(0), OR = out.getChannelData(1);
       OL.set(L); OR.set(R);
       const gain = 0.78 * (opts.vol?.drums ?? 1);
-      for (const d of A.drum) drumFast(OL, OR, SR, d.t, d.k, d.v ?? 1, gain);
+      for (const d of A.drum) drumFast(OL, OR, SR, d.t, d.k, drumLevel(d.v), gain);
       for (let n=0; n<N; n++) {
         OL[n] *= 0.25; OR[n] *= 0.25;
         if (!Number.isFinite(OL[n]) || !Number.isFinite(OR[n]) || Math.abs(OL[n]) > 1 || Math.abs(OR[n]) > 1)
           throw new Error('Dry 스템 레벨이 너무 높아요. 악기 음량을 낮추고 다시 만들어 주세요.');
       }
+      return out;
+    }
+    if(direct){
+      const out=new AudioBuffer({length:N,numberOfChannels:2,sampleRate:SR});
+      const gain=.78*(opts.vol?.drums??1);
+      for(const d of A.drum)drumFast(L,R,SR,d.t,d.k,drumLevel(d.v),gain);
+      if(opts.clicksInMix)for(const c of A.clicks)drumFast(L,R,SR,c.t,c.k,1,gain);
+      for(let j=0;j<N;j++){L[j]=Math.tanh(L[j]*.85);R[j]=Math.tanh(R[j]*.85);}
+      out.copyToChannel(L,0);out.copyToChannel(R,1);
       return out;
     }
     onp && onp('스튜디오 홀 잔향 넣는 중', 0.82); await DSP.sleep0();
@@ -735,7 +776,7 @@ const Synth = (() => {
     for (let n = 0; n < N; n++) { OL[n] = L[n] + WL[n]; OR[n] = R[n] + WR[n]; }
     onp && onp('드럼·퍼커션 믹싱 중', 0.92);
     const dGain = 0.78 * (opts.vol?.drums ?? 1);
-    for (const d of A.drum) drumFast(OL, OR, SR, d.t, d.k, d.v ?? 1, dGain);
+    for (const d of A.drum) drumFast(OL, OR, SR, d.t, d.k, drumLevel(d.v), dGain);
     if (opts.clicksInMix) for (const c of A.clicks) drumFast(OL, OR, SR, c.t, c.k, 1, dGain);
     for (let n = 0; n < N; n++) { OL[n] = Math.tanh(OL[n] * 0.85); OR[n] = Math.tanh(OR[n] * 0.85); }
     return out;
@@ -858,7 +899,7 @@ const Synth = (() => {
     await ctx.close();
     return { recBuf: out, latency: lat, autoLat, captured: n / 44100 };
   }
-  return { INSTR, STYLES, arrange, sustainLoop, renderAccomp, renderAccompFast, clickBuffer, renderGuideVoice, record, micSupport, loadInstrument };
+  return { INSTR, STYLES, arrange, checkPlayback, sustainLoop, renderAccomp, renderAccompFast, clickBuffer, renderGuideVoice, record, micSupport, loadInstrument };
 })();
 
 
