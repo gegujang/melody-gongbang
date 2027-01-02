@@ -766,7 +766,7 @@ const Score = (() => {
     return { title, fifths, mode, meter: beats, beatType, bpm: bpm || 90, notes, chords, lengthQ: pos, measureStarts, sections, unroll: { order: order.map(([i, p]) => [i + 1, p]), folded, printedBars: meas.length } };
   }
 
-  function parseMIDI(buf) {
+  function parseMIDI(buf, options = {}) {
     const d = new DataView(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength); let p = 0;
     const invalid=msg=>{throw new Error('MIDI 파일 오류: '+msg);};
     const str = n => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(d.getUint8(p + i)); return s; };
@@ -819,13 +819,20 @@ const Score = (() => {
     // Stem exports assign GM program 54 to vocals even when the user named the file differently.
     const stemExport = format===1 && tracks[0].name==='Stem MIDI' && !tracks[0].notes.length;
     const stemVoice = stemExport && tracks.find(t=>t.prog===54 && t.notes.some(n=>n.ch!==9));
-    let mel = ownMelody || stemVoice || tracks.find(t => t.name === 'Melody - Original' && t.notes.length) || tracks.find(t => t.lyr.length && t.notes.length) || tracks.filter(t => t.notes.length && t.notes[0].ch !== 9).sort((a, b) => avg(b) - avg(a))[0];
+    let mel = ownMelody || stemVoice || tracks.find(t => t.name === 'Melody - Original' && t.notes.length) || tracks.find(t => t.lyr.length && t.notes.some(n=>n.ch!==9)) || tracks.filter(t => t.notes.some(n=>n.ch!==9)).sort((a, b) => avg(b) - avg(a))[0];
     function avg(t) { return t.notes.reduce((s, n) => s + n.pitch, 0) / t.notes.length; }
+    const automatic=mel;
+    if(options.trackIndex!=null){
+      const i=options.trackIndex;
+      if(!Number.isInteger(i)||!tracks[i]?.notes.some(n=>n.ch!==9))invalid('선율 트랙을 선택하세요.');
+      mel=tracks[i];
+    }
     if (!mel && totalNotes && tracks.every(t=>t.notes.every(n=>n.ch===9)))
       throw new Error('드럼 전용 MIDI입니다. 주선율 악보에는 보컬이나 선율 악기가 포함된 MIDI를 선택하세요.');
     if (!mel) throw new Error('음표 없음');
-    let lyrTrack = mel.lyr.length ? mel : tracks.find(t => t.lyr.length);
-    const ns = mel.notes.slice().sort((a, b) => a.t0 - b.t0 || b.pitch - a.pitch).filter((n, i, A) => i === 0 || n.t0 !== A[i - 1].t0);
+    if(!mel.notes.some(n=>n.ch!==9))invalid('선율 음표가 없습니다.');
+    let lyrTrack = mel.lyr.length ? mel : tracks.find(t => t.lyr.length && (mel===automatic || !t.notes.length));
+    const ns = mel.notes.filter(n=>n.ch!==9).sort((a, b) => a.t0 - b.t0 || b.pitch - a.pitch).filter((n, i, A) => i === 0 || n.t0 !== A[i - 1].t0);
     const notes = ns.map(n => ({ q0: n.t0 / tpq, q1: n.t1 / tpq, pitch: n.pitch, lyric: '' }));
     if(lyrTrack)for(const l of lyrTrack.lyr){
       const target=l.tick/tpq;let lo=0,hi=notes.length;
@@ -840,6 +847,12 @@ const Score = (() => {
       chords.push({q4:tick/tpq,root:(STEP_PC[STEPS.indexOf(m[1])]+(m[2]==='#'?1:m[2]==='b'?-1:0)+12)%12,q:m[3]});
     }
     const result = { title, fifths, mode, meter: beats, beatType, bpm: 60000000 / tempo, notes, chords, lengthQ };
+    if(options.listTracks){
+      result.melodyChoices=tracks.map((t,index)=>{
+        const pitched=t.notes.filter(n=>n.ch!==9);
+        return {index,name:t.name,channel:pitched[0]?.ch+1,count:pitched.length,selected:t===mel};
+      }).filter(t=>t.count);
+    }
     if(stemExport){
       result.midiTracks=tracks.slice(1).map(t=>({
         name:t.name,program:t.prog,channel:t.notes.length?t.notes[0].ch+1:null,
