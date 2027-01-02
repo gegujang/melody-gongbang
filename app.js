@@ -1469,6 +1469,10 @@ const App = (() => {
   }
   function setScore4(sc, title) {
     flushAutosave4();
+    if($('refAudio')){
+      resetReference4();
+      $('refAudio').value=$('refText').value='';
+    }
     if (player4) { player4.stop(); player4 = null; }
     const S = state.t4 = { sc, title: title || sc.title || '곡', acc: null, guide: null, takes: [], take: null };
     const nLy = sc.notes.filter(n => n.lyric).length;
@@ -1504,6 +1508,7 @@ const App = (() => {
     return { S, toks, N, M: toks.length, syl: S.sc.notes.map((_, i) => toks[i] ? toks[i].t : '') };
   }
   function lyrUpdate() {
+    if($('refLyrics') && $('refLyrics').value!==$('o4lyr').value)$('refLyrics').value=$('o4lyr').value;
     const L = lyrState(); if (!L) return;
     const { S, toks, N, M } = L, fifths = S.sc.fifths;
     const nSyl = toks.filter(t => t.t !== '-' && t.t !== '_').length, nCont = toks.filter(t => t.t === '-').length, nSkip = toks.filter(t => t.t === '_').length;
@@ -1539,6 +1544,61 @@ const App = (() => {
     $('o4inst').innerHTML = '<div class="inst-grid">' + Object.entries(Synth.INSTR).filter(([k]) => k !== 'flute').map(([k, v]) => `<label class="inst-item"><input type="checkbox" data-inst="${k}" ${st.inst.includes(k) ? 'checked' : ''}><span>${v.label}</span><input type="range" min="0" max="150" step="5" value="100" data-vol="${k}" title="볼륨"></label>`).join('') +
       `<label class="inst-item"><input type="checkbox" id="o4drum" ${st.drums !== 'none' ? 'checked' : ''}><span>드럼</span><input type="range" min="0" max="150" step="5" value="100" id="o4drumv" title="드럼 볼륨"></label>` +
       `<label class="inst-item"><input type="checkbox" id="o4mel"><span>멜로디 연주</span><input type="range" min="0" max="150" step="5" value="100" id="o4melv" title="멜로디 볼륨"></label></div>`;
+  }
+  let refJob4=null;
+  function resetReference4(){
+    refJob4?.abort();refJob4=null;
+    if(state.t4)state.t4.reference=null;
+    $('refUse').checked=$('refRights').checked=false;
+    $('refUse').disabled=$('refStop').disabled=true;
+    $('refRun').disabled=false;
+    $('refStatus').textContent='';
+  }
+  function bindReference4(){
+    $('refAudio').onchange=resetReference4;
+    $('refLyrics').oninput=()=>{$('o4lyr').value=$('refLyrics').value;lyrChanged();};
+    $('refText').onchange=async()=>{
+      const S=state.t4,file=$('refText').files[0];
+      if(!file)return;
+      try{
+        if(file.size>100000)throw Error('가사는 100KB 이하로 올려 주세요.');
+        const lyrics=await file.text();
+        if(S!==state.t4||file!==$('refText').files[0])return;
+        $('o4lyr').value=lyrics.replace(/\[[^\]\r\n]*\]/g,'').replace(/<\d+:\d+(?:\.\d+)?>/g,'').trim();
+        lyrChanged();
+      }catch(e){$('refStatus').textContent=e.message;}
+    };
+    $('refStop').onclick=()=>refJob4?.abort();
+    $('refRun').onclick=async()=>{
+      const S=state.t4,file=$('refAudio').files[0],status=$('refStatus');
+      if(!file)return status.textContent='원곡 음원을 선택하세요.';
+      if(!$('refRights').checked)return status.textContent='사용 권한을 확인하세요.';
+      const job=refJob4=new AbortController();
+      $('refRun').disabled=true;$('refStop').disabled=false;
+      status.textContent='원곡 읽는 중…';
+      try{
+        const ref=await StemMidi.referenceParts(file,S.sc,job.signal,(label,f)=>{
+          if(refJob4===job)status.textContent=label+' '+Math.round((f||0)*100)+'%';
+        });
+        if(refJob4!==job||S!==state.t4)return;
+        S.reference=ref;
+        const names={piano:'피아노',bass:'베이스',guitar:'기타',other:'기타 악기→스트링',drums:'드럼'};
+        document.querySelectorAll('#o4inst [data-inst]').forEach(c=>{
+          c.checked=!!ref.tracks[c.dataset.inst==='strings'?'other':c.dataset.inst];
+        });
+        $('o4drum').checked=!!ref.tracks.drums;
+        $('o4adlib').checked=$('o4introSolo').checked=false;
+        const pct=Math.round(100*ref.bpm/S.sc.bpm);
+        $('o4t').value=Math.min(130,Math.max(70,pct));$('o4t').oninput();
+        $('refUse').disabled=false;$('refUse').checked=true;
+        status.textContent=Object.entries(ref.tracks).map(([k,v])=>names[k]+' '+v.length+'음').join(' · ')+
+          ' — 악기를 확인하고 반주 만들기를 누르세요.'+(pct<70||pct>130?' 길이 차이가 커서 빠르기를 제한했습니다. 악보 반복과 여백을 확인하세요.':'');
+      }catch(e){
+        if(refJob4===job)status.textContent=job.signal.aborted?'분석 중단됨':'분석 실패 · '+e.message;
+      }finally{
+        if(refJob4===job){refJob4=null;$('refRun').disabled=false;$('refStop').disabled=true;}
+      }
+    };
   }
   function opts4() {
     const inst = {}, vol = {};
@@ -2129,6 +2189,7 @@ const App = (() => {
     dropInit('d4', 'f4', 'f4n', async f => { try { $('f4').value=''; const imported=await readScoreFile(f,true); if(!imported){$('f4n').textContent=state.t4?.title||'';return;} setScore4(imported, f.name.replace(/\.[^.]+$/, '')); } catch (e) { $('s4').innerHTML = `<div class="note bad">악보를 읽지 못했어요: ${esc4(e.message)}</div>`; T.results.error4 = e.message; } });
     $('b4from1').onclick = loadScoreFrom1;
     let lyrT = null; $('o4lyr').addEventListener('input', () => { clearTimeout(lyrT); lyrT = setTimeout(lyrChanged, 250); });
+    if($('refAudio'))bindReference4();
     $('b4lyrReset').onclick = () => { const S = state.t4; if (!S) return; $('o4lyr').value = S.lyrFromScore || ''; lyrChanged(); };
     $('b4lyrClear').onclick = () => { $('o4lyr').value = ''; lyrChanged(); };
     $('lyrMap').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) lyrClick(+b.dataset.i); });
@@ -2159,7 +2220,7 @@ const App = (() => {
       try{
         if(S.edited&&!window.confirm('자동 반주를 새로 만들면 현재 트랙 편집이 사라집니다. 계속할까요?'))return;
         if(player4){player4.stop();player4=null;}
-        S.opts=opts4();S.A=Synth.arrange(S.sc,S.opts);S.acc=null;S.guide=null;S.final=null;S.edited=false;
+        S.opts=opts4();S.A=Synth.arrange(S.sc,S.opts,$('refUse')?.checked&&S.reference?{...S.reference,followChords:$('refChord').checked}:null);S.acc=null;S.guide=null;S.final=null;S.edited=false;
         $('b4guideplay').disabled=true;$('r4b').style.display='none';$('b4stemFiles').innerHTML='';
         t4Mixer.reset(StudioTracks.trackIds(S.A));editor.reset();
         await renderCurrent(S);
