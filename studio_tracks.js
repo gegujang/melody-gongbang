@@ -393,6 +393,29 @@ const StemMidi=(()=>{
     }
     return out;
   }
+  function tidyTiming(notes,kind,bpm,duration){
+    if(kind==='drums'||kind==='vocals'||!Number.isFinite(duration)||!(bpm>0))return notes;
+    const step=15/bpm,limit=Math.min(.012,step*.08);
+    const snap=t=>{
+      const grid=Math.round(t/step)*step;
+      return grid<=duration&&Math.abs(grid-t)<=limit?grid:t;
+    };
+    // Keep strums, short articulations and close re-attacks intact.
+    const keep=new Set();
+    notes.forEach((n,i)=>{
+      if(n.off-n.on<.08)keep.add(n.on);
+      const prev=notes[i-1];
+      if(prev&&n.on!==prev.on&&n.on-prev.on<.05){keep.add(n.on);keep.add(prev.on);}
+    });
+    const out=notes.map(n=>keep.has(n.on)?{...n}:{...n,on:snap(n.on),off:snap(n.off)});
+    const last=new Map();
+    out.forEach((n,i)=>{
+      const key=kind==='bass'?'bass':n.pitch,j=last.get(key);
+      if(j!=null&&notes[j].off<=notes[i].on&&out[j].off>n.on)out[j].off=n.on;
+      last.set(key,i);
+    });
+    return out;
+  }
   async function pitchNotes(x,kindName,signal,onp){
     if(info[kindName]?.[2]==='mono'){
       const P=await DSP.yinPitch(x,SR,128,f=>{check(signal);onp(f);},{centered:true,fmin:kindName==='bass'?29:55,fmax:kindName==='bass'?450:1000,octaveEvidence:true});
@@ -632,7 +655,7 @@ const StemMidi=(()=>{
       '<label>분리 방식<select data-web-model><option value="six" selected>6스템 · 보컬 / 드럼 / 베이스 / 기타 / 피아노 / 기타 악기 (시험판)</option><option value="two">2스템 · 보컬 / 반주 (빠른 방식)</option></select></label><small>6스템은 약 136MB 모델, CPU 처리, 최대 6분입니다. 피아노와 기타는 음원별로 누음이 있을 수 있습니다. 모델: HT-Demucs 6s · StemSplitio ONNX 변환. 모델 이용 조건 확인 후 사용하세요. 상업용 사용은 라이선스 확인이 필요합니다.</small><p data-cache-state role="status"></p><details data-register><summary>모델 다운로드 실패 시 · 직접 등록</summary><p><a data-model-link href="'+SIX_URL+'" target="_blank" rel="noopener noreferrer">6스템 모델 내려받기 (약 136MB)</a></p><label>받은 ONNX 모델 파일<input data-model-file type="file" accept=".onnx"></label><button type="button" data-install>모델 직접 등록</button><small>선택한 분리 방식에 맞는 검증된 모델만 저장됩니다. 원본 음원은 외부로 전송하지 않습니다.</small></details>')+
       '<div class="row"><button type="button" data-auto>분리 후 MIDI 일괄 변환</button><button type="button" data-split>음원만 분리</button>'+(pc?'':'<button type="button" data-probe-six>첫 7.8초 분리 테스트</button>')+'</div></section><section data-step="drum" hidden><h3>드럼 세부 트랙</h3><label>드럼 전체 WAV/MP3<input data-kit type="file" accept="audio/*,.wav,.mp3"></label>'+(pc?'<div class="row"><button type="button" data-kit-load>PC 드럼 모델 조회</button><select data-kit-model aria-label="드럼 분리 모델"></select><button type="button" data-kit-ai>5파트 WAV 분리 및 MIDI 변환</button></div><small>Applio에 다섯 드럼 파트를 각각 출력하는 모델이 설치되어 있어야 합니다. 분리 탭의 포트를 사용합니다.</small>':'')+'<button type="button" data-kit-run>드럼 한 파일에서 5파트 MIDI 추정</button><p>파일을 비우면 직전 분리 결과의 드럼을 사용합니다. 타격 주파수와 잔향을 분석하므로 겹친 소리나 열린 하이햇은 잘못 구분될 수 있습니다. 음원은 원본 드럼으로 저장됩니다.</p><h4>파트별 음원이 있는 경우</h4><p>킥 · 스네어 · 하이햇 · 탐 · 심벌을 각각 이미 분리한 WAV/MP3로 가져올 수 있습니다. 5스템 AI 모델은 별도 검증 중입니다. 주파수 필터만으로 악기별 WAV를 분리했다고 표시하지 않습니다.</p><div data-drum-inputs></div><button type="button" data-drum-midi>드럼 파트 MIDI 변환</button></section><section data-step="midi" hidden><button type="button" data-resume disabled>분리 결과 MIDI 변환</button>'+
       '<label>이미 분리된 음원 여러 개 (같은 시작점, 선택)<input data-stems type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.flac"></label><div data-assign></div><button type="button" data-manual>선택한 스템 MIDI 일괄 변환</button></section><section data-step="result" hidden><p>완료된 음원과 MIDI를 아래에서 저장하세요.</p></section><label><input type="checkbox" data-vocal-midi '+(pc?'checked':'')+'> 보컬도 MIDI로 변환</label><label>공통 BPM (비우면 추정)<input data-bpm type="number" min="20" max="300" step=".1" placeholder="자동"></label>'+
-      '<label>MIDI 출력 방식 <select data-midi-style><option value="clean" selected>깔끔한 MIDI형 (기본)</option><option value="raw">원음 충실형</option></select></label><small>짧은 잔음과 중복음을 줄이고 연주 타이밍은 유지합니다. 분리 음원은 바뀌지 않습니다.</small>'+
+      '<label>MIDI 출력 방식 <select data-midi-style><option value="clean" selected>깔끔한 MIDI형 (기본)</option><option value="raw">원음 충실형</option></select></label><small>깔끔한 MIDI형은 잔음과 중복음을 줄이고 반주 악기의 16분음표 경계에서 최대 12ms까지 보정합니다. 분리 음원은 바뀌지 않습니다.</small>'+
       '<label><input data-consent type="checkbox"> 이 음원과 분리 모델의 사용 권한을 확인했습니다.</label>'+
       '<div class="row"><button type="button" data-stop disabled>중단</button><progress data-progress max="1" value="0"></progress><span data-status role="status">대기 중</span></div><div data-results></div><p>보컬·베이스는 주선율, 화음 악기는 다중 음높이 추정, 드럼은 킥·스네어·하이햇·탐·심벌 추정입니다. Other에는 여러 악기가 섞일 수 있고, 실제 채보 정확도는 음원에 따라 달라집니다.</p></div>';
     const q=s=>host.querySelector('[data-'+s+']'),status=s=>q('status').textContent=s;
@@ -895,7 +918,8 @@ const StemMidi=(()=>{
           duration=Math.max(duration,buf.duration);
           if(bpm==null)bpm=estimateBpm(x);
           const raw=await pitchNotes(x,s.kind,signal,f=>q('progress').value=.5+.5*(i+f)/midiStems.length);
-          const notes=tidy(raw,s.kind,bpm);
+          const cleaned=tidy(raw,s.kind,bpm);
+          const notes=q('midi-style').value==='raw'?raw:tidyTiming(cleaned,s.kind,bpm,buf.duration);
           // Multiple imported files with similar drum names cannot share one percussion channel.
           if(s.kind==='drums'&&tracks.some(t=>t.kind==='drums'))throw Error('드럼 스템은 하나만 선택하세요.');
           tracks.push({label:s.label,kind:s.kind,program:info[s.kind][1],notes});details.push({label:s.label,kind:s.kind,count:notes.length,rawCount:raw.length});
@@ -923,5 +947,5 @@ const StemMidi=(()=>{
     }
   }
   if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{mount(document.getElementById('stem-midi-web'));mount(document.getElementById('stem-midi-pc'),true);});
-  return {kind,multiModels,cleanMidi,pitchNotes,estimateBpm,mono};
+  return {kind,multiModels,tidyTiming,cleanMidi,pitchNotes,estimateBpm,mono};
 })();
