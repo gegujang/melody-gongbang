@@ -1046,7 +1046,7 @@ const StemMidi=(()=>{
     return {tracks,duration,bpm,audio,vocals};
   }
   async function importParts(rows,sc,signal,notify){
-  const tracks={},skipped=[];
+  const tracks={},audio={},skipped=[];
   let duration=0,vocals=null;
   for(const {file,id} of rows){
     check(signal);
@@ -1063,6 +1063,7 @@ const StemMidi=(()=>{
       vocals=buf;continue;
     }
     const type=({eguitar:'guitar',epiano:'piano',other:'strings',percussion:'drums'})[id]||id;
+    (audio[id]??=[]).push(file);
     const x=mono(buf);
     const raw=await pitchNotes(x,type,signal,f=>notify(file.name,f));
     if(type==='bass')bassDynamics(raw,x,Math.sqrt(x.reduce((a,b)=>a+b*b,0)/x.length));
@@ -1076,7 +1077,7 @@ const StemMidi=(()=>{
   check(signal);
   if(!Object.keys(tracks).length)throw Error('연주를 찾지 못했습니다. 악기 스템과 배정을 확인하세요.');
   for(const notes of Object.values(tracks))notes.sort((a,b)=>a.on-b.on);
-  return {tracks,duration,vocals,audio:{},skipped};
+  return {tracks,duration,vocals,audio,skipped};
 }
 return {importParts,referenceParts,kind,multiModels,midiChanges,tidyTiming,cleanMidi,pitchNotes,estimateBpm,mono};
 })();
