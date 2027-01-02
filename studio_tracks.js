@@ -64,6 +64,23 @@ const StudioTracks = (() => {
     }
     return peaks;
   }
+  function projectReference(r){
+    const allowed={piano:['piano','epiano'],guitar:['guitar','eguitar'],other:['strings','wind','accordion'],bass:['bass'],drums:['drums']};
+    const tracks={},routes={};
+    assert(r&&finite(r.duration,.001,360)&&r.tracks&&r.routes&&typeof r.enabled==='boolean'&&typeof r.followChords==='boolean');
+    let count=0;
+    for(const [key,notes] of Object.entries(r.tracks)){
+      assert(Object.hasOwn(allowed,key)&&allowed[key].includes(r.routes[key]));
+      assert(Array.isArray(notes)&&notes.length>0&&(count+=notes.length)<=200000);
+      routes[key]=r.routes[key];
+      tracks[key]=notes.map(n=>{
+        assert(n&&finite(n.on,0,r.duration)&&finite(n.off,n.on,r.duration+.001)&&n.off>n.on&&integer(n.pitch,0,127)&&integer(n.velocity,1,127));
+        return {on:n.on,off:n.off,pitch:n.pitch,velocity:n.velocity};
+      });
+    }
+    assert(count>0);
+    return {duration:r.duration,enabled:r.enabled,followChords:r.followChords,tracks,routes};
+  }
   function project(raw) {
     assert(raw && raw.format==='melody-gongbang-project' && raw.version===1,'지원하지 않는 프로젝트 형식이에요.');
     const {score:s,arrangement:a,options:o,mixer:m}=raw;
@@ -102,7 +119,7 @@ const StudioTracks = (() => {
       measureStarts:s.measureStarts?clone(s.measureStarts):undefined,sections:s.sections?clone(s.sections):undefined,_xml:s._xml,
       unroll:s.unroll?{order:clone(s.unroll.order),folded:!!s.unroll.folded,printedBars:s.unroll.printedBars}:undefined};
     const arrangement={bpm:a.bpm,spq:a.spq,countIn:a.countIn,dur:a.dur,ev:a.ev.map(e=>({inst:e.inst,t:e.t,d:e.d,p:e.p,v:e.v})),drum:a.drum.map(e=>({t:e.t,k:e.k,v:e.v??1})),clicks:a.clicks.map(e=>({t:e.t,k:e.k}))};
-    return {format:raw.format,version:1,title:raw.title,lyrics:raw.lyrics,score,arrangement,options,mixer};
+    return {format:raw.format,version:1,title:raw.title,lyrics:raw.lyrics,score,arrangement,options,mixer,...(raw.reference==null?{}:{reference:projectReference(raw.reference)})};
   }
   function serialize(data){const text=JSON.stringify(project({format:'melody-gongbang-project',version:1,...data}));assert(new TextEncoder().encode(text).length<=20000000,'프로젝트 파일이 20MB를 넘어요.');return text;}
   function parse(text){assert(validString(text,20000000),'프로젝트 파일이 너무 커요.');let raw;try{raw=JSON.parse(text);}catch{throw new Error('JSON 프로젝트 파일을 읽지 못했어요.');}return project(raw);}
@@ -986,6 +1003,16 @@ const StemMidi=(()=>{
     }
   }
   if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{mount(document.getElementById('stem-midi-web'));mount(document.getElementById('stem-midi-pc'),true);});
+  function bassDynamics(notes,x,level){
+    for(const n of notes){
+      if(n.velocity!=null)continue;
+      const start=Math.floor(n.on*SR),end=Math.min(x.length,Math.ceil(Math.min(n.off,n.on+.15)*SR));
+      let power=0;
+      for(let i=start;i<end;i++)power+=x[i]*x[i];
+      const rms=Math.sqrt(power/Math.max(1,end-start));
+      n.velocity=Math.round(Math.max(35,Math.min(120,85+24*Math.log2(Math.max(.01,rms/level)))));
+    }
+  }
   async function referenceParts(file,sc,signal,notify){
     const buf=await DSP.decodeFile(file), duration=buf.duration;
     const stems=await sixSeparate(buf,signal,notify);
@@ -999,6 +1026,7 @@ const StemMidi=(()=>{
       const level=levels[s.kind]=Math.sqrt(power/x.length);
       if(level<.0003)continue;
       const raw=await pitchNotes(x,s.kind,signal,f=>notify(s.label+' 연주 분석',f));
+      if(s.kind==='bass')bassDynamics(raw,x,level);
       const notes=tidyTiming(cleanMidi(raw,s.kind,bpm),s.kind,bpm,duration);
       if(notes.length)tracks[s.kind]=notes;
     }
