@@ -8,11 +8,11 @@ const Synth = (() => {
     guitar:     { file: 'acoustic_guitar_nylon', label: '어쿠스틱 기타',   mb: 1.4 },
     eguitar:    { file: 'electric_guitar_clean', label: '일렉기타',        mb: 1.5 },
     strings:    { file: 'string_ensemble_1',     label: '웜 스트링(현악)', mb: 2.0 },
-    bass:       { file: 'acoustic_bass',         label: '베이스',          mb: 0.9 },
+    bass:       { file: 'electric_bass_finger',  label: '일렉 베이스',          mb: 0.9 },
     wind:       { file: 'tenor_sax',             label: '윈드(색소폰)',    mb: 1.4 },
     flute:      { file: 'flute',                 label: '플루트(멜로디)',  mb: 0.9 },
     accordion:  { file: 'accordion',             label: '아코디언',        mb: 1.6 },
-    percussion: { file: 'marimba',               label: '퍼커션(타악)',    mb: 0.8 },
+    percussion: { file: 'marimba',               label: '봉고·셰이커',    mb: 0.8 },
   };
   const cache = {};
   const builtinCache = new Map();
@@ -47,12 +47,12 @@ const Synth = (() => {
   }
 
   // 스튜디오급 최강 내장 리얼 가상악기 샘플 생성기 (피아노·일렉기타·윈드·퍼커션·스트링·베이스)
-  function synthBuiltinSample(key, midi, sr = 44100) {
-    const ck = `${key}_${midi}_${sr}`;
+  function synthBuiltinSample(key, midi, sr = 44100, color=0) {
+    const ck = `${key}_${midi}_${sr}_${color}`;
     const cached = builtinCache.get(ck);
     if (cached) { builtinCache.delete(ck); builtinCache.set(ck,cached); return cached; }
     // Seed the attack/noise for a pitch; re-rendering this sample is repeatable.
-    let seed = (midi+1)*2654435761 >>> 0;
+    let seed = (midi+1+color*137)*2654435761 >>> 0;
     for(const c of key)seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
     const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
     const f0 = 440 * Math.pow(2, (midi - 69) / 12);
@@ -92,7 +92,7 @@ const Synth = (() => {
       const period = Math.max(2, Math.round(sr / f0));
       const buf = new Float32Array(period);
       for (let p = 0; p < period; p++) buf[p] = (rand() * 2 - 1) * 0.55 + 0.45 * Math.sin(2 * Math.PI * p / period);
-      let idx = 0, prev = 0, lp = 0;
+      let idx = 0, prev = 0, lp = 0, cabinet=0;
       const damp = Math.exp(-1/(Math.max(30,f0)*2.1));
       for (let i = 0; i < N; i++) {
         const cur = buf[idx];
@@ -100,9 +100,11 @@ const Synth = (() => {
         buf[idx] = nxt; prev = cur;
         idx = (idx + 1) % period;
         lp = lp * 0.7 + cur * 0.3;
-        const amp = Math.tanh((cur * 0.8 + lp * 0.6) * 1.45);
+        // Gentle amp drive and cabinet roll-off.
+        const drive=Math.tanh((cur*.56+lp*.82)*1.78);
+        cabinet+=.38*(drive-cabinet);
         const env = Math.exp(-(i / sr) / 2.2);
-        const s = amp * env * 0.85;
+        const s = cabinet * env * .85 * Math.min(1,i/(sr*.0015));
         L[i] = s; R[i] = s * 0.9 + (i > 14 ? L[i - 14] * 0.12 : 0);
       }
     } else if (key === 'guitar') {
@@ -135,20 +137,24 @@ const Synth = (() => {
           // wobble late in a sustained note.
           phase[q] += 2 * Math.PI * f / sr;
           const ph=phase[q], bow = 0.58*Math.sin(ph)
-            +(f*2<sr*.45?.28*Math.sin(2*ph):0)+(f*3<sr*.45?.14*Math.sin(3*ph):0)+(f*4<sr*.45?.07*Math.sin(4*ph):0);
+            +(f*2<sr*.45 ? .28*Math.sin(2*ph):0)+(f*3<sr*.45 ? .14*Math.sin(3*ph):0)+(f*4<sr*.45 ? .07*Math.sin(4*ph):0);
           if (q < 2) l += bow; else r += bow;
         });
         L[i] = (l * 0.7 + r * 0.3) * atk * rel * 0.36;
         R[i] = (r * 0.7 + l * 0.3) * atk * rel * 0.36;
       }
     } else if (key === 'bass') {
-      for (let i = 0; i < N; i++) {
-        const t = i / sr;
-        const atk = Math.min(1, t / 0.005);
-        const env = Math.exp(-t / 1.25);
-        const pluck = t < 0.02 ? (rand() * 2 - 1) * 0.15 * (1 - t / 0.02) : 0;
-        const s = ((Math.sin(2 * Math.PI * f0 * t) + 0.55 * Math.exp(-t / 0.4) * Math.sin(4 * Math.PI * f0 * t) + 0.24 * Math.exp(-t / 0.16) * Math.sin(6 * Math.PI * f0 * t)) * atk * env + pluck) * 0.78;
-        L[i] = s; R[i] = s;
+      // Fingerstyle string, short fret noise and a rounded pickup response.
+      let ph=0, finger=0;
+      for(let i=0;i<N;i++){
+        const t=i/sr;
+        ph+=2*Math.PI*f0*(1+.017*Math.exp(-t/.026))/sr;
+        finger+=.26*(rand()*2-1-finger);
+        const string=Math.sin(ph)+.52*Math.sin(ph*2)*Math.exp(-t/.64)
+          +.29*Math.sin(ph*3.001)*Math.exp(-t/.38)+.17*Math.sin(ph*4.003)*Math.exp(-t/.16)
+          +.1*Math.sin(ph*6.01)*Math.exp(-t/.056);
+        const amp=string*Math.exp(-t/1.52)+.41*finger*Math.exp(-t/.013);
+        L[i]=R[i]=.78*Math.tanh(amp*1.08)*Math.min(1,t/.003);
       }
     } else if (key === 'wind') {
       let ph=0;
@@ -160,8 +166,8 @@ const Synth = (() => {
         const f = f0 * (1 + vib);
         const breath = (rand() * 2 - 1) * 0.08 * Math.exp(-t / 0.3);
         ph += 2*Math.PI*f/sr;
-        const reed=0.58*Math.sin(ph)+(f*2<sr*.45?.34*Math.sin(2*ph):0)
-          +(f*3<sr*.45?.22*Math.sin(3*ph):0)+(f*4<sr*.45?.12*Math.sin(4*ph):0);
+        const reed=0.58*Math.sin(ph)+(f*2<sr*.45 ? .34*Math.sin(2*ph):0)
+          +(f*3<sr*.45 ? .22*Math.sin(3*ph):0)+(f*4<sr*.45 ? .12*Math.sin(4*ph):0);
         const s = Math.tanh((reed + breath) * 1.15) * atk * 0.58;
         L[i] = s; R[i] = s * 0.96;
       }
@@ -174,22 +180,32 @@ const Synth = (() => {
         const f = f0 * (1 + vib);
         const air = (rand() * 2 - 1) * 0.06 * Math.exp(-t / 0.22);
         ph+=2*Math.PI*f/sr;
-        const s=(Math.sin(ph)+(f*2<sr*.45?.25*Math.sin(2*ph):0)+(f*3<sr*.45?.08*Math.sin(3*ph):0)+air)*atk*.68;
+        const s=(Math.sin(ph)+(f*2<sr*.45 ? .25*Math.sin(2*ph):0)+(f*3<sr*.45 ? .08*Math.sin(3*ph):0)+air)*atk*.68;
         L[i] = s; R[i] = s;
       }
     } else if (key === 'percussion') {
-      // 콩가/셰이커/탬버린 퍼커션 (MIDI 음높이에 따라 콩가/셰이커 구분)
-      const isShaker = midi >= 70;
-      for (let i = 0; i < N; i++) {
-        const t = i / sr;
-        if (isShaker) {
-          const s = (rand() * 2 - 1) * Math.exp(-t / 0.055) * 0.48;
-          L[i] = s; R[i] = s * 0.85;
-        } else {
-          const pitchDrop = f0 * (1 + 0.4 * Math.exp(-t / 0.025));
-          const s = Math.sin(2 * Math.PI * pitchDrop * t) * Math.exp(-t / 0.14) * 0.72;
-          L[i] = s; R[i] = s;
+      // Coupled drumhead modes, finger contact and shell. Alternate hands.
+      const high=midi>=59, muted=midi===57, slap=color>=4;
+      const hz=(high?342:218)*(1+((color%4)-1.5)*.006);
+      const decay=muted ? .029:high ? .078:.108;
+      let phase=0,skin=0,last=0;
+      for(let i=0;i<N;i++){
+        const t=i/sr, noise=rand()*2-1;
+        skin+=.45*(noise-skin);
+        const edge=noise-last;last=noise;
+        let y;
+        if(midi>=70){
+          y=.23*edge*Math.min(1,t/.006)*Math.exp(-t/.036);
+        }else{
+          phase+=2*Math.PI*hz*(1+.115*Math.exp(-t/.009))/sr;
+          const body=.39*Math.sin(phase)*Math.exp(-t/decay)
+            +.245*Math.sin(phase*1.594)*Math.exp(-t/(decay*.63))
+            +.15*Math.sin(phase*2.147)*Math.exp(-t/(decay*.35))
+            +.085*Math.sin(phase*2.71)*Math.exp(-t/.018);
+          const hand=(skin*.72+edge*(slap ? .19:.072))*Math.exp(-t/(muted ? .009:.016));
+          y=(body+hand)*Math.min(1,t/.0008);
         }
+        L[i]=y;R[i]=y*(high ? .94:1);
       }
     } else {
       for (let i = 0; i < N; i++) {
@@ -211,14 +227,15 @@ const Synth = (() => {
     return b;
   }
 
-  async function sample(inst, midi, ctx) {
+  async function sample(inst, midi, ctx, event) {
     if (inst.builtin) {
       const sr=ctx.sampleRate||44100;
       // Karplus–Strong loop length is integer plus a half-sample from its
       // averaging filter. Compensate pitch through the playback rate.
       const f=440*2**((midi-69)/12);
       const rate=['guitar','eguitar'].includes(inst.key)?f*(Math.max(2,Math.round(sr/f))+.5)/sr:1;
-      return { buf: synthBuiltinSample(inst.key,midi,sr), rate };
+      const color=inst.key==='percussion'&&event ? (Math.round(event.t*997)%4)+(event.v>=72?4:0) : 0;
+      return { buf: synthBuiltinSample(inst.key,midi,sr,color), rate };
     }
     const keys = Object.keys(inst.raw).map(Number);
     let k = keys.reduce((a, b) => Math.abs(b - midi) < Math.abs(a - midi) ? b : a, keys[0]);
@@ -490,10 +507,12 @@ const Synth = (() => {
           add('eguitar', qq, beat % 4 === 3 ? 0.9 : 0.43, tones[index], 94, false);
           if (beat % 4 !== 3) add('eguitar', qq + 0.5, 0.42, tones[(index + 1) % tones.length], 84, false);
         }
-        // 퍼커션 (콩가 + 셰이커)
+        // 퍼커션 (봉고 + 셰이커)
         if (on('percussion')) {
-          add('percussion', qq, 0.25, beat === 0 ? 55 : 60, beat === 0 ? 85 : 65);
-          add('percussion', qq + 0.5, 0.2, 76, 58);
+          if(beat===0)add('percussion',qq,.48,55,74);
+          else if(beat%2)add('percussion',qq+.5,.34,60,beat===meter-1?76:64);
+          else add('percussion',qq+.25,.16,57,49);
+          if(beat%2===0)add('percussion',qq+.5,.18,76,51);
         }
         // Fill only when the melody leaves room, at a phrase ending or section
         // boundary. Respect the active chord at each hit and the bar end.
@@ -590,28 +609,13 @@ const Synth = (() => {
     const start=Math.round(buf.sampleRate*.55),end=Math.round((buf.duration-.5)*buf.sampleRate),fade=Math.round(buf.sampleRate*.06);
     return end-start>fade*2?{start,end,fade}:null;
   }
-  function drumHit(ctx, out, t, k, vel = 1) {
-    if (k === 'tom' || k === 'crash') {
-      // Share the transient and decay with the offline stem renderer.
-      const sr = ctx.sampleRate, buffer = ctx.createBuffer(1, Math.ceil(sr * (k === 'tom' ? .5 : 1.2)), sr);
-      const mono = buffer.getChannelData(0);
-      drumFast(mono, new Float32Array(mono.length), sr, 0, k, vel, 1);
-      const source = ctx.createBufferSource();
-      source.buffer = buffer; source.connect(out); source.start(t);
-      return;
-    }
+  function drumHit(ctx,out,t,k,vel=1){
     if(!(vel>0))return;
-    const g = ctx.createGain(); g.connect(out);
-    if (k === 'kick') { const o = ctx.createOscillator(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12); g.gain.setValueAtTime(0.9 * vel, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(g); o.start(t); o.stop(t + 0.4); return; }
-    if (k === 'click' || k === 'clickHi') { const o = ctx.createOscillator(); o.frequency.value = k === 'clickHi' ? 1760 : 1320; g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06); o.connect(g); o.start(t); o.stop(t + 0.08); return; }
-    const len = Math.round(ctx.sampleRate * 0.3), nb = ctx.createBuffer(1, len, ctx.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const s = ctx.createBufferSource(); s.buffer = nb; const f = ctx.createBiquadFilter();
-    if (k === 'hat') { f.type = 'highpass'; f.frequency.value = 7000; g.gain.setValueAtTime(0.18 * vel, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); }
-    else if (k === 'rim') { f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 3; g.gain.setValueAtTime(0.4 * vel, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08); }
-    else { f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.7; g.gain.setValueAtTime(0.5 * vel, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18); const o = ctx.createOscillator(); o.frequency.value = 190; const og = ctx.createGain(); og.gain.setValueAtTime(0.3 * vel, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.1); o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.12); }
-    s.connect(f); f.connect(g); s.start(t); s.stop(t + 0.3);
+    const sr=ctx.sampleRate, seconds=k==='crash'?1.2:k==='hat' ? .12:k==='kick'||k==='tom' ? .5:.31;
+    const b=ctx.createBuffer(1,Math.ceil(sr*seconds),sr), mono=b.getChannelData(0);
+    drumFast(mono,new Float32Array(mono.length),sr,0,k,vel,1,t);
+    const src=ctx.createBufferSource();src.buffer=b;src.connect(out);src.start(t);
   }
-
   async function renderAccomp(A, opts, onp) {
     const SR = 44100, ctx = new OfflineAudioContext(2, Math.ceil(A.dur * SR), SR);
     const insts = [...new Set(A.ev.map(e => e.inst))];
@@ -626,7 +630,7 @@ const Synth = (() => {
     for (const k of insts) { const g = ctx.createGain(); g.gain.value = (GAIN[k] || 0.9) * (opts.vol?.[k] ?? 1); const p = ctx.createStereoPanner(); p.pan.value = PAN[k] ?? 0; g.connect(p); p.connect(master); p.connect(rv); busses[k] = g; }
     let i = 0;
     for (const e of A.ev) {
-      const { buf, rate } = await sample(cache[e.inst], e.p, ctx);
+      const { buf, rate } = await sample(cache[e.inst], e.p, ctx, e);
       const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
       const loop=sustainLoop(e.inst,cache[e.inst],buf,rate,e.d);
       if(loop){s.loop=true;s.loopStart=loop.start/buf.sampleRate;s.loopEnd=loop.end/buf.sampleRate;}
@@ -648,11 +652,39 @@ const Synth = (() => {
     const a0 = 1 + a; return [b0 / a0, b1 / a0, b2 / a0, (-2 * c) / a0, (1 - a) / a0];
   }
   const expEnv = (v0, v1, t, T) => t >= T ? v1 : v0 * Math.pow(v1 / v0, t / T);
-  function drumFast(L, R, sr, t, k, vel, gain) {
+  function drumFast(L, R, sr, t, k, vel, gain, stamp=t) {
     if(!(vel>0)||!gain)return;
     const i0 = Math.round(t * sr); if (i0 >= L.length) return;
     const put = (i, v) => { const j = i0 + i; if (j >= 0 && j < L.length) { L[j] += v * gain; R[j] += v * gain; } };
-    if (k === 'kick') { let ph = 0; const n = Math.round(0.4 * sr); for (let i = 0; i < n; i++) { const tt = i / sr, f = tt < 0.12 ? 120 * Math.pow(42 / 120, tt / 0.12) : 42; ph += 2 * Math.PI * f / sr; put(i, Math.sin(ph) * expEnv(0.9 * vel, 0.001, tt, 0.35)); } return; }
+    let seed=(Math.round(stamp*sr)^0x357fa31^k.charCodeAt(0))>>>0;
+    const noise=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2147483648-1);
+    if(k==='kick'||k==='snare'||k==='hat'){
+      const kick=k==='kick',snare=k==='snare';
+      const n=Math.round((kick ? .48:snare ? .30:.115)*sr);
+      let phase=0,lp=0,body=0;
+      const detune=1+.012*noise(), hard=Math.min(1,vel);
+      for(let i=0;i<n;i++){
+        const sec=i/sr,x=noise();
+        lp+=.54*(x-lp);body+=.105*(x-body);
+        let y;
+        if(kick){
+          phase+=2*Math.PI*(49+102*Math.exp(-sec/.016)+35*Math.exp(-sec/.003))/sr;
+          y=.77*Math.sin(phase)*Math.exp(-sec/.084)+.14*Math.sin(2*phase)*Math.exp(-sec/.04)
+            +(.25+.36*hard)*(lp-body)*Math.exp(-sec/.007);
+        }else if(snare){
+          phase+=2*Math.PI*detune*(181+46*Math.exp(-sec/.014))/sr;
+          y=(.32*Math.sin(phase)+.14*Math.sin(phase*1.72))*Math.exp(-sec/.041)
+            +(.67*lp-.67*body+.17*(x-lp))*Math.exp(-sec/.055)
+            +.22*hard*x*Math.exp(-sec/.005);
+        }else{
+          phase+=2*Math.PI*detune*6150/sr;
+          y=(.137*(x-lp)+.033*(Math.sin(phase)+Math.sin(phase*1.382)+Math.sin(phase*1.89)))
+            *Math.exp(-sec/(.013+.008*hard));
+        }
+        put(i,y*vel*Math.min(1,sec/.00065,(n-i)/64));
+      }
+      return;
+    }
     if (k === 'click' || k === 'clickHi') { const f = k === 'clickHi' ? 1760 : 1320, n = Math.round(0.08 * sr); for (let i = 0; i < n; i++) { const tt = i / sr; put(i, Math.sin(2 * Math.PI * f * tt) * expEnv(0.5, 0.001, tt, 0.06)); } return; }
     if (k === 'tom') {
       let phase = 0;
@@ -665,12 +697,10 @@ const Synth = (() => {
     }
     let co, g0, T;
     if (k === 'crash') { co = biquad('highpass', Math.min(4600, sr * .4), .8, sr); g0 = .24 * vel; T = 1.05; }
-    else if (k === 'hat') { co = biquad('highpass', 7000, 1, sr); g0 = 0.18 * vel; T = 0.05; }
     else if (k === 'rim') { co = biquad('bandpass', 1800, 3, sr); g0 = 0.4 * vel; T = 0.08; }
     else { co = biquad('bandpass', 1500, 0.7, sr); g0 = 0.5 * vel; T = 0.18; }
     const n = Math.round(Math.min(k === 'crash' ? 1.2 : 0.3, T * 1.6) * sr); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-    for (let i = 0; i < n; i++) { const x = Math.random() * 2 - 1, y = co[0] * x + co[1] * x1 + co[2] * x2 - co[3] * y1 - co[4] * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; put(i, y * expEnv(g0, 0.001, i / sr, T)); }
-    if (k === 'snare') { const m = Math.round(0.12 * sr); for (let i = 0; i < m; i++) { const tt = i / sr; put(i, Math.sin(2 * Math.PI * 190 * tt) * expEnv(0.3 * vel, 0.001, tt, 0.1)); } }
+    for (let i = 0; i < n; i++) { const x = noise(), y = co[0] * x + co[1] * x1 + co[2] * x2 - co[3] * y1 - co[4] * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; put(i, y * expEnv(g0, 0.001, i / sr, T)); }
   }
   // Check actual attacks, not rests, count-in or the reverb tail.
   function checkPlayback(buf,A,opts){
@@ -738,7 +768,7 @@ const Synth = (() => {
     const L = new Float32Array(N), R = new Float32Array(N);
     let i = 0;
     for (const e of A.ev) {
-      const { buf, rate } = await sample(cache[e.inst], e.p, dctx);
+      const { buf, rate } = await sample(cache[e.inst], e.p, dctx, e);
       const ch0 = buf.getChannelData(0), ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
       const bus = (GAIN[e.inst] || 0.9) * (opts.vol?.[e.inst] ?? 1), th = ((opts.dry ? 0 : (PAN[e.inst] ?? 0)) + 1) * Math.PI / 4;
       const vel = (noteVelocity(e.v) / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' || e.inst === 'wind' ? 0.5 : 0.25;
