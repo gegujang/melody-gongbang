@@ -61,21 +61,28 @@ async function chunked(L,R,infer,progress){
 }
 self.onmessage=async e=>{
   if(e.data.type!=='separate')return;
-  let session=null;
+  let session=null,stage='모델 읽기';
+  const safe=e.data.safe===true;
   try{
     const {L,R}=e.data;
     if(!(L instanceof Float32Array)||!(R instanceof Float32Array)||L.length!==R.length||!L.length||L.length>MAX)throw Error('6분 이하의 오디오를 선택하세요.');
     const progress=(text,fraction)=>self.postMessage({type:'progress',text,fraction});
-    const bytes=await getModel((s,f)=>progress(s,.35*f));
-    progress('6스템 AI 모델 초기화 중 (CPU)',.36);
-    const ort=await import(ORT+'ort.min.mjs');
-    ort.env.wasm.wasmPaths=ORT;ort.env.wasm.numThreads=self.crossOriginIsolated?Math.min(4,navigator.hardwareConcurrency||2):1;
-    session=await ort.InferenceSession.create(bytes,{executionProviders:['wasm'],graphOptimizationLevel:'all'});
+    let bytes=await getModel((s,f)=>progress(s,.35*f));
+    stage='실행 엔진 로딩';
+    progress(safe?'6스템 호환 모드로 다시 시작 중':'6스템 실행 엔진 준비 중',.36);
+    const ort=await import(ORT+(safe?'ort.wasm.min.mjs':'ort.min.mjs'));
+    ort.env.wasm.wasmPaths=ORT;ort.env.wasm.proxy=false;ort.env.wasm.numThreads=!safe&&self.crossOriginIsolated?Math.min(4,navigator.hardwareConcurrency||2):1;
+    stage='모델 초기화';
+    progress(safe?'6스템 모델 초기화 중 (단일 스레드)':'6스템 모델 초기화 중 (CPU)',.38);
+    session=await ort.InferenceSession.create(bytes,{executionProviders:['wasm'],
+      ...(safe?{graphOptimizationLevel:'disabled',enableCpuMemArena:false,enableMemPattern:false,executionMode:'sequential'}:{graphOptimizationLevel:'all'})});
+    bytes=null;
+    stage='첫 구간 분석';
     const rows=await chunked(L,R,async input=>{
       const tensor=new ort.Tensor('float32',input,[1,2,SEG]);
       try{const out=await session.run({mix:tensor});return out.stems;}finally{tensor.dispose?.();}
-    },(f,i,n)=>progress('6스템 분리 중 · '+i+'/'+n,.4+.6*f));
+    },(f,i,n)=>{stage='구간 분석';progress('6스템 분리 중 · '+i+'/'+n,.4+.6*f);});
     const transfer=rows.flatMap(r=>[r.L.buffer,r.R.buffer]);self.postMessage({type:'done',rows},transfer);
-  }catch(e){self.postMessage({type:'error',message:e.message||String(e)});}
+  }catch(e){self.postMessage({type:'error',stage,retry:!safe&&['실행 엔진 로딩','모델 초기화','첫 구간 분석'].includes(stage),message:e.message||String(e)});}
   finally{try{await session?.release();}catch{}}
 };
