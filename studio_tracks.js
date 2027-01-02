@@ -444,7 +444,33 @@ const StemMidi=(()=>{
       }
       const selected=new Map(chosen.sort((a,b)=>b.m-a.m).slice(0,6).map(q=>[q.p,q.m/Math.max(.001,peak)]));
       for(const [p,v] of active)if(!selected.has(p)){close(p,v,time);active.delete(p);}
-      for(const [p,level] of selected){const v=active.get(p);if(v){v.frames++;v.level=Math.max(v.level,level);}else active.set(p,{on:time,frames:1,level});}
+      for(const [p,level] of selected){
+        const v=active.get(p);
+        const strength=level*peak;
+        // Confirm an attack in the waveform after a dip in this specific pitch.
+        if(v&&v.frames>=5&&v.low<v.high*.45&&strength>v.low*1.55&&
+           (kindName==='piano'||kindName==='guitar')){
+          let best=6,attack=-1;
+          for(let j=center-hop/2;j<center+hop&&j+192<x.length;j+=48){
+            let before=0,after=0;
+            for(let k=0;k<192;k++){before+=x[j-k-1]**2;after+=x[j+k]**2;}
+            const ratio=after/(before+.0001);
+            if(after>.008&&ratio>best){best=ratio;attack=j;}
+          }
+          if(attack>=0){
+            const onset=attack/SR;
+            close(p,v,onset);
+            active.set(p,{on:onset,frames:1,level,high:strength,low:strength});
+            continue;
+          }
+        }
+        if(!v)active.set(p,{on:time,frames:1,level,high:strength,low:strength});
+        else{
+          v.frames++;v.level=Math.max(v.level,level);
+          if(strength>=v.high)v.high=v.low=strength;
+          else v.low=Math.min(v.low,strength);
+        }
+      }
     }
     for(const [p,v]of active)close(p,v,duration);
     onp(1);return notes.sort((a,b)=>a.on-b.on||a.pitch-b.pitch);
