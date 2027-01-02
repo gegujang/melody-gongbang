@@ -377,11 +377,28 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
   </div>
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
+    <section class="stembox">
+      <h3>원곡에 맞춰 편곡하기 · 선택</h3>
+      <p class="hint">악보와 전주·반복·엔딩 순서가 같은 음원을 넣어 주세요. 전체 길이에 맞춰 연주를 배치합니다. 6분 이내 · 첫 분석 시 모델 약 136MB · 기기에서 처리</p>
+      <div class="row">
+        <label>원곡 음원 <input id="refAudio" type="file" accept="audio/*"></label>
+        <label>가사 파일 <input id="refText" type="file" accept=".txt,.lrc"></label>
+      </div>
+      <textarea id="refLyrics" rows="3" style="width:100%;box-sizing:border-box" placeholder="가이드 보컬용 가사 · 직접 입력하거나 악보 가사를 수정하세요. LRC 시간 표시는 제외됩니다."></textarea>
+      <label class="chk"><input type="checkbox" id="refRights"> 음원과 분리 모델 사용 권한을 확인했습니다.</label>
+      <div class="row">
+        <button type="button" id="refRun">원곡 악기와 연주 분석</button>
+        <button type="button" id="refStop" disabled>중단</button>
+        <label><input id="refUse" type="checkbox" disabled> 원곡 연주 적용</label>
+        <label><input id="refChord" type="checkbox"> 추정한 음을 악보 코드에 맞추기</label>
+      </div>
+      <p class="hint" role="status" id="refStatus"></p>
+    </section>
     <h3>1. 반주</h3>
     <div class="row">
       <div class="field"><span>스타일</span><select id="o4style"></select></div>
       <div class="field"><span>키 <b id="v4k">원키</b></span><input type="range" id="o4k" min="-6" max="6" step="1" value="0"></div>
-      <div class="field"><span>빠르기 <b id="v4t">100</b>% (<b id="v4bpm"></b> BPM)</span><input type="range" id="o4t" min="70" max="130" step="5" value="100"></div>
+      <div class="field"><span>빠르기 <b id="v4t">100</b>% (<b id="v4bpm"></b> BPM)</span><input type="range" id="o4t" min="70" max="130" step="1" value="100"></div>
       <div class="field"><span>멜로디 악기</span><select id="o4melinst"><option value="flute">플루트</option><option value="piano">피아노</option><option value="epiano">일렉 피아노</option><option value="guitar">어쿠스틱 기타</option><option value="eguitar">일렉기타</option><option value="wind">윈드(색소폰)</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
       <div class="field"><span>악보 반주 솔로 악기</span><select id="o4solo"><option value="none">사용 안 함</option><option value="wind">윈드(색소폰)</option><option value="eguitar">일렉기타</option><option value="piano">피아노</option><option value="guitar">어쿠스틱 기타</option><option value="flute">플루트</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
       <label class="chk"><input type="checkbox" id="o4adlib" checked>멜로디 쉼표에 애드립 넣기</label>
@@ -540,12 +557,12 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 <script src="score.js?v=20270102names1"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
-<script src="synth.js?v=2026122201"></script>
+<script src="synth.js?v=20270102ref1"></script>
 <script src="sep.js?v=2027010120"></script>
 <script src="annie_editor.js"></script>
-<script src="studio_tracks.js?v=20270102compare2"></script>
+<script src="studio_tracks.js?v=20270102ref1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102names1"></script>
+<script src="app.js?v=20270102ref1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=2026122201"></script><!-- home-end -->
 </body></html>
