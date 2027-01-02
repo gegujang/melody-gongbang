@@ -1590,8 +1590,8 @@ const App = (() => {
       else box.checked=control.checked;
     }
   }
-  function showRef4(ref){
-    ref.routes={};
+  function showRef4(ref,restoring=false){
+    ref.routes={...ref.routes};
     const panel=$('refParts');
     if(!panel)return;
     const list=$('refRows');
@@ -1599,11 +1599,11 @@ const App = (() => {
     for(const [k,[label,...choices]] of Object.entries(refChoices4)){
       const notes=ref.tracks[k];
       if(!notes?.length)continue;
-      ref.routes[k]=choices[0];
+      ref.routes[k]??=choices[0];
       const row=document.createElement('div'), name=document.createElement('label');
       row.className='row';
       const box=document.createElement('input');
-      box.type='checkbox';box.id='refInclude_'+k;box.checked=true;
+      box.type='checkbox';box.id='refInclude_'+k;box.checked=restoring?refControl4(ref.routes[k]).checked:true;
       name.append(box,' '+label+' · '+notes.length+(k==='drums'?'타':'음'));
       name.style.minWidth='12em';
       box.onchange=()=>{
@@ -1615,6 +1615,7 @@ const App = (() => {
         const select=document.createElement('select');
         select.setAttribute('aria-label',label+' 연주 음색');
         for(const id of choices)select.add(new Option(Synth.INSTR[id].label,id));
+        select.value=ref.routes[k];
         select.onchange=()=>{
           refControl4(ref.routes[k]).checked=false;
           ref.routes[k]=select.value;
@@ -1632,7 +1633,7 @@ const App = (() => {
     if($('refParts')){$('refParts').hidden=true;$('refRows').replaceChildren();}
     refJob4?.abort();refJob4=null;
     if(state.t4)state.t4.reference=null;
-    $('refUse').checked=$('refRights').checked=false;
+    $('refChord').checked=$('refUse').checked=$('refRights').checked=false;
     $('refUse').disabled=$('refStop').disabled=true;
     $('refRun').disabled=false;
     $('refStatus').textContent='';
@@ -2209,7 +2210,7 @@ const App = (() => {
       const S=state.t4;
       try{
         if(!S?.A)throw new Error('먼저 반주를 만들어 주세요.');
-        const data=StudioTracks.serialize({title:S.title,lyrics:$('o4lyr').value,score:S.sc,arrangement:S.A,options:S.opts,mixer:t4Mixer.snapshot()});
+        const data=StudioTracks.serialize({title:S.title,lyrics:$('o4lyr').value,score:S.sc,arrangement:S.A,options:S.opts,reference:S.savedReference,mixer:t4Mixer.snapshot()});
         saveFile(new Blob([data],{type:'application/json'}),safeName(S.title)+'.mgproject.json','fb4',{text:data});
         progDone('p4','프로젝트 저장 완료 — 악보·편곡·편집·믹서 설정 포함. 녹음 파일은 별도 저장하세요.');
       }catch(e){showError('p4',e);}
@@ -2219,6 +2220,17 @@ const App = (() => {
       setScore4(p.score,p.title);const S=state.t4;
       restoreOpts(p.options);S.opts=p.options;S.A=p.arrangement;S.edited=true;
       $('o4lyr').value=p.lyrics;lyrUpdate();
+      if(p.reference){
+        S.savedReference=p.reference;
+        S.reference={...p.reference};
+        $('refUse').disabled=false;
+        $('refUse').checked=p.reference.enabled;
+        $('refChord').checked=p.reference.followChords;
+        showRef4(S.reference,true);
+        $('refStatus').textContent='저장된 원곡 분석을 복원했습니다. 음원 없이 악기를 변경할 수 있습니다.';
+        const panel=$('o4inst').closest('details');
+        if(panel)panel.open=true;
+      }
       t4Mixer.reset(StudioTracks.trackIds(S.A));t4Mixer.restore(p.mixer);editor.reset();enableExports(S);
       await renderCurrent(S);
     }
@@ -2248,7 +2260,7 @@ const App = (() => {
     flushAutosave4=()=>{
       clearTimeout(autoTimer);const S=state.t4;if(!enabled.checked||!S?.A)return autoQueue;
       let data;
-      try{data=StudioTracks.serialize({title:S.title,lyrics:$('o4lyr').value,score:S.sc,arrangement:S.A,options:S.opts,mixer:t4Mixer.snapshot()});}
+      try{data=StudioTracks.serialize({title:S.title,lyrics:$('o4lyr').value,score:S.sc,arrangement:S.A,options:S.opts,reference:S.savedReference,mixer:t4Mixer.snapshot()});}
       catch(e){autoStatus.textContent='자동저장할 수 없어요. 수동 프로젝트 저장을 확인하세요: '+e.message;return autoQueue;}
       const id=S.draftId||(S.draftId=draftId()),rev=saveRev;
       autoQueue=autoQueue.then(async()=>{
@@ -2329,7 +2341,11 @@ const App = (() => {
       try{
         if(S.edited&&!window.confirm('자동 반주를 새로 만들면 현재 트랙 편집이 사라집니다. 계속할까요?'))return;
         if(player4){player4.stop();player4=null;}
-        S.opts=opts4();S.A=Synth.arrange(taggedScore4(S.sc,$('o4lyr').value),S.opts,$('refUse')?.checked&&S.reference?{...S.reference,followChords:$('refChord').checked}:null);S.acc=null;S.guide=null;S.final=null;S.edited=false;
+        const nextOpts=opts4();
+        const saved=S.reference?{duration:S.reference.duration,tracks:S.reference.tracks,routes:{...S.reference.routes},
+          enabled:$('refUse').checked,followChords:$('refChord').checked}:null;
+        const next=Synth.arrange(taggedScore4(S.sc,$('o4lyr').value),nextOpts,saved?.enabled?saved:null);
+        S.opts=nextOpts;S.A=next;S.savedReference=saved;S.acc=null;S.guide=null;S.final=null;S.edited=false;
         $('b4guideplay').disabled=true;$('r4b').style.display='none';$('b4stemFiles').innerHTML='';
         t4Mixer.reset(StudioTracks.trackIds(S.A));editor.reset();
         await renderCurrent(S);
