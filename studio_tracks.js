@@ -530,6 +530,11 @@ const StemMidi=(()=>{
     if(hash!==SIX_SHA)throw Error('6스템 모델 무결성 확인 실패');
     const cache=await caches.open('melody-gongbang-models-v1');await cache.put(SIX_URL,new Response(bytes));return true;
   }
+  function firstSixWindow(buf){
+    const length=Math.min(343980,buf.length);
+    return {length,sampleRate:buf.sampleRate,duration:length/buf.sampleRate,
+      numberOfChannels:buf.numberOfChannels,getChannelData:i=>buf.getChannelData(i).subarray(0,length)};
+  }
   async function sixSeparate(buf,signal,notify){
     try{return await runSix(buf,signal,notify,false);}
     catch(e){
@@ -537,7 +542,11 @@ const StemMidi=(()=>{
       if(!e.retry)throw e;
       // An aborted WASM runtime cannot be reused. Start in a fresh worker.
       notify('6스템 호환 모드로 한 번 더 시도합니다',.35);
-      return runSix(buf,signal,notify,true);
+      try{return await runSix(buf,signal,notify,true);}
+      catch(second){
+        check(signal);
+        throw Error('기본 모드 · '+e.message+' / 재시도 · '+second.message);
+      }
     }
   }
   function runSix(buf,signal,notify,safe){
@@ -575,7 +584,7 @@ const StemMidi=(()=>{
       '<label>전체 음원 (선택)<input data-source type="file" accept="audio/*,.wav,.mp3,.m4a,.flac"></label>'+
       (pc?'<p>파일을 선택하지 않으면 현재 보관함의 선택곡을 사용합니다.</p><div class="row"><label>Applio 포트<input data-port type="number" min="1024" max="65535" value="3000"></label><button type="button" data-load>설치된 다중 스템 모델 조회</button><label>분리 모델<select data-model><option value="">모델 조회 필요</option></select></label></div><small>Applio Desktop에 미리 설치된 3개 이상 악기 스템 모델과 PC 저장 키가 필요합니다. MDX-NET Main 같은 2스템 모델은 대상이 아닙니다.</small>':
       '<label>분리 방식<select data-web-model><option value="six" selected>6스템 · 보컬 / 드럼 / 베이스 / 기타 / 피아노 / 기타 악기 (시험판)</option><option value="two">2스템 · 보컬 / 반주 (빠른 방식)</option></select></label><small>6스템은 약 136MB 모델, CPU 처리, 최대 6분입니다. 피아노와 기타는 음원별로 누음이 있을 수 있습니다. 모델: HT-Demucs 6s · StemSplitio ONNX 변환. 모델 이용 조건 확인 후 사용하세요. 상업용 사용은 라이선스 확인이 필요합니다.</small><p data-cache-state role="status"></p><details data-register><summary>모델 다운로드 실패 시 · 직접 등록</summary><p><a data-model-link href="'+SIX_URL+'" target="_blank" rel="noopener noreferrer">6스템 모델 내려받기 (약 136MB)</a></p><label>받은 ONNX 모델 파일<input data-model-file type="file" accept=".onnx"></label><button type="button" data-install>모델 직접 등록</button><small>선택한 분리 방식에 맞는 검증된 모델만 저장됩니다. 원본 음원은 외부로 전송하지 않습니다.</small></details>')+
-      '<div class="row"><button type="button" data-auto>분리 후 MIDI 일괄 변환</button><button type="button" data-split>음원만 분리</button></div></section><section data-step="drum" hidden><h3>드럼 세부 트랙</h3><label>드럼 전체 WAV/MP3<input data-kit type="file" accept="audio/*,.wav,.mp3"></label>'+(pc?'<div class="row"><button type="button" data-kit-load>PC 드럼 모델 조회</button><select data-kit-model aria-label="드럼 분리 모델"></select><button type="button" data-kit-ai>5파트 WAV 분리 및 MIDI 변환</button></div><small>Applio에 다섯 드럼 파트를 각각 출력하는 모델이 설치되어 있어야 합니다. 분리 탭의 포트를 사용합니다.</small>':'')+'<button type="button" data-kit-run>드럼 한 파일에서 5파트 MIDI 추정</button><p>파일을 비우면 직전 분리 결과의 드럼을 사용합니다. 타격 주파수와 잔향을 분석하므로 겹친 소리나 열린 하이햇은 잘못 구분될 수 있습니다. 음원은 원본 드럼으로 저장됩니다.</p><h4>파트별 음원이 있는 경우</h4><p>킥 · 스네어 · 하이햇 · 탐 · 심벌을 각각 이미 분리한 WAV/MP3로 가져올 수 있습니다. 5스템 AI 모델은 별도 검증 중입니다. 주파수 필터만으로 악기별 WAV를 분리했다고 표시하지 않습니다.</p><div data-drum-inputs></div><button type="button" data-drum-midi>드럼 파트 MIDI 변환</button></section><section data-step="midi" hidden><button type="button" data-resume disabled>분리 결과 MIDI 변환</button>'+
+      '<div class="row"><button type="button" data-auto>분리 후 MIDI 일괄 변환</button><button type="button" data-split>음원만 분리</button>'+(pc?'':'<button type="button" data-probe-six>첫 7.8초 분리 테스트</button>')+'</div></section><section data-step="drum" hidden><h3>드럼 세부 트랙</h3><label>드럼 전체 WAV/MP3<input data-kit type="file" accept="audio/*,.wav,.mp3"></label>'+(pc?'<div class="row"><button type="button" data-kit-load>PC 드럼 모델 조회</button><select data-kit-model aria-label="드럼 분리 모델"></select><button type="button" data-kit-ai>5파트 WAV 분리 및 MIDI 변환</button></div><small>Applio에 다섯 드럼 파트를 각각 출력하는 모델이 설치되어 있어야 합니다. 분리 탭의 포트를 사용합니다.</small>':'')+'<button type="button" data-kit-run>드럼 한 파일에서 5파트 MIDI 추정</button><p>파일을 비우면 직전 분리 결과의 드럼을 사용합니다. 타격 주파수와 잔향을 분석하므로 겹친 소리나 열린 하이햇은 잘못 구분될 수 있습니다. 음원은 원본 드럼으로 저장됩니다.</p><h4>파트별 음원이 있는 경우</h4><p>킥 · 스네어 · 하이햇 · 탐 · 심벌을 각각 이미 분리한 WAV/MP3로 가져올 수 있습니다. 5스템 AI 모델은 별도 검증 중입니다. 주파수 필터만으로 악기별 WAV를 분리했다고 표시하지 않습니다.</p><div data-drum-inputs></div><button type="button" data-drum-midi>드럼 파트 MIDI 변환</button></section><section data-step="midi" hidden><button type="button" data-resume disabled>분리 결과 MIDI 변환</button>'+
       '<label>이미 분리된 음원 여러 개 (같은 시작점, 선택)<input data-stems type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.flac"></label><div data-assign></div><button type="button" data-manual>선택한 스템 MIDI 일괄 변환</button></section><section data-step="result" hidden><p>완료된 음원과 MIDI를 아래에서 저장하세요.</p></section><label><input type="checkbox" data-vocal-midi '+(pc?'checked':'')+'> 보컬도 MIDI로 변환</label><label>공통 BPM (비우면 추정)<input data-bpm type="number" min="20" max="300" step=".1" placeholder="자동"></label>'+
       '<label>MIDI 출력 방식 <select data-midi-style><option value="clean" selected>깔끔한 MIDI형 (기본)</option><option value="raw">원음 충실형</option></select></label><small>짧은 잔음과 중복음을 줄이고 연주 타이밍은 유지합니다. 분리 음원은 바뀌지 않습니다.</small>'+
       '<label><input data-consent type="checkbox"> 이 음원과 분리 모델의 사용 권한을 확인했습니다.</label>'+
@@ -755,7 +764,36 @@ const StemMidi=(()=>{
         box.textContent=cached?'모델 저장됨 · 실행 시 자동으로 확인합니다.':'저장된 모델 없음 · 분리 시작 시 자동 다운로드합니다.';
       }catch{box.textContent='브라우저의 모델 저장 상태를 확인할 수 없습니다.';}
     }
-    if(!pc){refreshCache();q('web-model').onchange=()=>{const six=q('web-model').value==='six';q('model-link').href=six?SIX_URL:Sep.MODEL.mirror;q('model-link').textContent=six?'6스템 모델 내려받기 (약 136MB)':'2스템 모델 내려받기 (약 67MB)';q('model-file').value='';refreshCache();};}
+    if(!pc)q('probe-six').onclick=async()=>{
+      if(controller)return;
+      if(!q('consent').checked){status('사용 권한을 먼저 확인하세요.');return;}
+      const file=input();
+      if(!file?.size||file.size>maxBytes){status('100MB 이하의 전체 음원을 선택하세요.');return;}
+      const c=controller=new AbortController();lock(true);q('progress').value=0;
+      let phase='음원 읽기',fallback=false;
+      try{
+        status('테스트용 음원 읽는 중');
+        const clip=firstSixWindow(await DSP.decodeFile(file));
+        check(c.signal);phase='6스템 분리';
+        const stems=await sixSeparate(clip,c.signal,(label,f)=>{
+          if(label.includes('호환 모드'))fallback=true;
+          status('테스트 · '+label);q('progress').value=f;
+        });
+        check(c.signal);
+        phase='WAV 확인';
+        for(const stem of stems){
+          const header=new DataView(await stem.blob.slice(0,44).arrayBuffer());
+          check(c.signal);
+          if(header.byteLength!==44||header.getUint32(0)!==0x52494646||header.getUint32(8)!==0x57415645||
+             header.getUint16(22,true)!==2||header.getUint32(24,true)!==44100||header.getUint32(40,true)!==clip.length*4)
+            throw Error(stem.label+' WAV 출력 형식 오류');
+        }
+        q('progress').value=1;
+        status('첫 '+clip.duration.toFixed(1)+'초 테스트 통과 · '+(fallback?'호환 모드':'기본 모드')+' · WAV 6개 확인. 전체 곡은 분리 버튼으로 실행하세요.');
+      }catch(e){status(c.signal.aborted?'테스트 중단':'테스트 실패 · '+phase+' · '+e.message);}
+      finally{controller=null;lock(false);refreshCache();}
+    };
+    if(!pc){refreshCache();q('web-model').onchange=()=>{const six=q('web-model').value==='six';q('probe-six').hidden=!six;q('model-link').href=six?SIX_URL:Sep.MODEL.mirror;q('model-link').textContent=six?'6스템 모델 내려받기 (약 136MB)':'2스템 모델 내려받기 (약 67MB)';q('model-file').value='';refreshCache();};}
     if(!pc)q('install').onclick=async()=>{
       if(controller)return;controller=new AbortController();lock(true);q('stop').disabled=true;
       try{status('모델 파일 확인 중');await (q('web-model').value==='six'?installSix(q('model-file').files[0]):Sep.installModel(q('model-file').files[0]));refreshCache();status('모델 등록 완료 · 분리 후 MIDI 일괄 변환을 다시 누르세요.');}
