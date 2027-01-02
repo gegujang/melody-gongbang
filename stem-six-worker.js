@@ -16,7 +16,7 @@ async function valid(bytes){
 }
 async function getModel(progress){
   let cache=null;try{cache=await caches.open(CACHE);}catch{}
-  if(cache)try{const hit=await cache.match(MODEL_URL);if(hit){const b=await hit.arrayBuffer();if(await valid(b)){progress('저장된 6스템 모델 사용',1);return b;}}}catch{}
+  if(cache)try{const hit=await cache.match(MODEL_URL);if(hit){const b=await hit.arrayBuffer();if(await valid(b)){progress('저장된 6스템 모델 사용',1);return b;}await cache.delete(MODEL_URL);}}catch{}
   let reason='';
   for(let trial=0;trial<2;trial++){
     try{
@@ -63,6 +63,13 @@ self.onmessage=async e=>{
   if(e.data.type!=='separate')return;
   let session=null,stage='모델 읽기';
   const safe=e.data.safe===true;
+  let detail='';
+  const originalError=console.error;
+  console.error=(...args)=>{
+    const line=args.filter(a=>typeof a==='string').join(' ').trim();
+    if(line&&!/^Aborted\(\)/.test(line))detail=line.slice(0,300);
+    originalError.apply(console,args);
+  };
   try{
     const {L,R}=e.data;
     if(!(L instanceof Float32Array)||!(R instanceof Float32Array)||L.length!==R.length||!L.length||L.length>MAX)throw Error('6분 이하의 오디오를 선택하세요.');
@@ -77,12 +84,17 @@ self.onmessage=async e=>{
     session=await ort.InferenceSession.create(bytes,{executionProviders:['wasm'],
       ...(safe?{graphOptimizationLevel:'disabled',enableCpuMemArena:false,enableMemPattern:false,executionMode:'sequential'}:{graphOptimizationLevel:'all'})});
     bytes=null;
-    stage='첫 구간 분석';
+    stage='출력 버퍼 준비';
+    progress('모델 초기화 완료 · 6스템 출력 메모리 준비',.39);
     const rows=await chunked(L,R,async input=>{
+      if(stage==='출력 버퍼 준비'){
+        stage='첫 구간 분석';
+        progress('첫 7.8초 구간 분석 중',.4);
+      }
       const tensor=new ort.Tensor('float32',input,[1,2,SEG]);
       try{const out=await session.run({mix:tensor});return out.stems;}finally{tensor.dispose?.();}
     },(f,i,n)=>{stage='구간 분석';progress('6스템 분리 중 · '+i+'/'+n,.4+.6*f);});
     const transfer=rows.flatMap(r=>[r.L.buffer,r.R.buffer]);self.postMessage({type:'done',rows},transfer);
-  }catch(e){self.postMessage({type:'error',stage,retry:!safe&&['실행 엔진 로딩','모델 초기화','첫 구간 분석'].includes(stage),message:e.message||String(e)});}
-  finally{try{await session?.release();}catch{}}
+  }catch(e){self.postMessage({type:'error',stage,retry:!safe&&['실행 엔진 로딩','모델 초기화','첫 구간 분석'].includes(stage),message:(e.message||String(e))+(detail?' · '+detail:'')});}
+  finally{console.error=originalError;try{await session?.release();}catch{}}
 };
