@@ -364,6 +364,7 @@ const Synth = (() => {
       const t = Math.max(countIn, time(q0) + dt), d = Math.min(dq * spq, time(limit) - t);
       if (d > 0) ev.push({ inst, t, d, p, ...(lead&&isGuitar(inst)?{lead:true}:{}), v: Math.max(1, Math.min(127, Math.round(vel + dv))) });
     };
+    const holdLead=/벤딩|비브라토|bend|vibrato/i.test(opts.sessionPrompt||'');
     const writtenLead=new Set();
     if(opts.instrumentalSolo){
       for(const n of sc.notes){
@@ -548,8 +549,9 @@ const Synth = (() => {
         if (opts.instrumentalSolo && !writtenLead.has(b) && (section === 'intro' || section === 'interlude')) {
           const tones = voice(c, 67), phrase = [0, 1, 2, 1];
           const index = phrase[beat % phrase.length] % tones.length;
-          add('eguitar', qq, beat % 4 === 3 ? 0.9 : 0.43, tones[index], 94, false,true);
-          if (beat % 4 !== 3) add('eguitar', qq + 0.5, 0.42, tones[(index + 1) % tones.length], 84, false,true);
+          const hold=holdLead&&beat===Math.ceil(barBeats)-1&&barBeats-beat>=.95;
+          add('eguitar',qq,hold?.97:beat%4===3?.9:.43,tones[index],94,false,true);
+          if(!hold&&beat%4!==3)add('eguitar',qq+.5,.42,tones[(index+1)%tones.length],84,false,true);
         }
         // 퍼커션 (봉고 + 셰이커)
         if (on('percussion')) {
@@ -766,19 +768,31 @@ const Synth = (() => {
     drumFast(mono,new Float32Array(mono.length),sr,0,k,vel,1,t);
     const src=ctx.createBufferSource();src.buffer=b;src.connect(out);src.start(t);
   }
-  function guitarTouches(events){
+  function guitarTouches(events,opts={}){
+    const cue=(opts.sessionPrompt||'').toLowerCase().replace(/\s+/g,'');
+    const bendOff=/벤딩(?:은|을)?(?:없이|제외|금지|빼)|(?:no|without)bend/.test(cue);
+    const bendOn=!bendOff&&/벤딩|bend/.test(cue);
+    const vibratoOff=/비브라토(?:는|를)?(?:없이|제외|금지|빼)|(?:no|without)vibrato/.test(cue);
+    const wide=/깊은비브라토|넓은비브라토|widevibrato/.test(cue);
     const touches=new Map(),last={};
     for(const e of events.filter(n=>isGuitar(n.inst)).sort((a,b)=>a.t-b.t)){
       const prev=last[e.inst],gap=prev?e.t-prev.t-prev.d:Infinity;
       const distance=prev?prev.p-e.p:0;
-      const linked=!!e.lead&&gap>=-.03&&gap<.065&&Math.abs(distance)<=4&&distance!==0;
+      const linked=!!e.lead&&!!prev?.guide===!!e.guide&&gap>=-.03&&gap<.065&&Math.abs(distance)<=4&&distance!==0;
       const electric=e.inst==='eguitar', strength=noteVelocity(e.v)/127;
       const cycle=Math.sin(e.p*1.53+e.t*16.17);
+      const expressive=electric&&e.lead&&!e.guide;
+      const sustained=expressive&&e.d>=.48;
+      // Approach the written pitch from below. Never bend rhythm chords or the score guide.
+      const bend=sustained&&!bendOff&&(!linked||bendOn&&distance<0)&&(bendOn||(!prev||gap>.18)&&e.v>=85);
+      const rise=Math.min(.21,e.d*.31);
       touches.set(e,{
+        bend:bend?(bendOn?100:35):0,rise,
+        delay:sustained?Math.min(.44,e.d*.42):.19,
         attack:linked ? .014:e.lead ? .002:.001,
         cutoff:(electric?2200:3200)+(linked?1400:7800)*strength*strength+340*cycle,
-        slide:linked?distance*(electric?13:6):strength*4,
-        depth:e.lead&&e.d>.34?(electric?14:5)*(1+.22*cycle):0,
+        slide:bend?0:linked?distance*(electric?13:6):strength*4,
+        depth:e.lead&&e.d>.34&&!(electric&&vibratoOff)?(electric?(expressive&&wide?29:14):5)*(1+.22*cycle):0,
         speed:5.1+.42*cycle,
         gain:linked ? .93:1+.035*cycle
       });
@@ -800,9 +814,11 @@ const Synth = (() => {
       let pos=0,smooth=0,step=rate;
       for(let i=0;i<len&&pos<buf.length-1;i++){
         if((i&31)===0){
-          const t=i/sr,age=Math.max(0,t-.19);
+          const t=i/sr,age=Math.max(0,t-touch.delay);
           const vib=touch.depth*Math.min(1,age/.17)*Math.sin(2*Math.PI*touch.speed*age+.15*Math.sin(13*age));
-          step=rate*2**((touch.slide*Math.exp(-t/.015)+vib)/1200);
+          const u=touch.bend?Math.min(1,t/touch.rise):1;
+          const bend=touch.bend*(1-u)*(1-u)*(1+2*u);
+          step=rate*2**((touch.slide*Math.exp(-t/.015)+vib-bend)/1200);
         }
         const j=Math.floor(pos),v=src[j]+(src[j+1]-src[j])*(pos-j);
         smooth+=alpha*(v-smooth);
@@ -824,7 +840,7 @@ const Synth = (() => {
     const GAIN = { piano: 1.05, epiano: 0.95, guitar: 0.9, eguitar: 0.95, strings: 0.65, bass: 1.25, wind: 0.9, flute: 0.9, accordion: 0.7, percussion: 0.85 };
     const busses = {};
     for (const k of insts) { const g = ctx.createGain(); g.gain.value = (GAIN[k] || 0.9) * (opts.vol?.[k] ?? 1); const p = ctx.createStereoPanner(); p.pan.value = PAN[k] ?? 0; g.connect(p); p.connect(master); p.connect(rv); busses[k] = g; }
-    const touches=guitarTouches(A.ev);
+    const touches=guitarTouches(A.ev,opts);
     let i = 0;
     for (const e of A.ev) {
       const { buf, rate } = await performanceSample(cache[e.inst],e,ctx,touches.get(e));
@@ -966,7 +982,7 @@ const Synth = (() => {
     const PAN = { piano: -0.15, epiano: -0.2, guitar: 0.32, eguitar: -0.35, strings: 0.0, bass: 0, wind: 0.18, flute: 0.1, accordion: -0.3, percussion: 0.28 };
     const GAIN = { piano: 1.05, epiano: 0.95, guitar: 0.9, eguitar: 0.95, strings: 0.65, bass: 1.25, wind: 0.9, flute: 0.9, accordion: 0.7, percussion: 0.85 };
     const L = new Float32Array(N), R = new Float32Array(N);
-    const touches=guitarTouches(A.ev);
+    const touches=guitarTouches(A.ev,opts);
     let i = 0;
     for (const e of A.ev) {
       const { buf, rate } = await performanceSample(cache[e.inst],e,dctx,touches.get(e));
