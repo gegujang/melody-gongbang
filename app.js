@@ -1812,7 +1812,7 @@ const App = (() => {
       name.style.minWidth='12em';
       box.onchange=()=>{
         refControl4(ref.routes[k]).checked=box.checked;
-        $('o4inst').onchange();
+        $('o4inst').onchange({target:refControl4(ref.routes[k])});
       };
       row.append(name);
       if(choices.length>1){
@@ -1987,16 +1987,84 @@ const App = (() => {
     $('refRateText').textContent=(rate>0?'+':'')+rate.toFixed(2)+'%';
   }
   let player4 = null;
+  // Each part shares the same count-in and time origin. Cache the rendered
+  // stereo part, not a second copy of every possible combination.
+  function partKeys4(A){
+    const parts=new Map();
+    for(const e of A.ev){
+      const key=e.guide?'guide:'+e.inst:e.inst;
+      if(!parts.has(key))parts.set(key,{id:e.inst,ev:[],drum:[],on:true});
+      parts.get(key).ev.push(e);
+    }
+    if(A.drum.length)parts.set('drums',{id:'drums',ev:[],drum:A.drum,on:true});
+    return parts;
+  }
+  async function renderPart4(A,opts,part,progress){
+    const stem={...A,ev:part.ev,drum:part.drum,clicks:[]};
+    if(part.ev[0]?.guide)delete stem.stemAudio;
+    const config={...opts,clicksInMix:false};
+    try{return await Synth.renderAccompFast(stem,config,progress);}
+    catch(error){
+      if(stem.stemAudio?.[part.id]||error instanceof RangeError)throw error;
+      return Synth.renderAccomp(stem,config,progress);
+    }
+  }
+  function addPart4(output,input,gain){
+    for(let c=0;c<2;c++){
+      const dst=output.getChannelData(c),src=input.getChannelData(Math.min(c,input.numberOfChannels-1));
+      const len=Math.min(src.length,dst.length);
+      for(let i=0;i<len;i++)dst[i]+=src[i]*gain;
+    }
+  }
+  async function prepareParts4(S,A,opts){
+    const parts=partKeys4(A),sr=44100;
+    const sum=new AudioBuffer({length:Math.ceil(A.dur*sr),sampleRate:sr,numberOfChannels:2});
+    let index=0;
+    for(const part of parts.values()){
+      if(S!==state.t4||S.A!==A)throw Error('작업이 변경되었습니다.');
+      part.buf=await renderPart4(A,opts,part,(msg,f)=>prog('p4',msg,.86*(index+f)/parts.size));
+      addPart4(sum,part.buf,1);index++;
+    }
+    // A single fixed trim prevents other instruments getting louder on mute.
+    const channels=[sum.getChannelData(0),sum.getChannelData(1)];
+    const loud=Mix.lufs(channels),peak=Mix.samplePeakDb(channels);
+    const trim=Mix.dB(Math.min(8,Number.isFinite(loud)?-14-loud:0,Number.isFinite(peak)?-1-peak:0));
+    for(const ch of channels)for(let j=0;j<ch.length;j++)ch[j]*=trim;
+    return {parts,trim,sum,A};
+  }
+  function liveParts4(ctx,bus,bank,offset,t0){
+    const nodes=new Map();
+    function update(key,initial=false){
+      const part=bank.parts.get(key);
+      if(!part||ctx.state==='closed')return;
+      const old=nodes.get(key);
+      if(old){
+        old.gain.setTargetAtTime(part.on?bank.trim:0,ctx.currentTime,.009);
+        return;
+      }
+      if(!part.on)return;
+      const start=Math.max(t0,ctx.currentTime+.008),pos=offset+start-t0;
+      if(pos>=part.buf.duration)return;
+      const src=ctx.createBufferSource(),gain=ctx.createGain();
+      src.buffer=part.buf;src.connect(gain);gain.connect(bus);
+      gain.gain.value=initial?bank.trim:0;
+      if(!initial)gain.gain.setTargetAtTime(bank.trim,start,.009);
+      src.start(start,pos);nodes.set(key,gain);
+    }
+    for(const key of bank.parts.keys())update(key,true);
+    return update;
+  }
   function playBuf(buf, btn, label, startAt = 0, fromScore = false) {
     $('mixOriginal')?.pause();
     if (player4) { const sameBtn = player4.btn === btn && startAt === 0 && !fromScore; player4.stop(); if (sameBtn) { player4 = null; return; } }
     const ctx = new AudioContext(), s = ctx.createBufferSource(), g = ctx.createGain(), comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -2; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = 0.002; comp.release.value = 0.08;
     g.gain.value = +($('o4mvol')?.value ?? 100) / 100;
+    const bank=btn.id==='b4accplay'&&state.t4?.bank?.sum===buf?state.t4.bank:null;
     s.buffer = buf;
     const soloGain=btn.id==='mixVoice'?ctx.createGain():null;
     if(soloGain){soloGain.gain.value=+$('refVocalVol').value/100;s.connect(soloGain);soloGain.connect(g);}
-    else s.connect(g);
+    else if(!bank)s.connect(g);
     g.connect(comp); comp.connect(ctx.destination);
     const A=state.t4?.A;
     const vocal=A?.previewVocal;
@@ -2019,6 +2087,7 @@ const App = (() => {
       vs.connect(voice);voice.connect(g);
       vs.start(t0+Math.max(0,A.countIn-offset),Math.max(0,offset-A.countIn));
     }
+    const switchPart=bank?liveParts4(ctx,g,bank,offset,t0):null;
     s.start(t0,offset);
 
     btn.textContent = '■ 멈춤';
@@ -2041,7 +2110,7 @@ const App = (() => {
       voice=ctx.createGain();voice.gain.value=$('refVocal').checked?+$('refVocalVol').value/100:0;
       vs.connect(voice);voice.connect(g);vs.start(now+Math.max(0,-pos),Math.max(0,pos));
     };
-    player4 = { stop, btn, setGain, setVocal, buf, label, joinVoice };
+    player4 = { stop, btn, setGain, setVocal, buf, label, joinVoice,bank,switchPart };
   }
   // ---------- ④ 악기별 트랙 믹서 · 이펙트(EQ·리버브·딜레이) · 마스터링 · WAV/MP3 엔진
   const t4Mixer = (() => {
@@ -2366,7 +2435,7 @@ const App = (() => {
       };
     }
 
-    return { reset, snapshot, restore, dryStem, renderMixMaster, initControls, state: stateMix, getTrack: id => stateMix.tracks.get(id) };
+    return { refresh:renderUI, reset, snapshot, restore, dryStem, renderMixMaster, initControls, state: stateMix, getTrack: id => stateMix.tracks.get(id) };
   })();
 
   function mixProfile4(x,H,sc){
@@ -2561,7 +2630,7 @@ const App = (() => {
     let rendering = false, exportingCubase = false;
     function enableExports(S) {
       vocalControls4(S?.A);
-      const ready=!!S?.A, tracks=ready&&StudioTracks.trackIds(S.A).length>0;
+      const ready=!!S?.A&&!S.bank?.pending.size, tracks=ready&&StudioTracks.trackIds(S.A).length>0;
       for(const id of exportButtons)$(id).disabled=!ready||(id!=='b4midi'&&id!=='b4projectSave'&&!tracks)||(id==='b4cubaseZip'&&exportingCubase);
       requestAutosave4();
     }
@@ -2574,7 +2643,7 @@ const App = (() => {
         return;
       }
       if(player4){player4.stop();player4=null;}
-      const had=!!S.A;S.A=null;S.mixArrangement=null;
+      const had=!!S.A;S.bank=null;S.A=null;S.mixArrangement=null;
       if($('mixMode')?.checked && S.mix?.voice)monitorMix(S);
       S.acc=null;S.guide=null;S.final=null;S.edited=false;
       $('b4accplay').disabled=true;$('b4guide').disabled=true;$('b4guideplay').disabled=true;$('b4rec').disabled=true;$('b4mix').disabled=true;$('r4b').style.display='none';
@@ -2585,7 +2654,108 @@ const App = (() => {
       if(!$('refUse')?.checked||!state.t4?.reference)styleChanged();
       syncRef4(true);invalidate();
     };
-    $('o4inst').onchange=()=>{syncMelody4();syncRef4();invalidate();};
+    function publishParts(S,bank){
+      const A=S.A;
+      const ev=[],drum=[];
+      for(const part of bank.parts.values())if(part.on){
+        for(const n of part.ev)ev.push(n);
+        for(const n of part.drum)drum.push(n);
+      }
+      A.ev=ev;A.drum=drum;
+      S.final=null;$('b4stemFiles').replaceChildren();
+      const old=t4Mixer.state.tracks;
+      for(const [id,t] of old)bank.settings.set(id,{...t,buf:null});
+      t4Mixer.reset(StudioTracks.trackIds(A));
+      for(const [id,t] of t4Mixer.state.tracks){
+        if(bank.settings.has(id))Object.assign(t,bank.settings.get(id));
+        const rows=[...bank.parts.values()].filter(x=>x.on&&x.id===id);
+        if(rows.length===1)t.buf=rows[0].buf;
+      }
+      t4Mixer.refresh();
+      enableExports(S);
+    }
+    function buildPart(S,key,config){
+      const guide=key.startsWith('guide:'),id=guide?key.slice(6):key;
+      const single={...config,inst:guide?{}:{[id]:true},drums:id==='drums',melodyGuide:guide,
+        soloInst:'none',adlib:false,instrumentalSolo:false};
+      const sc=taggedScore4(S.sc,$('o4lyr').value);
+      const ref=S.savedReference?.enabled?S.savedReference:null;
+      let part;
+      // Some styles have no written part for the requested instrument.
+      for(const style of new Set([single.style,'ballad','folkrock','rockballad','jazz','trot','poprock'])){
+        const candidate=Synth.arrange(sc,{...single,style},ref);
+        if(S.mixArrangement===S.A&&S.mix&&!guide)applyMix4(candidate,S.mix,S.sc,single,$('mixFollow')?.checked!==false);
+        part=partKeys4(candidate).get(key);
+        if(part)break;
+      }
+      if(!part)throw Error('이 악기로 연주할 음표가 없습니다.');
+      return part;
+    }
+    async function changePart(control){
+      const S=state.t4,bank=S?.bank;
+      if(!bank||S.A!==bank.A||!S.acc){if(!rendering)invalidate();return;}
+      const guide=control.id==='o4mel',id=guide?($('o4melinst').dataset.last||'flute'):
+        control.id==='o4drum'?'drums':control.dataset.inst;
+      const key=guide?'guide:'+id:id,enabled=control.checked;
+      if(guide){
+        for(const k of bank.versions.keys())if(k.startsWith('guide:')&&k!==key)bank.versions.set(k,bank.versions.get(k)+1);
+      }
+      const label=guide?'멜로디':id==='drums'?'드럼':Synth.INSTR[id]?.label||id;
+      const current=()=>state.t4===S&&S.A===bank.A&&S.bank===bank;
+      const version=(bank.versions.get(key)||0)+1;
+      bank.versions.set(key,version);
+      const status=$('arrNote');
+      try{
+        let part=bank.parts.get(key);
+        if(enabled&&!part){
+          status.textContent=label+' 소리 준비 중 · 다른 악기는 계속 연주됩니다.';
+          const config={...S.opts,melodyInst:guide?id:S.opts.melodyInst,vol:{...S.opts.vol,[id]:opts4().vol[id]??1}};
+          if(!bank.pending.has(key)){
+            const item=buildPart(S,key,config);
+            item.on=false;
+            const job=renderPart4(S.A,config,item,()=>{}).then(buf=>{
+              item.buf=buf;bank.parts.set(key,item);return item;
+            }).finally(()=>bank.pending.delete(key));
+            bank.pending.set(key,job);
+            for(const button of exportButtons)$(button).disabled=true;
+            job.then(()=>{},()=>{}).then(()=>{if(current()&&!bank.pending.size)enableExports(S);});
+          }
+          part=await bank.pending.get(key);
+          if(!current()||bank.versions.get(key)!==version)return;
+          S.opts.vol[id]=config.vol[id];
+        }
+        if(guide){
+          for(const [k,other] of bank.parts)if(k.startsWith('guide:')&&k!==key&&other.on){
+            other.on=false;addPart4(S.acc,other.buf,-bank.trim);
+            if(player4?.bank===bank)player4.switchPart(k);
+          }
+          S.opts.melodyGuide=enabled;S.opts.melodyInst=id;
+        }
+        else if(id==='drums')S.opts.drums=enabled;
+        else (S.opts.inst ||= {})[id]=enabled;
+        if(part&&enabled!==part.on){
+          part.on=enabled;
+          if(player4?.bank===bank)player4.switchPart(key);
+          addPart4(S.acc,part.buf,enabled?bank.trim:-bank.trim);
+          publishParts(S,bank);
+        }
+        if(player4?.btn?.id==='b4MixPlay'){
+          status.textContent='믹스·마스터 재생에는 다음 재생부터 적용됩니다. 실시간 변경은 편곡 듣기에서 가능합니다.';
+          return;
+        }
+        status.textContent=label+(enabled?' 연주 켬':' 연주 끔');
+      }catch(e){
+        if(!current()||bank.versions.get(key)!==version)return;
+        control.checked=!!bank.parts.get(key)?.on;syncMelody4();syncRef4();
+        status.textContent=label+' 변경 실패 · '+e.message;
+      }
+    }
+    $('o4inst').onchange=event=>{
+      syncMelody4();syncRef4();
+      const c=event?.target;
+      if(c?.type==='checkbox')changePart(c);
+      else invalidate();
+    };
       function linkVoice(S,voice){
       const A=S.A;
       if(!A)return;
@@ -2648,7 +2818,7 @@ const App = (() => {
     }
     $('o4melinst').onchange=()=>{
       $('o4mel').checked=$('o4melinst').value!=='none';
-      syncMelody4();invalidate();
+      syncMelody4();changePart($('o4mel'));
     };
     for(const id of ['o4solo','o4adlib','o4introSolo','o4synth'])$(id).onchange=invalidate;
     function restoreOpts(o) {
@@ -2961,18 +3131,23 @@ const App = (() => {
     async function renderCurrent(S) {
       if(rendering||!S?.A)return;
       const A=S.A,opts=S.opts,t0=performance.now();
+      $('o4inst').inert=true;$('o4melinst').disabled=true;
       rendering=true;$('b4acc').disabled=true;$('f4project').disabled=true;
       for(const id of exportButtons)$(id).disabled=true;
       $('b4accplay').disabled=true;$('b4rec').disabled=true;$('b4mix').disabled=true;$('b4guide').disabled=true;
       try {
-        let audio,engine;
-        try {audio=await Synth.renderAccompFast(A,opts,(l,f)=>prog('p4',l,f*.85));engine='fast';}
-        catch(e){if(A.stemAudio)throw e;log('fast render fail → old',e.message);audio=await Synth.renderAccomp(A,opts,(l,f)=>prog('p4',l,f*.85));engine='webaudio';}
-        const norm=await Mix.normalizeLimit(Mix.toStereo(audio,audio.length),-14,-1,f=>prog('p4','반주 음량 최적화 (−14 LUFS)',.85+.14*f));
+        S.bank=null;
+        const bank=await prepareParts4(S,A,opts);
         const clicks=await Synth.clickBuffer(A);
         if(state.t4!==S||S.A!==A)return;
-        const preview=Mix.arrToBuffer(norm,audio.sampleRate);
+        const preview=bank.sum,engine='parts';
         Synth.checkPlayback?.(preview,A,opts);
+        S.bank=Object.assign(bank,{pending:new Map(),versions:new Map(),settings:new Map()});
+        for(const [id,t] of t4Mixer.state.tracks){
+          const rows=[...bank.parts.values()].filter(x=>x.id===id);
+          if(rows.length===1)t.buf=rows[0].buf;
+        }
+        $('arrNote').textContent='편곡 듣기 중 악기를 체크하거나 해제하면 해당 파트만 바뀝니다.';
         S.acc=preview;S.clicks=clicks;S.accEngine=engine;
         S.scoreCtl?.setKeyTempo(opts.transpose,opts.tempoPct,A.countIn);
         const secs=((performance.now()-t0)/1000).toFixed(1);
@@ -2980,7 +3155,7 @@ const App = (() => {
         $('b4accplay').disabled=false;$('b4guide').disabled=false;$('b4rec').disabled=!micOK;$('b4mix').disabled=!(S.guide||S.take);
         T.results.accomp={engine,secs:+secs,dur:S.acc.duration,events:A.ev.length,drums:A.drum.length,style:opts.style,transpose:opts.transpose,tempoPct:opts.tempoPct};
       }catch(e){if(state.t4===S&&S.A===A){log('t4 acc error',e.stack||e.message);showError('p4',e);T.results.error4=e.message;}}
-      finally{rendering=false;$('b4acc').disabled=false;$('f4project').disabled=false;enableExports(state.t4);}
+      finally{$('o4inst').inert=false;$('o4melinst').disabled=false;rendering=false;$('b4acc').disabled=false;$('f4project').disabled=false;enableExports(state.t4);}
     }
     $('b4acc').onclick=async()=>{
       if($('mixMode')?.checked && state.t4?.mix && $('mixFile').files[0]!==state.t4.mix.file){
