@@ -1499,8 +1499,8 @@ const App = (() => {
     const xml4 = sc._xml || scToSimpleXml(sc, S.title);
     S.xml4 = xml4;
     renderScore4(sc, xml4, tSeek => {
-      if (player4 && player4.buf) playBuf(player4.buf, player4.btn, player4.label, tSeek);
-      else if (S.acc) playBuf(S.acc, $('b4accplay'), '▶ 편곡 듣기', tSeek);
+      if (player4 && player4.buf) playBuf(player4.buf, player4.btn, player4.label, tSeek, true);
+      else if (S.acc) playBuf(S.acc, $('b4accplay'), '▶ 편곡 듣기', tSeek, true);
     }).then(c => {
       if(state.t4!==S)return;
       S.scoreCtl=c;
@@ -1756,22 +1756,32 @@ const App = (() => {
     if(time<countIn)return time;
     return countIn+(time-countIn)*(1+ratePct/100)+leadMs/1000;
   }
+  function refAudioTime4(scoreTime,countIn,leadMs,ratePct){
+    if(scoreTime<countIn)return scoreTime;
+    const elapsed=(scoreTime-countIn-leadMs/1000)/(1+ratePct/100);
+    // Compensate for rounding at a bar boundary without seeking into the count-in.
+    return countIn+Math.max(0,elapsed+1e-9);
+  }
   function updateSyncLabels4(){
     const lead=+$('refLead').value,rate=+$('refRate').value;
     $('refLeadText').textContent=(lead>0?'+':'')+(lead/1000).toFixed(2)+'초';
     $('refRateText').textContent=(rate>0?'+':'')+rate.toFixed(2)+'%';
   }
   let player4 = null;
-  function playBuf(buf, btn, label, startAt = 0) {
-    if (player4) { const sameBtn = player4.btn === btn && startAt === 0; player4.stop(); if (sameBtn) { player4 = null; return; } }
+  function playBuf(buf, btn, label, startAt = 0, fromScore = false) {
+    if (player4) { const sameBtn = player4.btn === btn && startAt === 0 && !fromScore; player4.stop(); if (sameBtn) { player4 = null; return; } }
     const ctx = new AudioContext(), s = ctx.createBufferSource(), g = ctx.createGain(), comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -2; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = 0.002; comp.release.value = 0.08;
     g.gain.value = +($('o4mvol')?.value ?? 100) / 100;
     s.buffer = buf; s.connect(g); g.connect(comp); comp.connect(ctx.destination);
-    const offset = Math.max(0, Math.min(buf.duration - 0.05, startAt));
     const A=state.t4?.A;
     const vocal=A?.previewVocal;
     const monitor=vocal&&['b4accplay','tlPlay','b4MixPlay'].includes(btn.id);
+    // A timeline seek already supplies audio seconds. Only score clicks need the inverse.
+    if(fromScore&&monitor&&$('refLead')){
+      startAt=refAudioTime4(startAt,A.countIn,+$('refLead').value,+$('refRate').value);
+    }
+    const offset=Math.max(0,Math.min(buf.duration-.05,startAt));
     const voice=monitor?ctx.createGain():null;
     const setVocal=()=>{
       if(voice)voice.gain.setTargetAtTime($('refVocal').checked?+$('refVocalVol').value/100:0,ctx.currentTime,.015);
