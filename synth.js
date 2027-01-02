@@ -240,6 +240,23 @@ const Synth = (() => {
     jazz:    { label: '재즈 / 스윙',  inst: ['piano', 'bass', 'wind', 'percussion'], drums: 'soft' },
     bossa:   { label: '보사노바',     inst: ['guitar', 'epiano', 'bass', 'percussion'], drums: 'soft' },
   };
+  // Four beat cells per bar. Triplet cells keep shuffle timing independent of tempo.
+  // Bass R/F/O = root/fifth/octave. Keys and guitars use X accents, x taps, a picked tone.
+  const grooves = {
+    kballad: ['K-발라드', 'piano strings bass', 'R... .... F... ..O.', 'a.a. a.a. a.a. a..a', '.... ..x. .... ..x.', 'X... .... x... ....', '.... .... X... ....', 'x... ..x. x... ..x.'],
+    slowrock: ['슬로 록 · 12/8 느낌', 'piano eguitar strings bass', 'R.. ..F R.. ..O', 'X.. ..x X.. ..x', 'a.a a.a a.a a.a', 'X.. ..x X.. ...', '... X.. ... X..', 'Xxx Xxx Xxx Xxx'],
+    acoustic: ['어쿠스틱 포크 · 핑거피킹', 'guitar bass', 'R... F... R... F...', 'X... .... x... ....', 'a.a. aa.a a.a. a.aa', 'X... .... .... ....', '.... .... x... ....', '.... ..x. .... ..x.'],
+    citypop: ['시티팝', 'epiano eguitar bass strings', 'R..O ..F. R.O. .F..', 'X..x ..x. .x.. ..X.', '..x. .x.x ..x. .x..', 'X... ..x. X..x ....', '.... X... .... X...', 'x.X. x.X. x.X. xxx.'],
+    jazzpop: ['재즈 팝', 'epiano guitar bass', 'R.. F.. O.. ..F', 'X.. ..x .x. ..X', '..x x.. ..x x..', 'X.. ... x.. ..x', '... x.. ... X..', 'X.. X.x X.. X.x'],
+    shuffle: ['셔플 댄스', 'epiano eguitar bass', 'R.O R.F R.O F.O', '..X ..x ..X ..x', 'x.. ..x x.. ..x', 'X.. X.. X.. X..', '... X.. ... X..', 'x.X x.X x.X x.X'],
+    funk: ['펑키 그루브', 'epiano eguitar bass', 'R..O .F.. R.O. ..FO', 'X... .x.. ..X. ...x', '.x.X ..x. .xx. x..x', 'X..x .... X.x. ...x', '.... X..x .... X...', 'Xxxx XxXx Xxxx XxXx'],
+    gogo: ['70·80 고고', 'guitar eguitar bass', 'R.F. O.F. R.F. O.F.', 'X... ..x. X... ..x.', '..X. x.x. ..X. x.x.', 'X... ..x. X... ..x.', '.... X... .... X...', 'X.x. X.x. X.x. X.xx'],
+    disco: ['80년대 디스코', 'epiano eguitar strings bass', 'R.O. R.O. F.O. R.O.', '..X. ..x. ..X. ..x.', '.xx. .xx. .xx. .xxx', 'X... X... X... X...', '.... X... .... X...', 'x.X. x.X. x.X. x.X.'],
+    rockdance: ['레트로 록 댄스', 'epiano eguitar bass', 'R.R. R.O. F.F. O.F.', 'X... .... ..x. ..X.', 'X.x. X..x X.x. X.X.', 'X.x. X... X.x. X...', '.... X... .... X...', 'X.x. X.x. X.x. xxxx']
+  };
+  for(const [id,[label,parts,...patterns]] of Object.entries(grooves)){
+    STYLES[id]={label,inst:parts.split(' '),drums:'pattern',cells:patterns.map(p=>p.split(' '))};
+  }
   function chordTones(c) { return Score.chordIntervals(c.q).map(x => (c.root + x) % 12); }
   function voice(c, lo) { return chordTones(c).map(pc => lo + ((pc - lo) % 12 + 12) % 12).sort((a, b) => a - b); }
 
@@ -323,7 +340,49 @@ const Synth = (() => {
         const add = (inst, pos, d, p, vel, hum = true) => emit(inst, qq + (pos - qq) * beatQ, d * beatQ, p, vel * gain, hum, end);
         const T = pos => time(qq + (pos - qq) * beatQ);
         const hit = (pos, k, v = 1) => { const t = T(pos); if (t < time(end) - 1e-7) drum.push({ t, k, v: Math.min(1.25, v * gain) }); };
-        switch (style) {
+        if(st.cells){
+          const cells=st.cells.map(row=>row[beat%4]), steps=cells[0].length;
+          const soft=style==='kballad'||style==='acoustic'||style==='slowrock';
+          const lift=section==='chorus'||section==='interlude';
+          if(on('strings')&&(changed||half)){
+            const stop=Math.min(end, chords.find(x=>x.q4>qq+1e-7)?.q4??end);
+            v.forEach(p=>add('strings',qq,Math.min((stop-qq)/beatQ,beat===0&&meter===4?2:barBeats-beat),p+12,lift?63:47,false));
+          }
+          for(let i=0;i<steps;i++){
+            const pos=qq+i/steps, at=qq+i*beatQ/steps;
+            if(at>=end-1e-7)break;
+            const chord=chordAt(at), tones=voice(chord,55), root=36+chord.root;
+            const limit=(Math.min(end,chords.find(x=>x.q4>at+1e-7)?.q4??end)-at)/beatQ;
+            const bass=cells[0][i];
+            if(on('bass')&&bass!=='.'){
+              const pitch=bass==='O'?root+12:bass==='F'?root+(Score.chordIntervals(chord.q)[2]??7):root;
+              const next=cells[0].slice(i+1).search(/[^.]/);
+              const hold=next<0?1-i/steps:(next+1)/steps;
+              add('bass',pos,Math.min(limit,hold*(soft ? 0.96:.78)),pitch,i?82:99,false);
+            }
+            for(const inst of ['piano','epiano','accordion','wind','guitar','eguitar']){
+              if(!on(inst))continue;
+              const guitar=inst==='guitar'||inst==='eguitar';
+              const mark=cells[guitar?2:1][i];
+              if(mark==='.')continue;
+              const pick=mark==='a'||inst==='wind';
+              const notes=pick?[tones[(beat*2+i+(guitar?1:0))%tones.length]]:tones;
+              const duration=soft?(pick ? 0.52:.77):style==='funk' ? 0.14:.29;
+              notes.forEach((p,j)=>{
+                const offset=guitar?j*.012:0;
+                if(offset<limit)add(inst,pos+offset,Math.min(limit-offset,duration),
+                  p+(inst==='guitar'||inst==='wind'?12:0),mark==='X'?86:mark==='a'?70:61,false);
+              });
+            }
+            if(opts.drums!==false){
+              ['kick','snare','hat'].forEach((kind,j)=>{
+                const mark=cells[j+3][i];
+                if(mark!=='.')hit(pos,kind,(mark==='X'?1:.64)*(soft ? 0.69:1)*(kind==='hat' ? 0.75:1));
+              });
+              if(lift&&beat===0&&i===0&&sectionAt(q-.001)!==section)hit(pos,'crash',.72);
+            }
+          }
+        } else switch (style) {
           case 'folkrock':
             if (on('guitar')) {
               const order = beat % 2 ? v.slice().reverse() : v;
@@ -445,7 +504,7 @@ const Synth = (() => {
             add(adInst,qq+offset,Math.min(d,next?(next.q4-at)/beatQ:d),tones[i%tones.length],vel,false);
           }
         }
-        let dk = opts.drums === false ? 'none' : st.drums;
+        let dk = st.cells || opts.drums === false ? 'none' : st.drums;
         if (style === 'rockballad' && ['intro', 'verse', 'outro'].includes(section) && dk !== 'none') dk = 'soft';
         if (dk === 'rock') { hit(qq, 'hat'); hit(qq + 0.5, 'hat'); if (beat % 2 === 0) hit(qq, 'kick'); else hit(qq, 'snare'); if (beat === 2) hit(qq + 0.5, 'kick'); }
         else if (dk === 'trot') { hit(qq, beat % 2 === 0 ? 'kick' : 'snare'); hit(qq + 0.5, 'hat'); }
