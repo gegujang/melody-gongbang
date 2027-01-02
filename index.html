@@ -37,6 +37,11 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 #mg-unified-nav details div{position:absolute;right:0;top:100%;background:#163a3c;border-radius:12px;padding:6px;width:175px;box-shadow:0 8px 30px #0003;max-height:65vh;overflow:auto}
 #mg-unified-nav details a{justify-content:flex-start}
 #mg-unified-nav :focus-visible,#mg-modes a:focus-visible{outline:3px solid #eca75f;outline-offset:1px}
+#t4 .arr-fold{margin:7px 0;padding:0 14px;background:#fff;border:1px solid #cdded8;border-radius:10px;min-width:0}
+#t4 .arr-fold>summary{cursor:pointer;padding:11px 0;color:#174f46;font-size:15px;font-weight:700;line-height:1.5}
+#t4 .arr-fold>summary::marker{color:#187963}
+#t4 .arr-fold[open]{padding-bottom:12px;border-color:#8abaaa}
+#t4 .arr-fold[open]>summary{border-bottom:1px solid #deebe5;margin-bottom:10px}
 #mg-modes{display:flex;gap:4px;padding:5px;background:#e6f1ed;border-radius:12px;margin:0 0 16px}
 #mg-modes a{flex:1;color:#24534a;text-align:center}
 #mg-modes a[aria-current]{background:white;box-shadow:0 1px 5px #19393124;color:#10584b}
@@ -187,7 +192,7 @@ body.mg-work #tabs{display:none}
   <a class="mg-demo" href="./preview/?v=2026122201#wave-demo"><b>음원 없이 파형 편집 체험하기 →</b><br>‘예제로 파형 따라가기 체험’을 누르고 재생하세요.</a>
   <details name="mg-intro"><summary>노래로 악보 만들기</summary><ol><li>MP3·WAV 등 노래 파일을 준비하세요.</li><li>‘노래 파일’을 선택하고 ‘악보 만들기’를 누르세요. 처음에는 AI 모델을 내려받습니다.</li><li>음표와 코드를 확인한 뒤 ‘MusicXML 저장’을 누르세요.</li></ol><a class="mg-go" href="#score">악보 만들기 열기</a></details>
   <details name="mg-intro"><summary>보컬과 반주 믹싱하기</summary><ol><li>같은 곡의 보컬과 반주 파일을 준비하세요. 완성곡 한 파일도 열 수 있어요.</li><li>‘＋ 음원 열기’로 파일을 고르고 ‘재생’을 누르세요. 노란 선이 가운데에 오면 파형이 움직입니다.</li><li>‘선택 트랙 음량’을 맞추고 ‘마스터 WAV 만들기’ 후 ‘WAV 저장’을 누르세요. 다시 편집하려면 프로젝트도 저장하세요.</li></ol><a class="mg-go" href="./preview/?v=2026122201">믹싱·마스터링 열기</a></details>
-  <details name="mg-intro"><summary>악보로 반주 만들기</summary><ol><li>MusicXML·MXL·MIDI 파일을 준비하세요.</li><li>‘악보 파일 고르기’에서 파일을 열고 스타일과 빠르기를 정하세요.</li><li>‘반주 만들기’를 누르고 ‘반주 듣기’로 확인하세요.</li></ol><a class="mg-go" href="#arrange">자동 편곡 열기</a></details>
+  <details name="mg-intro"><summary>악보로 반주 만들기</summary><ol><li>MusicXML·MXL·MIDI 파일을 준비하세요.</li><li>‘악보 파일 고르기’에서 파일을 열고 스타일과 빠르기를 정하세요.</li><li>‘반주 만들기’를 누르고 ‘편곡 듣기’로 확인하세요.</li></ol><a class="mg-go" href="#arrange">자동 편곡 열기</a></details>
   <details name="mg-intro"><summary>반주에 맞춰 노래하기</summary><ol><li>노래나 반주(MR) 파일을 준비하세요.</li><li>‘노래 / MR 파일 고르기’에서 선택하고 ‘분석하고 반주기 열기’를 누르세요.</li><li>키와 빠르기를 맞춰 연습하고 필요하면 바뀐 반주를 WAV로 저장하세요.</li></ol><a class="mg-go" href="#player">반주기 열기</a></details>
   <details name="mg-intro"><summary>가사로 AI 작곡하기</summary><ol><li>PC 작업실과 ACE-Step 엔진을 실행하세요. 처음이라면 PC 설치 안내부터 확인하세요.</li><li>PC 작업실에서 ‘AI 작곡’을 누르고 가사와 원하는 장르를 입력하세요.</li><li>작곡을 시작한 뒤 결과를 듣고 원하는 곡을 WAV로 저장하세요.</li></ol><a class="mg-go" href="#compose">AI 작곡으로 이동</a></details>
   <details name="mg-intro"><summary>내 목소리로 바꾸기</summary><ol><li>본인 또는 허락받은 가창자의 음성 모델과 사용 권한이 있는 곡을 준비하세요.</li><li>Applio와 PC 작업실을 실행하고 곡을 선택한 뒤 ‘목소리 대체’를 누르세요.</li><li>모델을 선택하고 보컬을 변환한 뒤 반주와 함께 들어 보세요.</li></ol><a class="mg-go" href="#voice">목소리 대체로 이동</a></details>
@@ -412,16 +417,17 @@ body.mg-work #tabs{display:none}
     <label class="drop field" id="studioProjectLoad"><input type="file" id="f4project" accept=".json,application/json"><b>프로젝트 불러오기</b><br>편곡·트랙 편집·믹서 설정 복원</label>
     <button class="btn" id="b4projectSave" disabled>프로젝트 저장 (.json)</button>
   </div>
+    <details class="arr-fold"><summary>자동 저장 · 프로젝트 복구</summary>
   <div class="stembox" id="studioRecovery">
     <div class="row"><label class="chk"><input type="checkbox" id="o4autosave" checked>프로젝트 자동저장 (이 브라우저)</label><span id="auto4status" role="status" class="hint">반주 생성 후 자동저장합니다.</span></div>
     <div class="row"><label class="field"><span>자동저장 보관본</span><select id="auto4list"><option value="">보관본 확인 중…</option></select></label>
       <button class="btn" id="b4recover" disabled>보관본 복구</button><button class="btn" id="b4forget" disabled>보관본 삭제</button></div>
     <div class="hint">악보·편곡·가사·믹서 설정만 기기에 저장합니다. 녹음과 렌더링 WAV는 따로 저장하세요. 브라우저 데이터 삭제 시 보관본도 사라집니다.</div>
   </div>
+    </details>
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
-    <section class="stembox">
-      <h3>원곡에 맞춰 편곡하기 · 선택</h3>
+    <details class="arr-fold"><summary>원곡 음원 · 가사 입력 · 악기 분석</summary>
       <p class="hint">악보와 전주·반복·엔딩 순서가 같은 음원을 넣어 주세요. 전체 길이에 맞춰 연주를 배치합니다. 6분 이내 · 첫 분석 시 모델 약 136MB · 기기에서 처리</p>
       <div class="row">
         <label>원곡 음원 <input id="refAudio" type="file" accept="audio/*"></label>
@@ -441,12 +447,14 @@ body.mg-work #tabs{display:none}
         <div id="refRows"></div>
         <p class="hint">체크를 풀면 해당 연주가 빠집니다. 음색을 바꿔도 연주 타이밍은 유지됩니다. 아래 반주 설정에서 악기를 더 선택할 수 있습니다.</p>
       </fieldset>
-    </section>
-    <h3>1. 반주</h3>
+    </details>
     <div class="row">
       <div class="field"><span>스타일</span><select id="o4style"></select></div>
       <div class="field"><span>키 <b id="v4k">원키</b></span><input type="range" id="o4k" min="-6" max="6" step="1" value="0"></div>
       <div class="field"><span>빠르기 <b id="v4t">100</b>% (<b id="v4bpm"></b> BPM)</span><input type="range" id="o4t" min="70" max="130" step="1" value="100"></div>
+    </div>
+    <details class="arr-fold"><summary>악기 선택 · 음량 · 솔로 설정</summary>
+    <div class="row">
       <div class="field"><span>멜로디 악기</span><select id="o4melinst"><option value="flute">플루트</option><option value="piano">피아노</option><option value="epiano">일렉 피아노</option><option value="guitar">어쿠스틱 기타</option><option value="eguitar">일렉기타</option><option value="wind">윈드(색소폰)</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
       <div class="field"><span>악보 반주 솔로 악기</span><select id="o4solo"><option value="none">사용 안 함</option><option value="wind">윈드(색소폰)</option><option value="eguitar">일렉기타</option><option value="piano">피아노</option><option value="guitar">어쿠스틱 기타</option><option value="flute">플루트</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
       <label class="chk"><input type="checkbox" id="o4adlib" checked>멜로디 쉼표에 애드립 넣기</label>
@@ -455,17 +463,25 @@ body.mg-work #tabs{display:none}
       <div class="field"><span>가상악기 엔진</span><select id="o4synth"><option value="auto">최강 스튜디오 엔진 (FluidR3 GM + DSP)</option><option value="builtin">내장 리얼 신스 (즉시 실행)</option></select></div>
     </div>
     <div class="row" id="o4inst"></div>
+    </details>
     <div class="row">
       <button class="big" id="b4acc">반주 만들기</button>
-      <button class="btn" id="b4accplay" disabled>▶ 반주 듣기</button>
+      <button class="btn" id="b4accplay" disabled>▶ 편곡 듣기</button>
+      <div class="field" style="flex:0 1 220px"><span>전체 음량 <b id="v4mvol">100</b>%</span><input type="range" id="o4mvol" min="20" max="200" step="5" value="100"></div>
+    </div>
+    <div class="prog" id="p4"><div class="bar"><i></i></div><div class="txt"></div></div>
+    <details class="arr-fold"><summary>MIDI · WAV · Cubase 저장</summary>
+    <div class="row">
       <button class="big" id="b4midi" disabled>악기별 MIDI 저장</button>
       <button class="big" id="b4stems" disabled>악기별 WAV 출력</button>
       <button class="big" id="b4cubaseZip" disabled>Cubase 전달 ZIP (MIDI + Dry WAV)</button>
-      <div class="field" style="flex:0 1 220px"><span>전체 음량 <b id="v4mvol">100</b>%</span><input type="range" id="o4mvol" min="20" max="200" step="5" value="100"></div>
     </div>
     <div class="hint">Cubase용 악기별 MIDI와 WAV 스템은 카운트인을 제외하고 곡 시작점에 맞춰 저장해요. 같은 위치에 불러오세요.</div>
+    </details>
     <div class="row" id="b4stemFiles" style="margin-top:6px"></div>
-
+    <div class="row" style="align-items:center;margin-top:4px"><button class="btn" id="b4scoretog">🎼 악보 진행바 보기</button><span class="hint">반주·가이드·완성곡 재생 시 진행선이 움직이며, 키(♭/♯)를 조정하면 악보도 자동으로 이조됩니다.</span></div>
+    <div class="kscore-wrap" id="t4scoreWrap" style="display:none;margin-top:6px"><div class="kscore-inner" id="t4scoreInner"><div id="t4scoreBox"></div><div class="k3mhl" id="t4mhl"></div><div class="k3playhead" id="t4playhead"></div></div></div>
+    <details class="arr-fold"><summary>멀티트랙 · 음표 편집</summary>
     <div id="mg-track-workspace" aria-label="통합 멀티트랙 작업 공간">
       <h3>멀티트랙 작업 공간</h3>
       <p class="hint">반주 만들기 후 파형 생성, 트랙 편집, 믹서 조정을 이어서 진행하세요.</p>
@@ -520,6 +536,8 @@ body.mg-work #tabs{display:none}
     </section>
 
     </div>
+    </details>
+    <details class="arr-fold"><summary>트랙 믹서 · 이펙트 · 마스터링</summary>
     <!-- 🎛️ 악기별 트랙 믹서 · 이펙트 · 마스터링 · WAV/MP3 출력 -->
     <div id="t4MixerPanel" class="stembox" style="margin-top:12px">
       <div class="row" style="justify-content:space-between;align-items:center">
@@ -544,16 +562,14 @@ body.mg-work #tabs{display:none}
         <div class="field"><span>컴프 임계값 <b id="v4MComp">-14</b> dB</span><input type="range" id="t4MComp" min="-30" max="0" step="1" value="-14"></div>
       </div>
       <div class="row" style="margin-top:10px">
-        <button class="big" id="b4MixPlay" disabled>▶ 믹스·마스터 반주 듣기</button>
+        <button class="big" id="b4MixPlay" disabled>▶ 믹스·마스터 편곡 듣기</button>
         <button class="big" id="b4MixWav" disabled>믹스·마스터 WAV 저장</button>
         <button class="big" id="b4MixMp3" disabled>믹스·마스터 MP3 저장</button>
         <button class="big" id="b4MixStems" disabled>Cubase용 전체 스템 일괄 WAV 저장</button>
       </div>
     </div>
-    <div class="row" style="align-items:center;margin-top:4px"><button class="btn on" id="b4scoretog">🎼 악보 진행바 숨기기</button><span class="hint">반주·가이드·완성곡 재생 시 진행선이 움직이며, 키(♭/♯)를 조정하면 악보도 자동으로 이조됩니다.</span></div>
-    <div class="kscore-wrap" id="t4scoreWrap" style="display:block;margin-top:6px"><div class="kscore-inner" id="t4scoreInner"><div id="t4scoreBox"></div><div class="k3mhl" id="t4mhl"></div><div class="k3playhead" id="t4playhead"></div></div></div>
-    <div class="prog" id="p4"><div class="bar"><i></i></div><div class="txt"></div></div>
-    <h3>2. 보컬</h3>
+    </details>
+    <details class="arr-fold"><summary>가이드 보컬 · 내 목소리 녹음</summary>
     <div class="row">
       <label class="chk"><input type="radio" name="vmode" value="guide" checked>가이드 보컬 (모음 가이드 · 발음은 대략적)</label>
       <label class="chk"><input type="radio" name="vmode" value="mic">내 목소리 녹음 (마이크)</label>
@@ -582,7 +598,8 @@ body.mg-work #tabs{display:none}
       <div class="row"><button class="big" id="b4rec" disabled>● 녹음 시작</button><button class="btn" id="b4stop" disabled>■ 멈춤</button><span id="b4rect" style="font-weight:700"></span></div>
       <div class="takes" id="takes"></div>
     </div>
-    <h3>3. 믹스·마스터링 후 저장</h3>
+    </details>
+    <details class="arr-fold"><summary>보컬 믹스 · 완성곡 저장</summary>
     <div class="row">
       <div class="field"><span>보컬 음량 <b id="v4vd">+3</b> dB</span><input type="range" id="o4vd" min="-6" max="9" step="0.5" value="3"></div>
       <div class="field"><span>반주 음량 <b id="v4md">−2</b> dB</span><input type="range" id="o4md" min="-9" max="6" step="0.5" value="-2"></div>
@@ -595,6 +612,7 @@ body.mg-work #tabs{display:none}
       <div class="row"><button class="btn" id="b4play">▶ 완성곡 듣기</button><button class="big" id="b4wav">WAV 저장</button><button class="big" id="b4mp3">MP3 저장</button></div>
       <div class="fallback" id="fb4"></div>
     </div>
+    </details>
   </div>
 </section>
 </main>
@@ -608,9 +626,9 @@ body.mg-work #tabs{display:none}
 <script src="synth.js?v=20270102routes1"></script>
 <script src="sep.js?v=2027010120"></script>
 <script src="annie_editor.js"></script>
-<script src="studio_tracks.js?v=20270102kit1"></script>
+<script src="studio_tracks.js?v=20270102fold1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102flow1"></script>
+<script src="app.js?v=20270102fold1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
 </body></html>
