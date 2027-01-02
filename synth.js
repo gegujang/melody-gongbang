@@ -581,6 +581,49 @@ const Synth = (() => {
         else if (dk !== 'none') { if (beat === 0) hit(qq, 'kick', 0.65); if (beat === 2) hit(qq, 'rim', 0.55); hit(qq, 'hat', 0.38); }
       }
     }
+    // Direct accompaniment only. Written melody is emitted separately below.
+    if(!reference&&opts.session?.sections?.length){
+      const rows=opts.session.sections;
+      const planned=new Set(rows.flatMap(r=>r.ids));
+      const active=(r,k)=>!planned.has(k)||r.ids.includes(k);
+      function at(t){
+        const q=(t-countIn+.006)/spq;
+        let i=0;while(i+1<rows.length&&rows[i+1].q4<=q)i++;
+        return rows[i];
+      }
+      const heard=new Map(rows.map(r=>[r,new Set()]));
+      let w=0;
+      for(const e of ev){
+        const r=at(e.t);
+        if(!active(r,e.inst))continue;
+        heard.get(r).add(e.inst);
+        e.v=Math.max(1,Math.min(127,Math.round(e.v*r.gain)));
+        ev[w++]=e;
+      }
+      ev.length=w;w=0;
+      for(const d of drum){
+        const r=at(d.t);
+        if(!active(r,'drums'))continue;
+        d.v=Math.min(1.25,d.v*r.gain);drum[w++]=d;
+      }
+      drum.length=w;
+      // Supply chord support when a style lacks a requested instrument.
+      for(const [i,r] of rows.entries()){
+        const stop=rows[i+1]?.q4??len;
+        const missing=r.ids.filter(k=>k!=='drums'&&on(k)&&!heard.get(r).has(k));
+        if(!missing.length)continue;
+        const bounds=[...new Set([...starts,...chords.map(c=>c.q4)].filter(q=>q>=r.q4&&q<stop)),stop].sort((a,b)=>a-b);
+        for(let j=0;j<bounds.length-1;j++){
+          const q=bounds[j],c=chordAt(q);if(!c)continue;
+          const dur=bounds[j+1]-q;
+          for(const id of missing){
+            const tones=id==='bass'?[36+c.root]:voice(c,id==='strings'?60:53);
+            if(id==='wind')tones.splice(1);
+            tones.forEach((p,m)=>emit(id,q+m*.016,dur*.89,p,68*r.gain,true,bounds[j+1]));
+          }
+        }
+      }
+    }
     // Replace only detected accompaniment parts, before adding score leads.
     if(reference){
       const {tracks,duration}=reference, scale=len/duration;
