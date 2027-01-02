@@ -2377,7 +2377,7 @@ const App = (() => {
     if(!bpm)throw Error('템포를 추정하지 못했습니다.');
     const ratio=bpm/H.bpm, start=(H.phase||0)-(H.meter||4);
     const origin=Math.abs(grid.time(start))<Math.abs(grid.time(H.phase||0))?start:H.phase||0;
-    const slots=[], span=4*sc.meter*4/(sc.beatType||4);
+    const slots=[], offsets=[], span=4*sc.meter*4/(sc.beatType||4);
     let lo=0,mid=0,prev=[0,0,0],sum=0;
     for(let i=0;i<x.length;i+=220){
       const e=[0,0,0];
@@ -2385,12 +2385,13 @@ const App = (() => {
         lo+=.044*(x[j]-lo);mid+=.52*(x[j]-mid);
         e[0]+=lo*lo;e[1]+=(mid-lo)**2;e[2]+=(x[j]-mid)**2;
       }
-      const at=Math.round((grid.pos(i/rate)-origin)*ratio*4);
+      const exact=(grid.pos(i/rate)-origin)*ratio*4, at=Math.round(exact);
       if(at<0)continue;
       const s=slots[at] ||= [0,0,0,0];
       for(let k=0;k<3;k++){
         const v=Math.sqrt(e[k]/220);
-        s[k]=Math.max(s[k],v-prev[k]);prev[k]=v;
+        if(v-prev[k]>s[k]){s[k]=v-prev[k];(offsets[at] ||= [0,0,0])[k]=exact-at;}
+        prev[k]=v;
         s[3]=Math.max(s[3],v);sum+=v;
       }
     }
@@ -2403,18 +2404,116 @@ const App = (() => {
     const density=data.filter(s=>s[2]>.55).length/data.length;
     const bright=scale[2]/scale[3], low=scale[0]/scale[3];
     const style=sc.meter===3?'waltz':bright>.12&&density>.19?'poprock':bpm<89?(low>.32&&bright>.08?'rockballad':'ballad'):bright>.055?'folkrock':'ballad';
-    return {style,bpm,data,span,drums:bright>.022||low>.26,bass:low>.07};
+    return {style,bpm,data,offsets,span,drums:bright>.022||low>.26,bass:low>.07};
   }
-  function applyMix4(A,p,sc,o){
-    const {data,span}=p, bars=Math.ceil(data.length/span), count=Math.ceil(sc.lengthQ*4/span);
-    const slot=q=>{
-      const j=Math.max(0,Math.round(q*4)),b=Math.floor(j/span);
-      const k=Math.abs(bars-count)<=1?b:Math.floor(b*bars/count);
-      return data[Math.min(data.length-1,k*span+j%span)]||[0,0,0,0];
+  // Transfer attacks, never pitches, from the local mix to score voices.
+  function followRhythm4(A,p,sc,o,source){
+    const unit=A.spq/4,total=sc.lengthQ*4,end=A.countIn+total*unit;
+    const tick=t=>(t-A.countIn)/unit, time=i=>A.countIn+i*unit;
+    const levels=i=>p.data[source(i)]||[0,0,0,0];
+    const hits=[[],[],[]], silent=new Set();
+    for(let i=0;i<total;i++){
+      const j=source(i), s=p.data[j];
+      if(!s)continue;
+      if(s[3]<.045 && levels(i-1)[3]<.07 && levels(i+1)[3]<.07)silent.add(i);
+      for(let k=0;k<3;k++){
+        if(s[3]<.13||s[k]<.56||s[k]< (p.data[j-1]?.[k]||0)||s[k]<= (p.data[j+1]?.[k]||0))continue;
+        const drift=Math.max(-.38,Math.min(.38,p.offsets?.[j]?.[k]||0));
+        const pos=Math.max(0,i+drift);
+        if(pos<total-.18)hits[k].push({i,pos,v:s[k],level:s[3]});
+      }
+    }
+    const byTick=hits.map(list=>new Map(list.map(h=>[h.i,h])));
+    const groups=new Map(), extra=[];
+    const boundaries=[0,...(sc.chords||[]).map(c=>c.q4*4),total].filter(Number.isFinite).sort((a,b)=>a-b);
+    const chord=i=>{
+      let l=0,r=boundaries.length;
+      while(l<r){const m=(l+r)>>1;if(boundaries[m]>i+.001)r=m;else l=m+1;}
+      return l;
     };
+    for(const e of A.ev){
+      if((o.melodyGuide&&o.melodyInst===e.inst)||o.soloInst===e.inst)continue;
+      if(!['bass','guitar','eguitar','piano','epiano'].includes(e.inst))continue;
+      const i=Math.max(0,Math.round(tick(e.t))), key=e.inst+':'+i;
+      if(!groups.has(key))groups.set(key,{i,k:e.inst==='bass'?0:1,notes:[]});
+      groups.get(key).notes.push(e);
+    }
+    const occupied=new Set(groups.keys()), used=new Set();
+    // Reserve strong on-grid attacks before moving nearby offbeats.
+    for(const g of [...groups.values()].sort((a,b)=>levels(b.i)[b.k]-levels(a.i)[a.k])){
+      const {i,k,notes}=g, inst=notes[0].inst;
+      const head=Math.min(...notes.map(n=>n.t));
+      const match=byTick[k].get(i)||[byTick[k].get(i-1),byTick[k].get(i+1)].find(h=>h&&h.v>.76&&
+        !occupied.has(inst+':'+h.i)&&!used.has(inst+':'+h.i)&&chord(h.i)===chord(i)&&
+        Math.floor(h.i/p.span)===Math.floor(i/p.span)&&levels(i)[k]<.36);
+      if(!match){if(silent.has(i))for(const n of notes)n.v=Math.max(1,Math.round(n.v*.15));continue;}
+      const target=Math.max(Math.floor(i/p.span)*p.span,match.pos),shift=time(target)-head;
+      if(chord(target)!==chord(i)||notes.some(n=>n.d-shift<.045||n.t+shift>=end))continue;
+      used.add(inst+':'+match.i);
+      for(const n of notes){
+        n.t+=shift;n.d=Math.min(n.d-shift,end-n.t);
+        n.v=Math.min(127,Math.round(n.v*(.96+.12*match.v)));
+      }
+    }
+    // Re-articulate sustained notes only where the reference attacks again.
+    for(const {i,k,notes} of groups.values()){
+      const inst=notes[0].inst;
+      const h=Array.from({length:6},(_,j)=>byTick[k].get(i+j+2)).find(h=>h && h.v>=.86 && h.level>.3 &&
+        chord(h.pos)===chord(i)&&!occupied.has(inst+':'+h.i)&&!used.has(inst+':'+h.i)&&
+        Math.floor(h.i/p.span)===Math.floor(i/p.span));
+      if(!h)continue;
+      const t=time(h.pos);
+      for(const n of notes){
+        const tail=n.t+n.d-t;
+        if(t-n.t<unit*1.35||tail<unit*.85)continue;
+        n.d=t-n.t-.012;
+        extra.push({...n,t,d:tail*.95,v:Math.max(1,Math.round(n.v*.87))});
+        used.add(inst+':'+h.i);
+      }
+    }
+    for(const note of extra)A.ev.push(note);A.ev.sort((a,b)=>a.t-b.t);
+    const last=new Map();
+    for(const n of A.ev){
+      const key=n.inst+':'+n.p, prev=last.get(key);
+      if(prev&&prev.t+prev.d>n.t&&n.t-prev.t>.025&&!(o.melodyGuide&&o.melodyInst===n.inst)&&o.soloInst!==n.inst)
+        prev.d=n.t-prev.t-.004;
+      last.set(key,n);
+    }
+    if(!o.drums)return;
+    const drum=[];
+    for(let b=0;b<total;b+=p.span){
+      const bar=A.drum.filter(e=>{const t=tick(e.t);return t>=b-.001&&t<b+p.span-.001;});
+      const kicks=hits[0].filter(h=>h.i>=b&&h.i<b+p.span&&h.v>.73&&h.level>.28);
+      const replace=kicks.length>=2&&kicks.length<=Math.ceil(p.span/2);
+      for(const d of bar){
+        const i=Math.round(tick(d.t));
+        if(silent.has(i)||(replace&&d.k==='kick'))continue;
+        const band=d.k==='kick'?0:2;
+        const h=byTick[band].get(i);
+        if(h)d.t=time(h.pos);
+        else if(levels(i)[band]<.18)d.v*=.48;
+        drum.push(d);
+      }
+      if(replace)for(const h of kicks)drum.push({t:time(h.pos),k:'kick',v:.42+.54*h.level});
+      if(bar.some(d=>d.k==='hat')){
+        for(const h of hits[2])if(h.i>=b&&h.i<b+p.span&&h.i%2&&h.v>.88&&h.level>.24&&
+          !bar.some(d=>Math.abs(tick(d.t)-h.pos)<.65))
+          drum.push({k:'hat',t:time(h.pos),v:.26+.28*h.level});
+      }
+    }
+    A.drum=drum.sort((a,b)=>a.t-b.t);
+  }
+  function applyMix4(A,p,sc,o,follow=true){
+    const {data,span}=p, bars=Math.ceil(data.length/span), count=Math.ceil(sc.lengthQ*4/span);
+    const source=j=>{
+      const b=Math.floor(j/span);
+      const k=Math.abs(bars-count)<=1?b:Math.floor(b*bars/count);
+      return Math.max(0,Math.min(data.length-1,k*span+j%span));
+    };
+    const slot=q=>data[source(Math.max(0,Math.round(q*4)))]||[0,0,0,0];
     const at=e=>slot((e.t-A.countIn)/A.spq);
     for(const e of A.ev){
-      if(o.melodyGuide&&e.inst===o.melodyInst)continue;
+      if((o.melodyGuide&&e.inst===o.melodyInst)||e.inst===o.soloInst)continue;
       const s=at(e), accent=s[e.inst==='bass'?0:e.inst==='percussion'?2:1];
       e.v=Math.max(1,Math.min(127,Math.round(e.v*(.52+.43*s[3]+.28*accent))));
     }
@@ -2422,6 +2521,7 @@ const App = (() => {
       const s=at(e);
       e.v=Math.min(1.25,e.v*(.38+.47*s[3]+.45*s[e.k==='kick'?0:2]));
     }
+    if(follow)return followRhythm4(A,p,sc,o,source);
     if(o.drums){
       const ticks=new Set(A.drum.filter(d=>d.k==='kick').map(d=>Math.round((d.t-A.countIn)*4/A.spq)));
       for(let i=2;i<sc.lengthQ*4;i+=2){
@@ -2659,6 +2759,7 @@ const App = (() => {
     }
     if($('mixMode')){
       $('mixMode').onchange=switchMode;
+      if($('mixFollow'))$('mixFollow').onchange=invalidate;
       $('mixRun').onclick=analyzeMix;
       $('mixFile').onchange=()=>{
         const file=$('mixFile').files[0];
@@ -2686,7 +2787,7 @@ const App = (() => {
       $('sourcePanel').open=original;
       $('scorePresets').hidden=original;
       $('refParts').hidden=!original||!state.t4?.reference;
-      $('arrNote').textContent=mix?'원곡에서 추정한 강약과 킥 리듬을 반영합니다. 프로젝트에는 편곡 결과만 저장됩니다.':original?'원키와 원곡 빠르기에서 분리한 연주를 그대로 들을 수 있습니다.':'원곡 분석 없이 악보의 코드로 MIDI를 만듭니다. 코드가 없으면 멜로디에서 추정합니다.';
+      $('arrNote').textContent=mix?'원곡에서 추정한 리듬을 적용합니다. 설정을 바꾸면 반주를 다시 만들어 주세요. 프로젝트에는 편곡 결과만 저장됩니다.':original?'원키와 원곡 빠르기에서 분리한 연주를 그대로 들을 수 있습니다.':'원곡 분석 없이 악보의 코드로 MIDI를 만듭니다. 코드가 없으면 멜로디에서 추정합니다.';
     }
     function switchMode(){
       const S=state.t4;
@@ -2916,7 +3017,7 @@ const App = (() => {
           if(pct&&Math.round(pct)===nextOpts.tempoPct)nextOpts.tempoPct=pct;
         }
         const next=Synth.arrange(taggedScore4(S.sc,$('o4lyr').value),nextOpts,saved?.enabled?saved:null);
-        if($('mixMode')?.checked)applyMix4(next,S.mix,S.sc,nextOpts);
+        if($('mixMode')?.checked)applyMix4(next,S.mix,S.sc,nextOpts,$('mixFollow')?.checked!==false);
         attachPerformance4(next,S.reference,nextOpts,saved,$('refSound')?.checked);
         S.opts=nextOpts;S.A=next;S.savedReference=saved;S.acc=null;S.guide=null;S.final=null;S.edited=false;
         $('b4guideplay').disabled=true;$('r4b').style.display='none';$('b4stemFiles').innerHTML='';
