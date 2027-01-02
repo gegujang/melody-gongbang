@@ -433,8 +433,19 @@ body.mg-work #tabs{display:none}
         <label>원곡 음원 <input id="refAudio" type="file" accept="audio/*"></label>
       </div>
       <label for="refLyrics" style="display:block;margin:12px 0 6px"><strong>가사 입력</strong> · 가이드 보컬과 자동 연동</label>
-      <textarea id="refLyrics" rows="8" style="width:100%;box-sizing:border-box;resize:vertical;line-height:1.6;padding:10px" placeholder="여기에 가사를 직접 쓰거나 붙여넣으세요. 악보에서 가져온 가사도 수정할 수 있어요."></textarea>
-      <label class="chk"><input type="checkbox" id="refRights"> 음원과 분리 모델 사용 권한을 확인했습니다.</label>
+      <div id="refTags" class="row" role="group" aria-label="가사 구간 삽입">
+        <button class="btn" type="button">[Intro]</button>
+        <button class="btn" type="button">[Verse 1]</button>
+        <button class="btn" type="button">[Pre-Chorus]</button>
+        <button class="btn" type="button">[Chorus]</button>
+        <button class="btn" type="button">[Interlude]</button>
+        <button class="btn" type="button">[Verse 2]</button>
+        <button class="btn" type="button">[Bridge]</button>
+        <button class="btn" type="button">[Outro]</button>
+      </div>
+      <div class="hint">구간 버튼을 누르면 커서 위치에 표시가 들어갑니다. 대괄호 안의 글자는 부르지 않습니다. 악보에 구간 표시가 없으면 가사와 음표 순서로 위치를 추정합니다.</div>
+      <textarea id="refLyrics" rows="8" style="width:100%;box-sizing:border-box;resize:vertical;line-height:1.6;padding:10px" placeholder="[Intro]&#10;[Verse 1]&#10;여기에 1절 가사를 입력하세요.&#10;&#10;[Chorus]&#10;후렴 가사를 입력하세요."></textarea>
+      <label class="chk"><input type="checkbox" id="refRights"> 음원과 분리 모델 사용 권한을 확인했습니다. (체크 시 자동 분석)</label>
       <div class="row">
         <button type="button" id="refRun">원곡 악기와 연주 분석</button>
         <button type="button" id="refStop" disabled>중단</button>
@@ -442,18 +453,19 @@ body.mg-work #tabs{display:none}
         <label><input id="refChord" type="checkbox"> 추정한 음을 악보 코드에 맞추기</label>
       </div>
       <p class="hint" role="status" id="refStatus"></p>
-      <fieldset id="refParts" hidden style="min-width:0;border:1px solid #879b9655;border-radius:10px">
-        <legend>원곡에서 감지한 악기</legend>
-        <div id="refRows"></div>
-        <p class="hint">체크를 풀면 해당 연주가 빠집니다. 음색을 바꿔도 연주 타이밍은 유지됩니다. 아래 반주 설정에서 악기를 더 선택할 수 있습니다.</p>
-      </fieldset>
+
     </details>
     <div class="row">
       <div class="field"><span>스타일</span><select id="o4style"></select></div>
       <div class="field"><span>키 <b id="v4k">원키</b></span><input type="range" id="o4k" min="-6" max="6" step="1" value="0"></div>
       <div class="field"><span>빠르기 <b id="v4t">100</b>% (<b id="v4bpm"></b> BPM)</span><input type="range" id="o4t" min="70" max="130" step="1" value="100"></div>
     </div>
-    <details class="arr-fold"><summary>악기 선택 · 음량 · 솔로 설정</summary>
+    <details class="arr-fold" style="scroll-margin-top:110px"><summary>악기 선택 · 음량 · 솔로 설정</summary>
+      <fieldset id="refParts" hidden style="min-width:0;border:1px solid #879b9655;border-radius:10px">
+        <legend>원곡에서 감지한 악기</legend>
+        <div id="refRows"></div>
+        <p class="hint">체크를 풀면 해당 연주가 빠집니다. 음색을 바꿔도 연주 타이밍은 유지됩니다. 아래 반주 설정에서 악기를 더 선택할 수 있습니다.</p>
+      </fieldset>
     <div class="row">
       <div class="field"><span>멜로디 악기</span><select id="o4melinst"><option value="flute">플루트</option><option value="piano">피아노</option><option value="epiano">일렉 피아노</option><option value="guitar">어쿠스틱 기타</option><option value="eguitar">일렉기타</option><option value="wind">윈드(색소폰)</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
       <div class="field"><span>악보 반주 솔로 악기</span><select id="o4solo"><option value="none">사용 안 함</option><option value="wind">윈드(색소폰)</option><option value="eguitar">일렉기타</option><option value="piano">피아노</option><option value="guitar">어쿠스틱 기타</option><option value="flute">플루트</option><option value="accordion">아코디언</option><option value="strings">스트링</option></select></div>
@@ -628,7 +640,7 @@ body.mg-work #tabs{display:none}
 <script src="annie_editor.js"></script>
 <script src="studio_tracks.js?v=20270102fold1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102fold1"></script>
+<script src="app.js?v=20270102tags1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
 </body></html>
