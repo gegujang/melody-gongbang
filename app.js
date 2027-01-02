@@ -1816,6 +1816,18 @@ epiano:['전자피아노','epiano'],eguitar:['일렉기타','eguitar'],wind:['�
         $('o4inst').onchange({target:refControl4(ref.routes[k])});
       };
       row.append(name);
+      const source=document.createElement('select');
+      source.id='refSource_'+k;
+      source.setAttribute('aria-label',label+' 재생 방식');
+      source.add(new Option('수노 원음 우선','audio'));
+      source.add(new Option('가상악기','virtual'));
+      source.hidden=!ref.audio?.[k];
+      source.value=source.hidden?'virtual':'audio';
+      source.onchange=()=>{
+        (ref.virtual??={})[k]=source.value==='virtual';
+        panel.onSource(k,source);
+      };
+      row.append(source);
 if(choices.length>1){
         for(let i=choices.length-1;i>0;i--)if(ref.tracks[choices[i]])choices.splice(i,1);
         const select=document.createElement('select');
@@ -1825,6 +1837,9 @@ if(choices.length>1){
         select.onchange=()=>{
           refControl4(ref.routes[k]).checked=false;
           ref.routes[k]=select.value;
+          source.value=select.value===choices[0]?'audio':'virtual';
+          (ref.virtual??={})[k]=source.value==='virtual';
+          source.disabled=select.value!==choices[0];
           refControl4(select.value).checked=box.checked;
           $('o4inst').onchange();
         };
@@ -1854,7 +1869,7 @@ if(choices.length>1){
     const live={};
     for(const [kind,id] of Object.entries(saved.routes)){
       if(id!==refChoices4[kind][1]||!ref.audio[kind])continue;
-      if(id==='drums'?!opts.drums:!opts.inst[id])continue;
+      if(ref.virtual?.[kind])continue;
       if((opts.melodyGuide&&opts.melodyInst===id)||opts.soloInst===id)continue;
       live[id]=ref.audio[kind];
     }
@@ -1884,7 +1899,12 @@ if(choices.length>1){
       $('refPlayInfo').textContent=p.busy?'원곡 보컬 추출 중…':p.voice?'보컬 준비 완료 · 원곡 길이에 맞춰 반주를 만들면 함께 들립니다.':'원곡 보컬 듣기를 체크하면 AI 보컬 추출을 시작합니다.';
       return;
     }
-    const n=Object.keys(A?.stemAudio||{}).length;
+    const active=A?StudioTracks.trackIds(A):[];
+    const n=active.filter(id=>A.stemAudio?.[id]).length;
+    for(const [k,id] of Object.entries(state.t4?.reference?.routes||{})){
+      const menu=$('refSource_'+k);
+      if(menu)menu.options[0].textContent=A&&active.includes(id)&&!A.stemAudio?.[id]&&menu.value==='audio'?'현재 가상악기 (원음 조건 확인)':'수노 원음 우선';
+    }
     $('refPlayInfo').textContent=!A?'':(n?'원곡 악기 '+n+'개 사용':'가상악기 연주')+
       (A.previewVocal?(S.opts?.transpose||Math.abs(S.sc.lengthQ*A.spq-A.previewVocal.duration)>.12?' · 원곡 보컬과 키 또는 길이가 달라 싱크가 어긋날 수 있습니다.':' · 원곡 보컬 사용 가능'):' · 원곡 보컬 듣기를 체크해 원곡 또는 보컬 파일을 연결하세요.');
   }
@@ -2059,11 +2079,15 @@ status.textContent='분석 완료 · '+Object.keys(ref.tracks).length+'개 악�
   }
   function liveParts4(ctx,bus,bank,offset,t0){
     const nodes=new Map();
-    function update(key,initial=false){
+    function update(key,initial=false,replace=false){
       const part=bank.parts.get(key);
       if(!part||ctx.state==='closed')return;
       const old=nodes.get(key);
-      if(old){
+      if(old&&replace){
+        old.gain.setTargetAtTime(0,ctx.currentTime,.009);
+        nodes.delete(key);
+        setTimeout(()=>old.disconnect?.(),150);
+      }else if(old){
         old.gain.setTargetAtTime(part.on?bank.trim:0,ctx.currentTime,.009);
         return;
       }
@@ -2775,6 +2799,39 @@ if(!state.t4?.reference)styleChanged();
         status.textContent=label+' 변경 실패 · '+e.message;
       }
     }
+    $('refParts').onSource=async(k,control)=>{
+      const S=state.t4,A=S?.A,bank=S?.bank,ref=S?.reference;
+      if(!A||!bank||!ref||!S.savedReference?.enabled)return;
+      const id=ref.routes[k],part=bank.parts.get(id),info=$('arrNote');
+      const trial={...A,stemAudio:{}};
+      attachPerformance4(trial,ref,S.opts,S.savedReference,true);
+      const files=trial.stemAudio[id];
+      const rollback=()=>{control.value=A.stemAudio?.[id]?'audio':'virtual';ref.virtual[k]=control.value==='virtual';};
+      if(control.value==='audio'&&!files){
+        rollback();info.textContent='원음은 원키·원래 빠르기에서 코드 보정과 같은 악기의 솔로를 끄면 사용할 수 있습니다.';return;
+      }
+      if(bank.pending.size||exportingCubase||rendering||S.edited){
+        rollback();info.textContent='현재 작업을 마친 뒤 다시 선택하세요.';return;
+      }
+      const commit=()=>{if(files)(A.stemAudio??={})[id]=files;else if(A.stemAudio)delete A.stemAudio[id];};
+      if(!part){commit();return;}
+      control.disabled=true;
+      info.textContent='선택한 악기의 소리를 준비합니다…';
+      const job=renderPart4(trial,S.opts,part,()=>{});
+      bank.pending.set('source:'+id,job);enableExports(S);
+      try{
+        const buf=await job;
+        if(state.t4!==S||S.bank!==bank||S.A!==A||S.reference!==ref)return;
+        if(part.on)addPart4(S.acc,part.buf,-bank.trim);
+        part.buf=buf;commit();
+        if(part.on)addPart4(S.acc,buf,bank.trim);
+        if(player4?.bank===bank)player4.switchPart(id,false,true);
+        else if(player4?.btn?.id==='b4MixPlay'){player4.stop();player4=null;}
+        publishParts(S,bank);vocalControls4(A);
+        info.textContent=refChoices4[k][0]+' · '+(files?'수노 원음':'가상악기')+' 적용';
+      }catch(e){rollback();info.textContent='악기 교체 실패 · '+e.message;}
+      finally{bank.pending.delete('source:'+id);control.disabled=false;enableExports(state.t4);}
+    };
     $('o4inst').onchange=event=>{
       syncMelody4();syncRef4();
       const c=event?.target;
@@ -2990,7 +3047,7 @@ $('sourcePanel').hidden=false;
 if(original)$('sourcePanel').open=true;
       $('scorePresets').hidden=original;
       $('refParts').hidden=!original||!state.t4?.reference;
-$('arrNote').textContent=original?'스템의 음과 타이밍을 추정해 연주합니다. 악보와 전주·반복 순서를 맞춰 주세요.':'악보 코드와 스타일로 새 연주를 만듭니다. 스템을 분석했다면 악기 배정을 이어받습니다.';
+$('arrNote').textContent=original?'원음과 가상악기를 악기별로 선택하세요. 악보와 전주·반복 순서를 맞춰 주세요.':'악보 코드와 스타일로 새 연주를 만듭니다. 스템을 분석했다면 악기 배정을 이어받습니다.';
     }
     function switchMode(){
       const S=state.t4;
@@ -3209,7 +3266,7 @@ $('refStatus').textContent='악기 스템을 선택하고 분석하세요. 악�
         $('refStatus').scrollIntoView({block:'center'});
         return;
       }
-      const S=state.t4;if(!S?.sc||rendering||!$('b4stop').disabled)return;
+      const S=state.t4;if(!S?.sc||rendering||S.bank?.pending.size||!$('b4stop').disabled)return;
       try{
         if(S.edited&&!window.confirm('자동 반주를 새로 만들면 현재 트랙 편집이 사라집니다. 계속할까요?'))return;
         if(player4){player4.stop();player4=null;}
