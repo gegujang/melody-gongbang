@@ -19,4 +19,18 @@ for(const kind of ['drums','piano','guitar','vocals','bass']){
 }
 assert.equal(cleanMidi([hit(36,0,.07),hit(36,.02,.09,52),hit(42,.02,.09)],'drums',80).length,2);
 assert.equal(cleanMidi([hit(48,0,.5),hit(52,.2,.293,70)],'guitar',180).length,2);
+// A quiet chord tone should survive regardless of voicing or input order.
+for(const instrument of ['guitar','piano','strings']){
+  for(const pitch of [48,67]){
+    const pair=[hit(60,0,.5),hit(pitch,0,.093,68)];
+    assert.equal(cleanMidi(pair,instrument,90).length,2);
+    assert.equal(cleanMidi(pair.reverse(),instrument,90).length,2);
+  }
+  const held=hit(48,0,.9);
+  const strum=[held,hit(60,.3,.393,68),hit(64,.34644,.52,95)];
+  assert.equal(cleanMidi(strum,instrument,90).length,3);
+  assert.equal(cleanMidi([held,hit(60,.3,.393,68)],instrument,90).length,1);
+  const repeated=[hit(60,0,.19,102),hit(64,0,.19,100),hit(60,.21,.303,67),hit(64,.21,.303,69)];
+  assert.equal(cleanMidi(repeated,instrument,90).length,4);
+}
 console.log('cleanup PASS');
