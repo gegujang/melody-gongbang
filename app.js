@@ -1546,7 +1546,64 @@ const App = (() => {
       `<label class="inst-item"><input type="checkbox" id="o4mel"><span>멜로디 연주</span><input type="range" min="0" max="150" step="5" value="100" id="o4melv" title="멜로디 볼륨"></label></div>`;
   }
   let refJob4=null;
+  const refChoices4={
+    piano:['피아노','piano','epiano'], guitar:['기타','guitar','eguitar'],
+    bass:['베이스','bass'], other:['기타 혼합 악기','strings','wind','accordion'], drums:['드럼','drums']
+  };
+  function refControl4(id){
+    return id==='drums'?$('o4drum'):document.querySelector('#o4inst [data-inst="'+id+'"]');
+  }
+  function syncRef4(apply=false){
+    const ref=state.t4?.reference, panel=$('refParts');
+    if(!panel||!ref)return;
+    panel.disabled=!$('refUse').checked;
+    if(panel.disabled)return;
+    for(const k of Object.keys(ref.routes)){
+      const control=refControl4(ref.routes[k]), box=$('refInclude_'+k);
+      if(apply)control.checked=box.checked;
+      else box.checked=control.checked;
+    }
+  }
+  function showRef4(ref){
+    ref.routes={};
+    const panel=$('refParts');
+    if(!panel)return;
+    const list=$('refRows');
+    list.replaceChildren();
+    for(const [k,[label,...choices]] of Object.entries(refChoices4)){
+      const notes=ref.tracks[k];
+      if(!notes?.length)continue;
+      ref.routes[k]=choices[0];
+      const row=document.createElement('div'), name=document.createElement('label');
+      row.className='row';
+      const box=document.createElement('input');
+      box.type='checkbox';box.id='refInclude_'+k;box.checked=true;
+      name.append(box,' '+label+' · '+notes.length+(k==='drums'?'타':'음'));
+      name.style.minWidth='12em';
+      box.onchange=()=>{
+        refControl4(ref.routes[k]).checked=box.checked;
+        $('o4inst').onchange();
+      };
+      row.append(name);
+      if(choices.length>1){
+        const select=document.createElement('select');
+        select.setAttribute('aria-label',label+' 연주 음색');
+        for(const id of choices)select.add(new Option(Synth.INSTR[id].label,id));
+        select.onchange=()=>{
+          refControl4(ref.routes[k]).checked=false;
+          ref.routes[k]=select.value;
+          refControl4(select.value).checked=box.checked;
+          $('o4inst').onchange();
+        };
+        row.append(select);
+      }
+      list.append(row);
+    }
+    panel.hidden=false;
+    syncRef4(true);
+  }
   function resetReference4(){
+    if($('refParts')){$('refParts').hidden=true;$('refRows').replaceChildren();}
     refJob4?.abort();refJob4=null;
     if(state.t4)state.t4.reference=null;
     $('refUse').checked=$('refRights').checked=false;
@@ -1571,7 +1628,7 @@ const App = (() => {
         });
         if(refJob4!==job||S!==state.t4)return;
         S.reference=ref;
-        const names={piano:'피아노',bass:'베이스',guitar:'기타',other:'기타 악기→스트링',drums:'드럼'};
+
         document.querySelectorAll('#o4inst [data-inst]').forEach(c=>{
           c.checked=!!ref.tracks[c.dataset.inst==='strings'?'other':c.dataset.inst];
         });
@@ -1580,8 +1637,8 @@ const App = (() => {
         const pct=Math.round(100*ref.bpm/S.sc.bpm);
         $('o4t').value=Math.min(130,Math.max(70,pct));$('o4t').oninput();
         $('refUse').disabled=false;$('refUse').checked=true;
-        status.textContent=Object.entries(ref.tracks).map(([k,v])=>names[k]+' '+v.length+'음').join(' · ')+
-          ' — 악기를 확인하고 반주 만들기를 누르세요.'+(pct<70||pct>130?' 길이 차이가 커서 빠르기를 제한했습니다. 악보 반복과 여백을 확인하세요.':'');
+        showRef4(ref);
+        status.textContent='악기를 확인하고 반주 만들기를 누르세요.'+(pct<70||pct>130?' 길이 차이가 커서 빠르기를 제한했습니다. 악보 반복과 여백을 확인하세요.':'');
       }catch(e){
         if(refJob4===job)status.textContent=job.signal.aborted?'분석 중단됨':'분석 실패 · '+e.message;
       }finally{
@@ -2066,8 +2123,12 @@ const App = (() => {
       $('b4stemFiles').innerHTML='';enableExports(S);t4Mixer.reset([]);editor.reset();
       if(had)progDone('p4','설정이 바뀌었어요 — 반주를 다시 만들어 주세요.');
     };
-    sel.onchange=()=>{styleChanged();invalidate();};
-    $('o4inst').onchange=invalidate;
+    sel.onchange=()=>{styleChanged();syncRef4(true);invalidate();};
+    $('o4inst').onchange=()=>{syncRef4();invalidate();};
+    if($('refUse')){
+      $('refUse').onchange=()=>{syncRef4(true);invalidate();};
+      $('refChord').onchange=invalidate;
+    }
     for(const id of ['o4melinst','o4solo','o4adlib','o4introSolo','o4synth'])$(id).onchange=invalidate;
     function restoreOpts(o) {
       sel.value=o.style;styleChanged();
