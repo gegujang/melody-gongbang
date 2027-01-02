@@ -393,6 +393,11 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
         <label><input id="refChord" type="checkbox"> 추정한 음을 악보 코드에 맞추기</label>
       </div>
       <p class="hint" role="status" id="refStatus"></p>
+      <fieldset id="refParts" hidden style="min-width:0;border:1px solid #879b9655;border-radius:10px">
+        <legend>원곡에서 감지한 악기</legend>
+        <div id="refRows"></div>
+        <p class="hint">체크를 풀면 해당 연주가 빠집니다. 음색을 바꿔도 연주 타이밍은 유지됩니다. 아래 반주 설정에서 악기를 더 선택할 수 있습니다.</p>
+      </fieldset>
     </section>
     <h3>1. 반주</h3>
     <div class="row">
@@ -557,12 +562,12 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 <script src="score.js?v=20270102kit1"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
-<script src="synth.js?v=20270102styles1"></script>
+<script src="synth.js?v=20270102routes1"></script>
 <script src="sep.js?v=2027010120"></script>
 <script src="annie_editor.js"></script>
 <script src="studio_tracks.js?v=20270102kit1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102lyrics2"></script>
+<script src="app.js?v=20270102routes1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=2026122201"></script><!-- home-end -->
 </body></html>
