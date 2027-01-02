@@ -497,6 +497,7 @@ const Score = (() => {
   function toStemMIDI(stems,bpm,duration,{splitDrums=false}={}){
     // Separate percussion tracks share GM channel 10. Each key must belong to only one track.
     const drumKeys=new Map();
+    const instruments=new Map(Object.entries({vocals:'Vocals',piano:'Piano',guitar:'Guitar',bass:'Bass',drums:'Drums',strings:'Strings',wind:'Wind',instrumental:'Instrumental',other:'Other'}));
     const tempo=Math.round(60000000/Number(bpm)),TPQ=480,enc=new TextEncoder();
     if(!Number.isFinite(tempo)||tempo<120000||tempo>6000000||!Number.isFinite(duration)||duration<=0||duration>1800||!Array.isArray(stems)||!stems.length||stems.length>(splitDrums?16:15))throw Error('스템 MIDI 설정 오류');
     const tick=t=>Math.round(t*1000000/tempo*TPQ),end=Math.max(1,tick(duration));
@@ -508,7 +509,12 @@ const Score = (() => {
       if(drum&&drumUsed&&!splitDrums)throw Error('드럼 트랙은 하나만 선택하세요.');
       if(channel===9)channel++;
       const c=drum?9:channel++;if(drum)drumUsed=true;if(c>15)throw Error('MIDI 채널 초과');
-      const events=[{t:0,bytes:name(stem.label)}];
+      const label=String(stem.label??'').trim();
+      const instrument=instruments.get(stem.kind);
+      const generic=/^(?:(?:track|stem|audio|트랙|스템)[ _-]*)?\d*$/i.test(label);
+      const trackLabel=generic&&instrument?instrument+(label?' - '+label:''):label;
+      const events=[{t:0,bytes:name(trackLabel)}];
+      if(instrument)events.push({t:0,bytes:meta(4,Array.from(enc.encode(instrument)))});
       if(!drum)events.push({t:0,bytes:[0xc0|c,Math.max(0,Math.min(127,Math.round(stem.program||0)))]});
       const byPitch=new Map();
       for(const n of stem.notes){
@@ -780,7 +786,7 @@ const Score = (() => {
       if(p+8>d.byteLength||str(4)!=='MTrk')invalid('트랙 헤더');
       const len=d.getUint32(p+4);let q=p+8;const end=q+len;p=end;
       if(end>d.byteLength)invalid('잘린 트랙');
-      let tick=0,run=0;const on=new Map(),notes=[],lyr=[],texts=[];let name='',prog=0,chn=0;
+      let tick=0,run=0;const on=new Map(),notes=[],lyr=[],texts=[];let name='',instrument='',prog=0,chn=0;
       const byte=()=>{if(q>=end)invalid('잘린 이벤트');return d.getUint8(q++);};
       const dataByte=()=>{const x=byte();if(x&0x80)invalid('잘못된 채널 이벤트');return x;};
       const rv=()=>{let v=0;for(let i=0;i<4;i++){const x=byte();v=(v<<7)|(x&127);if(!(x&128))return v;}invalid('가변 길이 값이 너무 큼');};
@@ -795,6 +801,7 @@ const Score = (() => {
             if(l!==3)invalid('잘못된 템포');tempo=(bytes[0]<<16)|(bytes[1]<<8)|bytes[2];if(!tempo)invalid('템포 0');tempoFound=true;
           }else if(ty===0x58){if(l<2||!bytes[0]||bytes[0]>32||bytes[1]>5)invalid('잘못된 박자');beats=bytes[0];beatType=2**bytes[1];}
           else if(ty===0x59){if(l!==2)invalid('잘못된 조표');const k=bytes[0]>127?bytes[0]-256:bytes[0];if(k<-7||k>7||bytes[1]>1)invalid('조표 범위');fifths=k;mode=bytes[1]?'minor':'major';}
+          else if(ty===0x04)instrument=decode(bytes).trim().slice(0,100);
           else if(ty===0x03){name=decode(bytes).slice(0,500);if(t===0)title=name;}
           else if(ty===0x01 && name==='코드') { if(texts.length>=100000)invalid('코드가 너무 많음');texts.push({tick,s:decode(bytes).slice(0,100)}); }
           else if(ty===0x05||(ty===0x01&&/[\uAC00-\uD7A3]/.test(decode(bytes)))){const s=decode(bytes).replace(/[\r\n\/\\]/g,'').trim().slice(0,1000);if(s){if(lyr.length>=100000)invalid('가사가 너무 많음');lyr.push({tick,s});}}
@@ -809,7 +816,7 @@ const Score = (() => {
           else if(type===0x80||(type===0x90&&b===0)){const list=on.get(k);if(list?.length){const start=list.shift();if(!list.length)on.delete(k);if(tick>start){if(++totalNotes>100000)invalid('음표가 너무 많음');notes.push({t0:start,t1:tick,pitch:a,ch:c});}}}
         }
       }
-      tracks.push({name,notes,lyr,texts,endTick:tick,prog,ch:chn});
+      tracks.push({name,instrument,notes,lyr,texts,endTick:tick,prog,ch:chn});
     }
     // melody: track with lyrics, else highest-mean monophonic non-drum track
     // The workshop's own score export names both tracks, so even an
@@ -850,12 +857,14 @@ const Score = (() => {
     if(options.listTracks){
       result.melodyChoices=tracks.map((t,index)=>{
         const pitched=t.notes.filter(n=>n.ch!==9);
-        return {index,name:t.name,channel:pitched[0]?.ch+1,count:pitched.length,selected:t===mel};
+        const display=t.instrument&&!t.name.toLowerCase().includes(t.instrument.toLowerCase())?
+          [t.instrument,t.name].filter(Boolean).join(' · '):t.name;
+        return {index,name:t.name,display,channel:pitched[0]?.ch+1,count:pitched.length,selected:t===mel};
       }).filter(t=>t.count);
     }
     if(stemExport){
       result.midiTracks=tracks.slice(1).map(t=>({
-        name:t.name,program:t.prog,channel:t.notes.length?t.notes[0].ch+1:null,
+        name:t.name,instrument:t.instrument,program:t.prog,channel:t.notes.length?t.notes[0].ch+1:null,
         noteCount:t.notes.length,melody:t===mel
       }));
     }
