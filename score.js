@@ -760,7 +760,11 @@ const Score = (() => {
         const prev = notes[notes.length - 1], s0 = pos + n.q0;
         // A stop without a matching start is not evidence of a tie.
         // This also avoids joining an unrelated same-pitch attack at a repeat.
-        if (openTie && n.tieStop && !ly && prev && prev.pitch === n.pitch && Math.abs(prev.q1 - s0) < 1e-6) {
+        // An explicit later-verse extender can span several attacks in verse one.
+        // Keep the original attacks on all other passes and across jumps.
+        const heldVerse = pass > 1 && n.lys[String(pass)] === '' && !!n.lys['1'] &&
+          prev?.pass === pass && !!prev.lyric && (prev.measure === mi+1 || prev.measure === mi);
+        if (((openTie && n.tieStop) || heldVerse) && !ly && prev && prev.pitch === n.pitch && Math.abs(prev.q1 - s0) < 1e-6) {
           prev.q1 = pos + n.q1; openTie = n.tieStart; continue;
         }
         notes.push({ q0: s0, q1: pos + n.q1, pitch: n.pitch, lyric: ly || '', measure: mi + 1, pass });
