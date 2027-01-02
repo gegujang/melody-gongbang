@@ -70,10 +70,31 @@ const AnnieEditor = (() => {
     } catch (_) {}
   }
 
+  let lyricVerse=1;
+  function verseText(n,v){
+    return (v===1?n.lyric:v===2?n.lyric2:n.lyricN?.[v]) || '';
+  }
+  function setVerseText(n,v,value){
+    if(v===1) n.lyric=value;
+    else {
+      const text=value==='_'?'\u2027':value;
+      if(v===2) n.lyric2=text;
+      else if(text) (n.lyricN ||= {})[v]=text;
+      else if(n.lyricN) delete n.lyricN[v];
+    }
+  }
+  function focusLyric(idx,v){
+    const song=getTargetSong(), n=song?.notes[idx];
+    if(!n)return;
+    lyricVerse=v;curBar=Math.floor(n.u0/barLenOf(song));selNoteIdx=idx;restCursor=null;
+    renderPanel();
+    const field=$('aeNotes').querySelector('[data-li="'+idx+'"]');
+    field?.scrollIntoView({block:'center'});field?.focus();field?.select();
+  }
   function getTargetSong() {
     const S = App.state.t1;
     if (S !== undoOwner) {
-      undoOwner = S;
+      undoOwner = S; lyricVerse=1;
       undoStack = []; redoStack = [];
       curBar = 0;
       restCursor = null;
@@ -694,6 +715,7 @@ const AnnieEditor = (() => {
             <div class="ae-sec">
               <span class="ae-lbl">3) 마디 선택 &amp; 인라인 음표·가사 편집 (가사 칸에서 Space/Enter → 다음 음표 이동)</span>
               <div class="ae-bars" id="aeBars"></div>
+              <label id="aeVerseRow" hidden>가사 편집 <select id="aeVerse"></select> <small>2절부터 _ 입력 시 앞 음절 늘임</small></label>
               <div class="ae-notes" id="aeNotes"></div>
               <div class="ae-row" id="aeExactEdit" hidden>
                 <label>곡 시작부터 위치(박) <input class="ae-input" id="aeNoteStart" type="number" min="0" step=".25" style="width:90px"></label>
@@ -872,6 +894,16 @@ const AnnieEditor = (() => {
 
     const s = curBar * bl, e = s + bl;
     const barNotes = song.notes.map((n, idx) => ({ n, idx })).filter(x => x.n.u0 >= s && x.n.u0 < e);
+    const verses=new Set([1]);
+    for(const n of song.notes){
+      if(n.lyric2)verses.add(2);
+      for(const k of Object.keys(n.lyricN||{}))if(/^[1-9]\d*$/.test(k))verses.add(+k);
+    }
+    if(!verses.has(lyricVerse)) lyricVerse=1;
+    const picker=$('aeVerse'), verse=lyricVerse;
+    picker.replaceChildren(...[...verses].sort((a,b)=>a-b).map(v=>new Option(v+'절',String(v))));
+    picker.value=String(verse);$('aeVerseRow').hidden=verses.size<2;
+    picker.onchange=()=>{lyricVerse=+picker.value;renderPanel();};
     const notesEl = $('aeNotes');
     if (!barNotes.length) {
       notesEl.innerHTML = `<div class="hint">${curBar + 1}마디가 비어 있어요. 피아노 건반이나 키보드(A–K)를 눌러 음표를 입력해 보세요.</div>`;
@@ -879,7 +911,7 @@ const AnnieEditor = (() => {
       notesEl.innerHTML = barNotes.map(({ n, idx }) => `
         <div class="ae-nchip ${idx === selNoteIdx ? 'on' : ''}" data-ni="${idx}">
           <div class="ae-npitch">${midiName(n.pitch)} <small>(${((n.u1 - n.u0) / 4).toFixed(2).replace(/\.00$/, '')}박)</small></div>
-          <input type="text" class="ae-nlyr" data-li="${idx}" value="${String(n.lyric || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}" placeholder="가사" maxlength="6">
+          <input type="text" class="ae-nlyr" data-li="${idx}" value="${String(verseText(n,verse)).replace(/^\u2027$/,'_').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}" placeholder="${verse}절 가사">
         </div>
       `).join('');
       notesEl.querySelectorAll('.ae-nchip').forEach(el => {
@@ -892,11 +924,11 @@ const AnnieEditor = (() => {
       });
       notesEl.querySelectorAll('.ae-nlyr').forEach(inp => {
         inp.onkeydown = ev => {
-          if (ev.key === ' ' || ev.key === 'Enter') {
+          if (!ev.isComposing && ev.keyCode !== 229 && (ev.key === ' ' || ev.key === 'Enter')) {
             ev.preventDefault();
             const idx = +inp.dataset.li;
             snapshot();
-            song.notes[idx].lyric = inp.value.trim();
+            setVerseText(song.notes[idx],verse,inp.value.trim());
             commitRender('가사 수정됨').then(() => {
               const next = document.querySelector(`.ae-nlyr[data-li="${idx + 1}"]`);
               if (next) { next.focus(); next.select(); }
@@ -905,9 +937,9 @@ const AnnieEditor = (() => {
         };
         inp.onchange = () => {
           const idx = +inp.dataset.li;
-          if ((song.notes[idx].lyric || '') !== inp.value.trim()) {
+          if (verseText(song.notes[idx],verse).replace(/^\u2027$/,'_') !== inp.value.trim()) {
             snapshot();
-            song.notes[idx].lyric = inp.value.trim();
+            setVerseText(song.notes[idx],verse,inp.value.trim());
             commitRender('가사 수정됨');
           }
         };
@@ -934,6 +966,6 @@ const AnnieEditor = (() => {
     renderPanel();
   }
 
-  return { mount, renderPanel, undo, runAnnieCommand };
+  return { mount, renderPanel, undo, runAnnieCommand, focusLyric };
 })();
 
