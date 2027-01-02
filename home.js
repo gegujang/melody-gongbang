@@ -5,7 +5,9 @@
     score:['t1','노래 파일을 고르고 ‘악보 만들기’를 누르세요. 기본 AI 분리는 개인·비상업용이며 처음에 모델을 내려받습니다.'],
     mix:['t2','보컬과 반주를 각각 넣으세요. 완성곡 한 파일만 넣으면 음량을 맞출 수 있어요.'],
     player:['t3','노래나 반주 파일을 고른 뒤 반주기를 실행하세요.'],
-    arrange:['t4','MusicXML 또는 MIDI를 선택하세요. 노래 파일만 있다면 먼저 ‘노래 → 악보’에서 악보를 만드세요.'],
+    arrange:['t4','악보를 선택하고 원곡을 추가하거나, 음원 분리·MIDI에서 원곡만으로 시작하세요.'],
+    stems:['t4','원곡을 선택하고 악기별 WAV 분리 또는 MIDI 일괄 변환을 실행하세요.'],
+    cubase:['t4','편곡한 반주를 Cubase에서 이어 작업할 수 있습니다.'],
     library:['t1','‘웹 보관함’에서 노래를 고르고 ‘선택곡 열기’를 누르세요. 처음이라면 노래 파일을 넣고 ‘현재 파일 보관’을 누르세요.'],
     workshop:['t1','']
   };
@@ -65,8 +67,51 @@
   for(const button of document.querySelectorAll('#tabs button[data-tab]'))button.addEventListener('click',closeDrawer);
   let selected=false;
   const workTitle='멜로디공방 · 음악 작업실',title=document.title;
+  const more=$('mg-more');
+  document.addEventListener('click',e=>{
+    if(more&&(!more.contains(e.target)||e.target.closest('a')))more.open=false;
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&more?.open){more.open=false;more.querySelector('summary').focus();}
+  });
+  const delivery=$('mg-delivery'), slots=[];
+  if(delivery){
+    for(const id of ['p4','b4stemFiles','fb4']){
+      const node=$(id), marker=document.createComment(id);
+      if(node){node.before(marker);slots.push({node,marker});}
+    }
+    const buttons=[...delivery.querySelectorAll('[data-export]')];
+    const refresh=()=>{
+      for(const b of buttons)b.disabled=$(b.dataset.export).disabled;
+      $('mg-delivery-state').textContent=!$('b4cubaseZip').disabled?'편곡 트랙을 저장할 수 있습니다.':
+        !$('b4midi').disabled?'MIDI 저장 가능 · 전체 ZIP은 트랙과 처리 상태를 확인하세요.':
+        '아직 내보낼 반주가 없습니다. 편곡에서 프로젝트를 열거나 악보를 넣고 반주 만들기를 누르세요.';
+    };
+    const watcher=new MutationObserver(refresh);
+    for(const b of buttons){
+      const target=$(b.dataset.export);
+      b.onclick=()=>target.click();
+      watcher.observe(target,{attributes:true,attributeFilter:['disabled']});
+    }
+    refresh();
+  }
+  function selectView(key){
+    closeDrawer();
+    if(more)more.open=false;
+    $('t4').dataset.view=key;
+    for(const link of document.querySelectorAll('#mg-modes a')){
+      if(link.hash===(key==='stems'?'#stems':'#arrange'))link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    if(key==='stems')$('stem-midi-web').open=true;
+    for(const {node,marker} of slots){
+      if(key==='cubase')delivery.append(node);
+      else if(node.parentNode===delivery)marker.after(node);
+    }
+  }
   function show(){
     const {page,info,key,entry}=route(location.hash);
+    selectView(key);
     if(key!==checking){attempt++;$('mg-retry').disabled=false;$('mg-retry').textContent='PC 작업실 연결하기';$('mg-check').textContent='';}
     document.body.classList.toggle('mg-front',!page);
     document.body.classList.toggle('mg-work',!!page);
@@ -120,6 +165,7 @@
     if(!nav)return;
     let status=$('mg-studio-status');
     if(!status){status=document.createElement('small');status.id='mg-studio-status';status.setAttribute('role','status');nav.append(status);}
+    if(more)more.querySelector('div').append(status);
     status.textContent=connected?'PC 작업실 응답 확인됨 (엔진·모델은 별도 확인)':'PC 작업실 연결 확인 실패';
   }
   async function enterPC(key){
@@ -203,7 +249,7 @@
   });
   function rememberTab(id){
     const entry=Object.entries(pages).find(([,v])=>v[0]===id);
-    if(entry){step.textContent=entry[1][1];history.replaceState(null,'','#'+entry[0]);
+    if(entry){selectView(entry[0]);step.textContent=entry[1][1];history.replaceState(null,'','#'+entry[0]);
       for(const link of document.querySelectorAll('#mg-unified-nav a[href^="#"]')){if(link.getAttribute('href')===location.hash)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}}
   }
   for(const b of document.querySelectorAll('#tabs button[data-tab]'))b.addEventListener('click',()=>rememberTab(b.dataset.tab));
