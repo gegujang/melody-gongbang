@@ -189,7 +189,7 @@ body.mg-work #tabs{display:none}
     <div class="mg-grid">
       <a href="#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small class="mg-need">내 PC 프로그램 필요</small></a>
       <a href="#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><em class="mg-rec">처음이면 이것부터</em><span>노래에서 멜로디와 코드 찾기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
-      <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡·MIDI</strong><span>악보와 원곡으로 반주 만들기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡·MIDI</strong><span>악보와 수노 스템으로 반주 만들기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
       <a href="#stems"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-9v14m5-17v20m5-17v14m4-9v4"/></svg><strong>음원 분리·MIDI</strong><span>악기별 WAV와 MIDI 저장</span><small>자동 편곡 도구</small></a>
       <a href="#cubase"><svg viewBox="0 0 24 24"><path d="M12 2v13m-6-6 6 6 6-6M3 16v5h18v-5"/></svg><strong>Cubase 내보내기</strong><span>편곡한 악기별 MIDI와 Dry WAV</span><small>ZIP으로 저장</small></a>
       <a href="#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small class="mg-need">내 PC + Applio 필요</small></a>
@@ -411,7 +411,7 @@ body.mg-work #tabs{display:none}
 <!-- ④ 악보로 노래 만들기 -->
 <section class="tab" id="t4">
   <div id="mg-modes" role="navigation" aria-label="편곡 작업 선택">
-    <a href="#arrange">악보·원곡 편곡</a>
+    <a href="#arrange">악보·스템 편곡</a>
     <a href="#stems">음원 분리·MIDI</a>
   </div>
   <details id="stem-midi-web" class="stembox noprint" style="margin:12px 0"></details>
@@ -428,11 +428,11 @@ body.mg-work #tabs{display:none}
     <ol><li>전체 ZIP을 풀고 MIDI를 먼저 열어 템포와 악기 트랙을 확인하세요.</li><li>Dry WAV 파일을 각각의 트랙에 놓고 시작점을 첫 마디에 맞추세요.</li><li>같은 악기의 MIDI와 WAV가 겹치면 한쪽을 음소거하고 음색과 믹스를 조절하세요.</li></ol>
   </div>
   <h2>악보로 편곡하기</h2>
-  <p class="lead"><a class="mg-jump" href="#score">악보 편집</a>에서 다듬은 악보를 가져오거나 MusicXML·MXL·MIDI 파일을 여세요. 원곡 음원은 선택 사항입니다.</p>
+  <p class="lead"><a class="mg-jump" href="#score">악보 편집</a>에서 다듬은 악보를 가져오거나 MusicXML·MXL·MIDI 파일을 여세요. 악보를 연 뒤 수노 스템을 추가할 수 있습니다.</p>
   <div class="row">
     <label class="drop field" id="d4"><input type="file" id="f4" accept=".musicxml,.xml,.mxl,.mid,.midi,.kar"><b>🎼 악보 파일 고르기</b><br>MusicXML · MXL · MIDI<span class="fname" id="f4n"></span></label>
     <button class="btn" id="b4from1" disabled>편집한 악보 가져오기</button>
-    <label class="drop field" id="studioProjectLoad"><input type="file" id="f4project" accept=".json,application/json"><b>프로젝트 불러오기</b><br>편곡·원곡 분석·트랙·믹서 복원</label>
+    <label class="drop field" id="studioProjectLoad"><input type="file" id="f4project" accept=".json,application/json"><b>프로젝트 불러오기</b><br>편곡·스템 분석·트랙·믹서 복원</label>
     <button class="btn" id="b4projectSave" disabled>프로젝트 저장 (.json)</button>
   </div>
     <details class="arr-fold"><summary>자동 저장 · 프로젝트 복구</summary>
@@ -440,15 +440,15 @@ body.mg-work #tabs{display:none}
     <div class="row"><label class="chk"><input type="checkbox" id="o4autosave" checked>프로젝트 자동저장 (이 브라우저)</label><span id="auto4status" role="status" class="hint">반주 생성 후 자동저장합니다.</span></div>
     <div class="row"><label class="field"><span>자동저장 보관본</span><select id="auto4list"><option value="">보관본 확인 중…</option></select></label>
       <button class="btn" id="b4recover" disabled>보관본 복구</button><button class="btn" id="b4forget" disabled>보관본 삭제</button></div>
-    <div class="hint">악보·편곡·가사·믹서 설정과 편곡 생성 시점의 원곡 분석 결과를 저장합니다. 원본 음원은 포함하지 않습니다. 녹음과 렌더링 WAV는 따로 저장하세요. 브라우저 데이터 삭제 시 보관본도 사라집니다.</div>
+    <div class="hint">악보·편곡·가사·믹서 설정과 편곡 생성 시점의 스템 분석 결과를 저장합니다. 원본 음원은 포함하지 않습니다. 녹음과 렌더링 WAV는 따로 저장하세요. 브라우저 데이터 삭제 시 보관본도 사라집니다.</div>
   </div>
     </details>
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
     <div class="arr-choices" role="radiogroup" aria-label="편곡 방식">
-      <label><input name="arrMode" type="radio" id="scoreMode" checked> <strong>악보로 새 편곡</strong><small>악보의 코드와 박자를 기준으로 스타일·빠르기·악기를 직접 선택합니다.</small></label>
-      <label><input name="arrMode" type="radio" id="mixMode"> <strong>원곡 스타일 분석</strong><small>음원분리 없이 원곡의 템포와 강세를 따라 악보 코드로 반주합니다.</small></label>
-      <label><input name="arrMode" type="radio" id="refUse"> <strong>원곡 연주 유지</strong><small>원곡에서 분리한 악기 소리와 연주 타이밍을 우선합니다.</small></label>
+<label><input name="arrMode" type="radio" id="refUse"> <strong>스템 연주 유지</strong><small>악보 길이에 맞춰 스템에서 추정한 음과 리듬을 가상악기로 연주합니다.</small></label>
+<input type="checkbox" id="mixMode" hidden>
+<label><input name="arrMode" type="radio" id="scoreMode" checked> <strong>새 스타일</strong><small>악보 코드와 선택한 스타일로 새 반주를 만듭니다. 악보만 있어도 됩니다.</small></label>
     </div>
     <div id="mixPanel" hidden>
       <label>원곡 음원 <input type="file" id="mixFile" accept="audio/*"></label>
@@ -472,12 +472,12 @@ body.mg-work #tabs{display:none}
       <button type="button" class="btn" id="styleBand">스타일 기본 편성</button>
     </div>
     <div id="arrNote" role="status" class="hint"></div>
-    <details class="arr-fold" id="sourcePanel" hidden><summary>원곡 음원 · 가사 입력 · 악기 분석</summary>
+<details class="arr-fold" id="sourcePanel" open><summary>수노 스템 여러 개 불러오기</summary>
       <div class="ref-layout">
         <div class="ref-file">
-      <p class="hint">악보와 전주·반복·엔딩 순서가 같은 음원을 넣어 주세요. 원키와 원곡 빠르기에서는 분리한 악기 소리를 우선 사용합니다. 6분 이내 · 첫 분석 시 모델 약 136MB · 기기에서 처리</p>
+<p class="hint">같은 시작점과 길이로 저장한 악기별 파일을 한 번에 고르세요. 파일당 6분 · 100MB 이하. 합본은 제외하세요. <a href="#stems">음원 분리가 필요한 경우 →</a></p>
       <div class="row">
-        <label>원곡 음원 <input id="refAudio" type="file" accept="audio/*"></label>
+<label>스템 파일 <input id="refAudio" type="file" multiple accept="audio/*,.wav,.flac,.mp3"></label><div id="stemMap4" style="width:100%"></div>
       </div>
         </div>
         <div class="ref-words">
@@ -496,15 +496,15 @@ body.mg-work #tabs{display:none}
           <small>구간 버튼으로 커서 위치에 표시를 넣으세요. 대괄호 안의 글자는 부르지 않습니다.</small>
         </div>
         <div class="ref-options">
-      <label class="chk"><input type="checkbox" id="refRights"> 음원과 분리 모델 사용 권한을 확인했습니다. (체크 시 자동 분석)</label>
+<label class="chk"><input type="checkbox" id="refRights"> 스템 사용 권한을 확인했습니다. 체크하면 연주 분석을 시작합니다.</label>
       <div class="row">
-        <button type="button" id="refRun">원곡 악기와 연주 분석</button>
+<button type="button" id="refRun">스템 연주 분석</button>
         <button type="button" id="refStop" disabled>중단</button>
 
-        <label><input type="checkbox" id="refSound" checked> 원곡 악기 소리 우선</label>
+<input type="checkbox" id="refSound" hidden>
         <label><input id="refChord" type="checkbox"> 추정한 음을 악보 코드에 맞추기</label>
       </div>
-      <p class="hint">음색이나 음표를 바꾼 트랙은 가상악기로 연주합니다. 키·빠르기 변경이나 코드 보정 시 악기는 MIDI로 전환됩니다. 프로젝트를 다시 열면 원곡 소리는 재분석이 필요합니다.</p>
+<p class="hint">같은 악기로 지정한 파일은 한 트랙으로 합칩니다. 보컬은 원키와 원래 길이에서 미리듣기에 사용합니다.</p>
       <p class="hint" role="status" id="refStatus"></p>
         </div>
       </div>
@@ -516,7 +516,7 @@ body.mg-work #tabs{display:none}
     </div>
     <details class="arr-fold" style="scroll-margin-top:110px"><summary>악기 선택 · 음량 · 솔로 설정</summary>
       <fieldset id="refParts" hidden style="min-width:0;border:1px solid #879b9655;border-radius:10px">
-        <legend>원곡에서 감지한 악기</legend>
+        <legend>스템 연주 · 가상악기 배정</legend>
         <div id="refRows"></div>
         <p class="hint">체크를 풀면 해당 연주가 빠집니다. 음색을 바꿔도 연주 타이밍은 유지됩니다. 아래 반주 설정에서 악기를 더 선택할 수 있습니다.</p>
       </fieldset>
@@ -526,7 +526,7 @@ body.mg-work #tabs{display:none}
       <label class="chk"><input type="checkbox" id="o4adlib" checked>멜로디 쉼표에 애드립 넣기</label>
       <label class="chk"><input type="checkbox" id="o4introSolo">전주·간주 일렉기타 솔로</label>
       <span class="hint">악보에 Intro / Interlude(전주·간주) 구간이 표시된 경우 솔로를 추가합니다.</span>
-      <div class="field"><span>가상악기 엔진</span><select id="o4synth"><option value="auto">최강 스튜디오 엔진 (FluidR3 GM + DSP)</option><option value="builtin">내장 리얼 신스 (즉시 실행)</option></select></div>
+      <div class="field"><span>가상악기 엔진</span><select id="o4synth"><option value="auto">스튜디오 (FluidR3 GM + DSP)</option><option value="builtin">내장 리얼 신스 (즉시 실행)</option><option value="local">내 샘플 악기 (무료·구매 음색)</option></select></div><div id="samplePanel4" hidden><label>단음 샘플 여러 개 <input id="sampleFiles4" type="file" multiple accept=".wav,.mp3,.flac"></label><p class="hint">사용 권한이 있는 단음 파일을 piano_60.wav처럼 악기명_MIDI번호로 지정하세요. piano, epiano, guitar, eguitar, bass, strings, wind, flute, accordion, percussion 지원. 없는 악기와 드럼은 내장음으로 재생합니다. 새로 열면 샘플을 다시 선택하세요. VST는 MIDI 저장 후 Cubase에서 사용하세요.</p><output id="sampleInfo4"></output></div>
     </div>
     <div class="row" id="o4inst"></div>
     </details>
@@ -537,7 +537,7 @@ body.mg-work #tabs{display:none}
       <label class="field"><span>원곡 보컬 음량 · 미리듣기 전용</span><input type="range" id="refVocalVol" min="0" max="180" value="100" disabled></label>
       <span class="hint" id="refPlayInfo" role="status"></span>
       <div id="voicePick4" hidden style="flex-basis:100%">
-        <label>사용 권한이 있는 파일 <select id="voiceKind4"><option value="full">원곡에서 AI 보컬 추출</option><option value="solo">분리된 보컬 파일 그대로 듣기</option></select></label>
+        <label>사용 권한이 있는 파일 <select id="voiceKind4"><option value="full">원곡에서 AI 보컬 추출</option><option value="solo" selected>분리된 보컬 파일 그대로 듣기</option></select></label>
         <input type="file" id="voiceFile4" accept="audio/*" aria-label="원곡 또는 보컬 파일">
         <button type="button" id="voiceCancel4" hidden>추출 중단</button>
       </div>
@@ -650,12 +650,12 @@ body.mg-work #tabs{display:none}
 <script src="score.js?v=bandtone1"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
-<script src="synth.js?v=parts1"></script>
+<script src="synth.js?v=sunostems2"></script>
 <script src="sep.js?v=2027010120"></script>
 <script src="annie_editor.js?v=versecheck1"></script>
-<script src="studio_tracks.js?v=parts1"></script>
+<script src="studio_tracks.js?v=sunostems2"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=parts1"></script>
+<script src="app.js?v=sunostems2"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
-<!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
+<!-- home-start --><script src="home.js?v=sunostems2"></script><!-- home-end -->
 </body></html>
