@@ -814,8 +814,8 @@ const Synth = (() => {
       if(Math.abs(L[i])>1e-7||Math.abs(R[i])>1e-7)audible[Math.floor(i/sr)]=1;
     }
     const missing=t=>!audible[Math.floor(t)]&&!audible[Math.floor(t+.25)];
-    if(A.ev.some(e=>(opts.vol?.[e.inst]??1)>0&&missing(e.t))||
-       ((opts.vol?.drums??1)>0&&A.drum.some(e=>drumLevel(e.v)>0&&missing(e.t))))
+    if(A.ev.some(e=>!A.stemAudio?.[e.inst]&&(opts.vol?.[e.inst]??1)>0&&missing(e.t))||
+       (!A.stemAudio?.drums&&(opts.vol?.drums??1)>0&&A.drum.some(e=>drumLevel(e.v)>0&&missing(e.t))))
       throw Error('연주 구간에 소리가 없습니다.');
     return buf;
   }
@@ -833,12 +833,15 @@ const Synth = (() => {
       :new AudioBuffer({length:Math.ceil(A.dur*sr),numberOfChannels:2,sampleRate:sr});
     for(const [i,id] of live.entries()){
       onp?.('원곡 연주 불러오는 중 · '+(INSTR[id]?.label||'드럼'),i/live.length);
-      const buf=await DSP.decodeFile(A.stemAudio[id],sr);
+      const files=A.stemAudio[id];
+      for(const file of Array.isArray(files)?files:[files]){
+      const buf=await DSP.decodeFile(file,sr);
       const gain=opts.vol?.[id]??1;
       for(let c=0;c<2;c++){
         const src=buf.getChannelData(Math.min(c,buf.numberOfChannels-1)),dst=out.getChannelData(c);
         const n=Math.min(src.length,dst.length-offset);
         for(let j=0;j<n;j++)dst[offset+j]+=src[j]*gain;
+      }
       }
     }
     if(opts.dry){
