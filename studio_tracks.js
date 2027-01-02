@@ -543,7 +543,7 @@ const StemMidi=(()=>{
   function runSix(buf,signal,notify,safe){
     if(buf.sampleRate!==44100||!buf.length||buf.duration>360)throw Error('웹 6스템은 6분 이하 음원을 지원합니다.');
     check(signal);
-    const w=new Worker('stem-six-worker.js?v=20270102safe1',{type:'module'});
+    const w=new Worker('stem-six-worker.js?v=20270102diag1',{type:'module'});
     return new Promise((resolve,reject)=>{
       const close=()=>{signal.removeEventListener('abort',abort);w.terminate();};
       const fail=e=>{close();reject(e);},abort=()=>fail(Error('중단됨'));
@@ -571,7 +571,7 @@ const StemMidi=(()=>{
     host.innerHTML='<summary><b>스템 분리 → 악기별 MIDI 일괄 변환</b></summary><div class="stem-midi-body"><p>곡을 분리한 뒤 각 스템을 MIDI로 변환합니다. 악기별 MIDI와 합친 MIDI를 ZIP으로 저장할 수 있습니다.</p><div class="row stem-step-nav" aria-label="스템 작업 단계"><button type="button" data-show="split" aria-pressed="true">음원 분리</button><button type="button" data-show="drum">드럼 전용</button><button type="button" data-show="midi">악기별 MIDI</button><button type="button" data-show="result">결과 · 저장</button></div><section data-step="split">'+
       '<label>전체 음원 (선택)<input data-source type="file" accept="audio/*,.wav,.mp3,.m4a,.flac"></label>'+
       (pc?'<p>파일을 선택하지 않으면 현재 보관함의 선택곡을 사용합니다.</p><div class="row"><label>Applio 포트<input data-port type="number" min="1024" max="65535" value="3000"></label><button type="button" data-load>설치된 다중 스템 모델 조회</button><label>분리 모델<select data-model><option value="">모델 조회 필요</option></select></label></div><small>Applio Desktop에 미리 설치된 3개 이상 악기 스템 모델과 PC 저장 키가 필요합니다. MDX-NET Main 같은 2스템 모델은 대상이 아닙니다.</small>':
-      '<label>분리 방식<select data-web-model><option value="six" selected>6스템 · 보컬 / 드럼 / 베이스 / 기타 / 피아노 / 기타 악기 (시험판)</option><option value="two">2스템 · 보컬 / 반주 (빠른 방식)</option></select></label><small>6스템은 약 136MB 모델, CPU 처리, 최대 6분입니다. 피아노와 기타는 음원별로 누음이 있을 수 있습니다. 모델: HT-Demucs 6s · StemSplitio ONNX 변환. 모델 이용 조건 확인 후 사용하세요. 상업용 사용은 라이선스 확인이 필요합니다.</small><details><summary>모델 다운로드 실패 시 · 직접 등록</summary><p><a data-model-link href="'+SIX_URL+'" target="_blank" rel="noopener noreferrer">6스템 모델 내려받기 (약 136MB)</a></p><label>받은 ONNX 모델 파일<input data-model-file type="file" accept=".onnx"></label><button type="button" data-install>모델 직접 등록</button><small>선택한 분리 방식에 맞는 검증된 모델만 저장됩니다. 원본 음원은 외부로 전송하지 않습니다.</small></details>')+
+      '<label>분리 방식<select data-web-model><option value="six" selected>6스템 · 보컬 / 드럼 / 베이스 / 기타 / 피아노 / 기타 악기 (시험판)</option><option value="two">2스템 · 보컬 / 반주 (빠른 방식)</option></select></label><small>6스템은 약 136MB 모델, CPU 처리, 최대 6분입니다. 피아노와 기타는 음원별로 누음이 있을 수 있습니다. 모델: HT-Demucs 6s · StemSplitio ONNX 변환. 모델 이용 조건 확인 후 사용하세요. 상업용 사용은 라이선스 확인이 필요합니다.</small><p data-cache-state role="status"></p><details data-register><summary>모델 다운로드 실패 시 · 직접 등록</summary><p><a data-model-link href="'+SIX_URL+'" target="_blank" rel="noopener noreferrer">6스템 모델 내려받기 (약 136MB)</a></p><label>받은 ONNX 모델 파일<input data-model-file type="file" accept=".onnx"></label><button type="button" data-install>모델 직접 등록</button><small>선택한 분리 방식에 맞는 검증된 모델만 저장됩니다. 원본 음원은 외부로 전송하지 않습니다.</small></details>')+
       '<div class="row"><button type="button" data-auto>분리 후 MIDI 일괄 변환</button><button type="button" data-split>음원만 분리</button></div></section><section data-step="drum" hidden><h3>드럼 세부 트랙</h3><label>드럼 전체 WAV/MP3<input data-kit type="file" accept="audio/*,.wav,.mp3"></label>'+(pc?'<div class="row"><button type="button" data-kit-load>PC 드럼 모델 조회</button><select data-kit-model aria-label="드럼 분리 모델"></select><button type="button" data-kit-ai>5파트 WAV 분리 및 MIDI 변환</button></div><small>Applio에 다섯 드럼 파트를 각각 출력하는 모델이 설치되어 있어야 합니다. 분리 탭의 포트를 사용합니다.</small>':'')+'<button type="button" data-kit-run>드럼 한 파일에서 5파트 MIDI 추정</button><p>파일을 비우면 직전 분리 결과의 드럼을 사용합니다. 타격 주파수와 잔향을 분석하므로 겹친 소리나 열린 하이햇은 잘못 구분될 수 있습니다. 음원은 원본 드럼으로 저장됩니다.</p><h4>파트별 음원이 있는 경우</h4><p>킥 · 스네어 · 하이햇 · 탐 · 심벌을 각각 이미 분리한 WAV/MP3로 가져올 수 있습니다. 5스템 AI 모델은 별도 검증 중입니다. 주파수 필터만으로 악기별 WAV를 분리했다고 표시하지 않습니다.</p><div data-drum-inputs></div><button type="button" data-drum-midi>드럼 파트 MIDI 변환</button></section><section data-step="midi" hidden><button type="button" data-resume disabled>분리 결과 MIDI 변환</button>'+
       '<label>이미 분리된 음원 여러 개 (같은 시작점, 선택)<input data-stems type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.flac"></label><div data-assign></div><button type="button" data-manual>선택한 스템 MIDI 일괄 변환</button></section><section data-step="result" hidden><p>완료된 음원과 MIDI를 아래에서 저장하세요.</p></section><label><input type="checkbox" data-vocal-midi '+(pc?'checked':'')+'> 보컬도 MIDI로 변환</label><label>공통 BPM (비우면 추정)<input data-bpm type="number" min="20" max="300" step=".1" placeholder="자동"></label>'+
       '<label>MIDI 출력 방식 <select data-midi-style><option value="clean" selected>깔끔한 MIDI형 (기본)</option><option value="raw">원음 충실형</option></select></label><small>짧은 잔음과 중복음을 줄이고 연주 타이밍은 유지합니다. 분리 음원은 바뀌지 않습니다.</small>'+
@@ -740,10 +740,22 @@ const StemMidi=(()=>{
         status(models.length?models.length+'개 모델 · 선택 후 시작':'설치된 다중 스템 모델 없음 · Applio의 오디오 분리에서 Demucs 등 다중 스템 모델을 설치하세요.');
       }catch(e){status(e.message);}finally{controller=null;lock(false);}
     };
-    if(!pc){q('web-model').onchange=()=>{const six=q('web-model').value==='six';q('model-link').href=six?SIX_URL:Sep.MODEL.mirror;q('model-link').textContent=six?'6스템 모델 내려받기 (약 136MB)':'2스템 모델 내려받기 (약 67MB)';q('model-file').value='';};}
+    async function refreshCache(){
+      if(pc)return;
+      const six=q('web-model').value==='six',box=q('cache-state'),panel=q('register');
+      panel.hidden=false;
+      box.textContent='모델 저장 상태 확인 중';
+      try{
+        const cached=six?!!(await (await caches.open('melody-gongbang-models-v1')).match(SIX_URL)):await Sep.isCached();
+        if(six!==(q('web-model').value==='six'))return;
+        panel.hidden=cached;
+        box.textContent=cached?'모델 저장됨 · 실행 시 자동으로 확인합니다.':'저장된 모델 없음 · 분리 시작 시 자동 다운로드합니다.';
+      }catch{box.textContent='브라우저의 모델 저장 상태를 확인할 수 없습니다.';}
+    }
+    if(!pc){refreshCache();q('web-model').onchange=()=>{const six=q('web-model').value==='six';q('model-link').href=six?SIX_URL:Sep.MODEL.mirror;q('model-link').textContent=six?'6스템 모델 내려받기 (약 136MB)':'2스템 모델 내려받기 (약 67MB)';q('model-file').value='';refreshCache();};}
     if(!pc)q('install').onclick=async()=>{
       if(controller)return;controller=new AbortController();lock(true);q('stop').disabled=true;
-      try{status('모델 파일 확인 중');await (q('web-model').value==='six'?installSix(q('model-file').files[0]):Sep.installModel(q('model-file').files[0]));status('모델 등록 완료 · 분리 후 MIDI 일괄 변환을 다시 누르세요.');}
+      try{status('모델 파일 확인 중');await (q('web-model').value==='six'?installSix(q('model-file').files[0]):Sep.installModel(q('model-file').files[0]));refreshCache();status('모델 등록 완료 · 분리 후 MIDI 일괄 변환을 다시 누르세요.');}
       catch(e){status('실패: '+e.message);}finally{controller=null;lock(false);}
     };
     q('stop').onclick=()=>{controller?.abort();if(sepOwned)Sep.cancel();status('중단 요청 · Applio에서 이미 실행한 작업은 계속될 수 있습니다.');};
@@ -820,7 +832,7 @@ const StemMidi=(()=>{
         if(!q('vocal-midi').checked)for(const [i,s]of stems.entries())if(s.kind==='vocals'){const row=document.createElement('div');row.className='row';const b=document.createElement('b');b.textContent=s.label+' · 음원만';row.append(b);link(row,s.blob,s.manual?s.blob.name:'stem_'+(i+1)+'_vocals.wav','음원');panel.append(row);}
         step('result');q('progress').value=1;status('변환 완료 · '+tracks.filter(t=>!t.notes.length).length+'개 무음/미검출 트랙 · 결과를 확인하세요.');
       }catch(e){status(signal.aborted?'중단됨 · 원본 유지':'실패: '+e.message);}
-      finally{sepOwned=false;controller=null;lock(false);}
+      finally{sepOwned=false;controller=null;lock(false);refreshCache();}
     }
   }
   if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{mount(document.getElementById('stem-midi-web'));mount(document.getElementById('stem-midi-pc'),true);});
