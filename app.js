@@ -1763,7 +1763,10 @@ $('sourcePanel').hidden=false;$('sourcePanel').open=false;$('stemMap4').replaceC
     });
     if(!sections.some(s=>s.ids.length))throw Error('연주할 악기를 한 가지 이상 지정하세요.');
     if(/잔잔|차분|부드|soft|gentle/.test(text))for(const row of sections)if(!row.locked)row.gain*=.86;
-    return {style,sections,inferred,solo:/일렉(?:트릭)?기타솔로|electricguitarsolo/.test(text),fills:!/애드리브없이|nofills/.test(text),mood:/잔잔|차분|부드|soft|gentle/.test(text)?'gentle':/강렬|웅장|폭발|power/.test(text)?'powerful':'balanced'};
+    return {style,sections,inferred,solo:/일렉(?:트릭)?기타솔로|electricguitarsolo/.test(text),fills:!/애드리브없이|nofills/.test(text),
+      rhythm:/필인(?:은|을)?(?:없이|제외|빼|금지)|nofills|withoutfills|변주없이/.test(text)?'off':
+        /화려|강렬|폭발|파워풀|강한필인|powerful|bigfills/.test(text)?'bold':
+        /잔잔|차분|절제|담백|gentle|subtle/.test(text)?'light':'natural',mood:/잔잔|차분|부드|soft|gentle/.test(text)?'gentle':/강렬|웅장|폭발|power/.test(text)?'powerful':'balanced'};
   }
   async function directSession4(plan,sc){
     const model=globalThis.LanguageModel;
@@ -3380,7 +3383,7 @@ $('refStatus').textContent='악기 스템을 선택하고 분석하세요. 악�
             $('o4adlib').checked=plan.fills;$('o4introSolo').checked=plan.solo&&band.has('eguitar');
             $('o4solo').value='none';$('o4mel').checked=$('sessionGuide4').checked;syncMelody4();
             const names={intro:'전주',verse:'1절','Verse 2':'2절',chorus:'후렴','Final Chorus':'마지막 후렴',outro:'엔딩',interlude:'간주',bridge:'브리지','Pre-Chorus':'프리코러스'};
-            info.textContent=(ai?'브라우저 AI':'키워드 편곡')+' · '+Synth.STYLES[plan.style].label+(plan.inferred?' · 구간 추정':' · 구간 태그')+'\n'+plan.sections.map(r=>(r.bar+1)+'마디 '+names[r.label]+' · '+(r.ids.map(k=>Synth.INSTR[k]?.label||'드럼').join(', ')||'쉼')).join('\n');
+            info.textContent=(ai?'브라우저 AI':'키워드 편곡')+' · '+Synth.STYLES[plan.style].label+' · '+({off:'필인 끔',light:'절제된 리듬',natural:'자연스러운 리듬',bold:'강한 리듬'})[plan.rhythm]+(plan.inferred?' · 구간 추정':' · 구간 태그')+'\n'+plan.sections.map(r=>(r.bar+1)+'마디 '+names[r.label]+' · '+(r.ids.map(k=>Synth.INSTR[k]?.label||'드럼').join(', ')||'쉼')).join('\n');
             S.planKey=key;S.session=plan;
           }
           sc={...sc,sections:S.session.sections};
