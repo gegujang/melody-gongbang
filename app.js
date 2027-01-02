@@ -1482,6 +1482,7 @@ const App = (() => {
       .map(([a, b]) => `<div class="stat"><small>${esc4(a)}</small><b>${esc4(b)}</b></div>`).join('');
     $('r4').style.display = ''; $('o4style').value = sc.meter === 3 ? 'waltz' : 'ballad'; styleChanged();
     setTempoRange4(100);vocalControls4(null);
+    if($('refLead')){$('refLead').value=100;$('refRate').value=0;updateSyncLabels4();}
     $('o4k').value = 0; $('o4t').value = 100; $('o4k').oninput(); $('o4t').oninput();
     $('b4guide').disabled = true; $('b4rec').disabled = true; $('b4mix').disabled = true; $('b4accplay').disabled = true;
     if ($('b4midi')) $('b4midi').disabled = true;
@@ -1500,7 +1501,12 @@ const App = (() => {
     renderScore4(sc, xml4, tSeek => {
       if (player4 && player4.buf) playBuf(player4.buf, player4.btn, player4.label, tSeek);
       else if (S.acc) playBuf(S.acc, $('b4accplay'), '▶ 편곡 듣기', tSeek);
-    }).then(c => { S.scoreCtl = c; }).catch(() => {});
+    }).then(c => {
+      if(state.t4!==S)return;
+      S.scoreCtl=c;
+      if(S.A&&S.opts)c.setKeyTempo(S.opts.transpose,S.opts.tempoPct,S.A.countIn);
+      else c.setKeyTempo(+$('o4k').value,+$('o4t').value,0);
+    }).catch(() => {});
   }
   // ---------- ④ 가사 ↔ 음표 맞추기 (2.1단계)
   function arrangementLyrics4(text){
@@ -1656,6 +1662,7 @@ const App = (() => {
     if(Object.keys(live).length)A.stemAudio=live;
   }
   function vocalControls4(A){
+    if($('refSync'))$('refSync').hidden=!A?.previewVocal;
     if(!$('refVocal'))return;
     $('refVocal').disabled=$('refVocalVol').disabled=!A?.previewVocal;
     const n=Object.keys(A?.stemAudio||{}).length;
@@ -1744,6 +1751,16 @@ const App = (() => {
     vol.flute = +($('o4melv')?.value ?? 100) / 100;
     return { style: $('o4style').value, inst, vol, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: $('o4mel').checked, melodyInst: mInst, soloInst: $('o4solo')?.value || 'none', adlib: $('o4adlib') ? $('o4adlib').checked : true, instrumentalSolo: $('o4introSolo').checked, countInBars: 1, synthMode: $('o4synth')?.value || 'auto' };
   }
+  // Shift the visual cursor only. Both clocks start at the first musical beat.
+  function refCursorTime4(time,countIn,leadMs,ratePct){
+    if(time<countIn)return time;
+    return countIn+(time-countIn)*(1+ratePct/100)+leadMs/1000;
+  }
+  function updateSyncLabels4(){
+    const lead=+$('refLead').value,rate=+$('refRate').value;
+    $('refLeadText').textContent=(lead>0?'+':'')+(lead/1000).toFixed(2)+'초';
+    $('refRateText').textContent=(rate>0?'+':'')+rate.toFixed(2)+'%';
+  }
   let player4 = null;
   function playBuf(buf, btn, label, startAt = 0) {
     if (player4) { const sameBtn = player4.btn === btn && startAt === 0; player4.stop(); if (sameBtn) { player4 = null; return; } }
@@ -1770,13 +1787,18 @@ const App = (() => {
     s.start(t0,offset);
     t4Mixer.timelineUpdate(offset);
     btn.textContent = '■ 멈춤';
-    const timer = setInterval(() => {
-      const curT = offset + (ctx.currentTime - t0);
-      state.t4?.scoreCtl?.update(curT); t4Mixer.timelineUpdate(curT);
-    }, 50);
-    const stop = () => { clearInterval(timer); try { s.stop(); } catch { } ctx.close(); btn.textContent = label; state.t4?.scoreCtl?.clear(); };
+    let frame,lastTimeline=-1;
+    const advance=()=>{
+      const curT=offset+Math.max(0,ctx.currentTime-t0);
+      const cursor=monitor&&$('refLead')?refCursorTime4(curT,A.countIn,+$('refLead').value,+$('refRate').value):curT;
+      state.t4?.scoreCtl?.update(cursor);
+      if(curT-lastTimeline>=.05){t4Mixer.timelineUpdate(curT);lastTimeline=curT;}
+      frame=requestAnimationFrame(advance);
+    };
+    frame=requestAnimationFrame(advance);
+    const stop = () => { cancelAnimationFrame(frame); try { s.stop(); } catch { } ctx.close(); btn.textContent = label; state.t4?.scoreCtl?.clear(); };
     const setGain = v => { try { g.gain.setTargetAtTime(v, ctx.currentTime, 0.02); } catch { g.gain.value = v; } };
-    s.onended = () => { clearInterval(timer); if(ctx.state!=='closed')ctx.close().catch(()=>{}); if (player4?.stop === stop) { player4 = null; btn.textContent = label; state.t4?.scoreCtl?.clear(); } };
+    s.onended = () => { cancelAnimationFrame(frame); if(ctx.state!=='closed')ctx.close().catch(()=>{}); if (player4?.stop === stop) { player4 = null; btn.textContent = label; state.t4?.scoreCtl?.clear(); } };
     player4 = { stop, btn, setGain, setVocal, buf, label };
   }
   // ---------- ④ 악기별 트랙 믹서 · 이펙트(EQ·리버브·딜레이) · 마스터링 · WAV/MP3 엔진
@@ -2211,6 +2233,10 @@ const App = (() => {
     }
     $('o4k').oninput = () => { const v = +$('o4k').value; $('v4k').textContent = v === 0 ? '원키' : (v > 0 ? '+' : '') + v; state.t4?.scoreCtl?.setKeyTempo(v, +$('o4t').value, state.t4?.A?.countIn || 0); invalidate(); };
     $('o4t').oninput = () => { $('v4t').textContent = $('o4t').value; const S = state.t4; $('v4bpm').textContent = S.sc ? Math.round(S.sc.bpm * $('o4t').value / 100) : ''; S?.scoreCtl?.setKeyTempo(+$('o4k').value, +$('o4t').value, S?.A?.countIn || 0); invalidate(); };
+    if($('refLead')){
+      $('refLead').oninput=$('refRate').oninput=updateSyncLabels4;
+      $('refSyncReset').onclick=()=>{$('refLead').value=0;$('refRate').value=0;updateSyncLabels4();};
+    }
     if ($('b4scoretog')) $('b4scoretog').onclick = () => {
       const w = $('t4scoreWrap'), show = w.style.display === 'none';
       w.style.display = show ? 'block' : 'none';
