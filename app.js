@@ -1656,7 +1656,9 @@ const App = (() => {
         if($('voicePick4')){$('voicePick4').hidden=true;$('voiceFile4').value='';}
         originalPlayer4(null);
         if($('mixPanel')){$('mixPanel').hidden=true;$('mixFile').value='';$('mixStatus').textContent='';$('mixRun').disabled=false;}
-$('sourcePanel').hidden=false;$('sourcePanel').open=true;$('stemMap4').replaceChildren();
+$('sourcePanel').hidden=false;$('sourcePanel').open=false;$('stemMap4').replaceChildren();
+    $('sessionPanel4').hidden=false;$('sessionPanel4').append($('words4'));
+    $('sessionText4').value='';$('sessionInfo4').textContent='';
         $('scorePresets').hidden=false;$('arrNote').textContent='';
       }
     }
@@ -1705,14 +1707,94 @@ $('sourcePanel').hidden=false;$('sourcePanel').open=true;$('stemMap4').replaceCh
     });
     return {tags,toks:Score.lyricTokens(plain)};
   }
+
+  function sessionPlan4(sc,prompt,chosen){
+    const text=prompt.toLowerCase().replace(/\s+/g,'');
+    const genres={rockballad:/[락록]발라드|rockballad/,kballad:/k-?발라드|kballad/,folkrock:/포크[락록]|folkrock/,slowrock:/슬로[우]?[락록]|slowrock/,rockdance:/[락록]댄스|rockdance/,poprock:/팝[락록]|poprock|rock/,citypop:/시티팝|citypop/,jazzpop:/재즈팝|jazzpop/,jazz:/재즈|스윙|jazz|swing/,shuffle:/셔플|shuffle/,disco:/디스코|disco/,gogo:/고고|gogo/,funk:/펑[키크]|funk/,bossa:/보사노바|bossa/,trot:/트로트|trot/,ccm:/찬양|ccm/,waltz:/왈츠|waltz/,ballad:/발라드|ballad/,acoustic:/포크|어쿠스틱|acoustic|folk/};
+    const style=Object.keys(genres).find(k=>genres[k].test(text))||chosen;
+    const kinds={eguitar:'일렉(?:트릭)?기타|electricguitar|eguitar',epiano:'전자피아노|일렉피아노|건반|epiano|electricpiano',guitar:'통기타|어쿠스틱기타|기타|acousticguitar|guitar',piano:'피아노|piano',bass:'베이스|bass',strings:'스트링|현악|strings?',wind:'색소폰|관악|sax|wind',accordion:'아코디언|accordion',percussion:'퍼커션|봉고|셰이커|percussion',drums:'드럼|drums?'};
+    function read(s){
+      const yes=[],no=[];
+      for(const [id,pat] of Object.entries(kinds)){
+        s=s.replace(new RegExp('(?:no|without)?(?:'+pat+')(?:은|는|을|를)?(?:없이|없는|빼고|제외|금지|빼줘)?','g'),m=>{
+          (/^(no|without)|없이|없는|빼고|제외|금지|빼줘/.test(m)?no:yes).push(id);return ' ';
+        });
+      }
+      return {yes,no};
+    }
+    const sectionRe=/(마지막후렴|finalchorus|프리코러스|pre-?chorus|후렴|chorus|전주|intro|간주|interlude|엔딩|후주|outro|브릿지|브리지|bridge|[12]절|verse[12]?)/g;
+    const category=s=>/마지막후렴|finalchorus/.test(s)?'final':/pre-?chorus|프리코러스/.test(s)?'build':/후렴|chorus/.test(s)?'chorus':/전주|intro/.test(s)?'intro':/간주|interlude/.test(s)?'interlude':/후주|엔딩|outro/.test(s)?'outro':/bridge|브릿지|브리지/.test(s)?'bridge':/2절|verse2/.test(s)?'second':'verse';
+    const pieces=text.split(sectionRe),base=read(pieces[0]),rules={};
+    for(let i=1;i<pieces.length;i+=2)rules[category(pieces[i])]=pieces[i+1];
+    const st=Synth.STYLES[style],only=s=>/만으로|(?:기타|피아노|드럼|베이스|스트링)만|only/.test(s);
+    const core=[...new Set([...(only(pieces[0])&&base.yes.length?[]:[...st.inst,...(st.drums==='none'?[]:['drums'])]),...base.yes])].filter(k=>!base.no.includes(k));
+    const starts=Score.arrangementBarStarts(sc),cuts=new Map();
+    for(const sec of sc.sections||[]){
+      const label=String(sec.label).toLowerCase().replace(/\s+/g,'');
+      if(!Number.isFinite(sec.q4)||!label.match(sectionRe))continue;
+      const bar=starts.findIndex((s,i)=>sec.q4<(starts[i+1]??sc.lengthQ)-1e-6);
+      if(bar>=0)cuts.set(bar,category(label));
+    }
+    const inferred=!cuts.size,n=starts.length;
+    if(inferred){
+      cuts.set(0,'verse');
+      if(n>=4)cuts.set(Math.floor(n/2),'chorus');
+      if(n>=12){
+        cuts.set(0,'intro');cuts.set(Math.min(4,Math.floor(n/8)),'verse');
+        cuts.delete(Math.floor(n/2));cuts.set(Math.floor(n*.32),'chorus');
+        cuts.set(Math.floor(n*.5),'interlude');cuts.set(Math.floor(n*.6),'second');
+        cuts.set(Math.floor(n*.74),'final');cuts.set(n-1,'outro');
+      }
+    }
+    if(!cuts.has(0))cuts.set(0,'intro');
+    const rows=[...cuts].sort((a,b)=>a[0]-b[0]);
+    const last=rows.findLastIndex(([,s])=>s==='chorus');
+    const sections=rows.map(([bar,s],i)=>{
+      if(i===last&&s==='chorus'&&(rules.final||rows.slice(0,i).some(x=>x[1]==='chorus')))s='final';
+      const phrase=rules[s]??rules[s==='final'?'chorus':s==='second'?'verse':s]??'';
+      const {yes,no}=read(phrase);
+      const thin=['intro','outro','verse'].includes(s);
+      const band=core.filter(k=>!no.includes(k));
+      let ids=thin?band.filter(k=>!['drums','percussion','eguitar',...(s==='verse'?[]:['bass'])].includes(k)):band;
+      if(yes.length)ids=only(phrase)||thin?yes:[...band,...yes];
+      ids=[...new Set(ids.length?ids:band)].filter(k=>!base.no.includes(k)&&!no.includes(k));
+      const gain=/잔잔|조용|soft/.test(phrase)?.77:/강렬|웅장|폭발|power/.test(phrase)?1.12:s==='final'?1.07:s==='second'?1.03:1;
+      return {bar,q4:starts[bar],label:({final:'Final Chorus',second:'Verse 2',build:'Pre-Chorus'})[s]||s,ids,gain,locked:!!phrase||only(pieces[0])};
+    });
+    if(!sections.some(s=>s.ids.length))throw Error('연주할 악기를 한 가지 이상 지정하세요.');
+    if(/잔잔|차분|부드|soft|gentle/.test(text))for(const row of sections)if(!row.locked)row.gain*=.86;
+    return {style,sections,inferred,solo:/일렉(?:트릭)?기타솔로|electricguitarsolo/.test(text),fills:!/애드리브없이|nofills/.test(text),mood:/잔잔|차분|부드|soft|gentle/.test(text)?'gentle':/강렬|웅장|폭발|power/.test(text)?'powerful':'balanced'};
+  }
+  async function directSession4(plan,sc){
+    const model=globalThis.LanguageModel;
+    if(!model||plan.sections.length>32)return false;
+    let session;
+    try{
+      const options={expectedInputs:[{type:'text',languages:['en']}],expectedOutputs:[{type:'text',languages:['en']}]};
+      if(await model.availability(options)!=='available')return false;
+      const signal=AbortSignal.timeout(18000);
+      session=await model.create({...options,signal});
+      const rows=plan.sections.map(({bar,label,ids},i)=>({label,bars:(plan.sections[i+1]?.bar??Score.arrangementBarStarts(sc).length)-bar,ids}));
+      const reply=await session.prompt('Act as a session arranger. Select a tasteful subset of the listed ids per section, preserve the groove, leave space in verses and build toward the climax. Give each section a dynamic multiplier gain from 0.75 to 1.15. Return JSON only, an array of objects with ids and gain in the same order. '+JSON.stringify({genre:plan.style,mood:plan.mood,bpm:sc.bpm,meter:sc.meter,sections:rows}),{signal});
+      const arr=JSON.parse(reply.replace(/^\s*```(?:json)?|```\s*$/g,''));
+      if(!Array.isArray(arr)||arr.length!==rows.length)return false;
+      const next=plan.sections.map((s,i)=>{
+        const r=arr[i];
+        if(!Array.isArray(r.ids)||!Number.isFinite(r.gain))throw Error();
+        const ids=s.ids.filter(id=>r.ids.includes(id));
+        return {...s,ids:s.locked||!ids.length?s.ids:ids,gain:Math.max(.65,Math.min(1.2,s.gain*r.gain))};
+      });
+      plan.sections=next;return true;
+    }catch{return false;}finally{session?.destroy();}
+  }
   function taggedScore4(sc,text){
-    if(sc.sections?.length||!sc.notes.length)return sc;
+    if(sc.sections?.some(x=>/intro|verse|chorus|interlude|bridge|outro|전주|간주|절|후렴|후주|엔딩/i.test(x.label))||!sc.notes.length)return sc;
     const {tags,toks}=arrangementLyrics4(text);
     const sections=[];
     let i=0;
     for(const {label,pos} of tags){
       while(i<toks.length&&toks[i].pos<pos)i++;
-      if(!/^(intro|verse|pre[- ]?chorus|chorus|bridge|interlude|instrumental|outro|전주|간주|후렴|절|브릿지|후주|엔딩)/i.test(label))continue;
+      if(!/^(intro|verse|pre[- ]?chorus|final chorus|chorus|bridge|interlude|instrumental|outro|[12]절|마지막 후렴|전주|간주|후렴|절|브릿지|후주|엔딩)/i.test(label))continue;
       const instrumental=/^(intro|interlude|instrumental|outro|전주|간주|후주|엔딩)/i.test(label);
       const q4=instrumental?(i?sc.notes[i-1]?.q1:0):sc.notes[i]?.q0;
       if(!Number.isFinite(q4)||q4>=sc.lengthQ)continue;
@@ -2727,7 +2809,7 @@ if(!state.t4?.reference)styleChanged();
       const guide=key.startsWith('guide:'),id=guide?key.slice(6):key;
       const single={...config,inst:guide?{}:{[id]:true},drums:id==='drums',melodyGuide:guide,
         soloInst:'none',adlib:false,instrumentalSolo:false};
-      const sc=taggedScore4(S.sc,$('o4lyr').value);
+      const sc=config.session?{...S.sc,sections:config.session.sections}:taggedScore4(S.sc,$('o4lyr').value);
       const ref=S.savedReference?.enabled?S.savedReference:null;
       let part;
       // Some styles have no written part for the requested instrument.
@@ -3044,7 +3126,9 @@ if(!state.t4?.reference)styleChanged();
       if(state.t4)state.t4.mode=mix?'mixMode':$('refUse').checked?'refUse':'scoreMode';
       const original=$('refUse').checked;
 $('sourcePanel').hidden=false;
-if(original)$('sourcePanel').open=true;
+$('sessionPanel4').hidden=original;
+      (original?$('sourcePanel').querySelector('.ref-layout'):$('sessionPanel4')).append($('words4'));
+      $('sourcePanel').open=original;
       $('scorePresets').hidden=original;
       $('refParts').hidden=!original||!state.t4?.reference;
 $('arrNote').textContent=original?'원음과 가상악기를 악기별로 선택하세요. 악보와 전주·반복 순서를 맞춰 주세요.':'악보 코드와 스타일로 새 연주를 만듭니다. 스템을 분석했다면 악기 배정을 이어받습니다.';
@@ -3108,7 +3192,7 @@ if(!S.reference)styleChanged();
       if(exportingCubase||!A)return;
       exportingCubase=true;enableExports(S);
       try{
-        const data=StudioTracks.serialize({title:S.title,lyrics:$('o4lyr').value,score:S.sc,arrangement:A,options:S.opts,mixer:t4Mixer.snapshot()});
+        const data=StudioTracks.serialize({title:S.title,lyrics:$('o4lyr').value,score:S.opts.session?{...S.sc,sections:S.opts.session.sections}:S.sc,arrangement:A,options:S.opts,mixer:t4Mixer.snapshot()});
         const check=()=>{if(state.t4!==S||S.A!==A)throw new Error('반주가 바뀌었어요. ZIP을 다시 저장해 주세요.');};
         const blob=await StudioTracks.cubasePackage(data,async id=>{check();const buf=await t4Mixer.dryStem(S,A,id);check();return buf;},(id,f)=>prog('p4',id==='zip'?'ZIP 파일 묶는 중':'Cubase Dry WAV · '+id,Math.min(.95,f)));
         check();saveFile(blob,safeName(S.title)+'_Cubase.zip','fb4');
@@ -3127,7 +3211,7 @@ if(!S.reference)styleChanged();
     async function openProject4(p){
       if(rendering||!$('b4stop').disabled)throw new Error('현재 작업이 끝난 뒤 프로젝트를 불러와 주세요.');
       setScore4(p.score,p.title);const S=state.t4;
-      restoreOpts(p.options);S.opts=p.options;S.A=p.arrangement;S.edited=true;
+      restoreOpts(p.options);$('sessionText4').value=p.options.sessionPrompt||'';$('sessionGuide4').checked=p.options.melodyGuide;S.opts=p.options;S.A=p.arrangement;S.edited=true;
       $('o4lyr').value=p.lyrics;lyrUpdate();
       if(p.reference){
         S.savedReference=p.reference;
@@ -3247,6 +3331,13 @@ if($('refAudio'))bindReference4(()=>{updateModeUI();invalidate();});
       }catch(e){if(state.t4===S&&S.A===A){log('t4 acc error',e.stack||e.message);showError('p4',e);T.results.error4=e.message;}}
       finally{$('o4inst').inert=false;$('o4melinst').disabled=false;rendering=false;$('b4acc').disabled=false;$('f4project').disabled=false;enableExports(state.t4);}
     }
+    $('sessionExample4').onclick=()=>{$('sessionText4').value=$('sessionText4').placeholder;$('sessionText4').focus();};
+    $('sessionRun4').onclick=()=>{
+      if(!$('sessionText4').value.trim()){$('sessionInfo4').textContent='원하는 장르와 악기를 입력하세요.';return;}
+      if($('b4acc').disabled||!$('b4stop').disabled){$('sessionInfo4').textContent='재생이나 진행 중인 작업이 끝난 뒤 다시 눌러 주세요.';return;}
+      if(state.t4)state.t4.planKey=null;
+      $('b4acc').click();
+    };
     $('b4acc').onclick=async()=>{
       if($('mixMode')?.checked && state.t4?.mix && $('mixFile').files[0]!==state.t4.mix.file){
         $('mixStatus').textContent='선택한 파일의 스타일을 다시 분석해 주세요.';return;
@@ -3270,7 +3361,32 @@ $('refStatus').textContent='악기 스템을 선택하고 분석하세요. 악�
       try{
         if(S.edited&&!window.confirm('자동 반주를 새로 만들면 현재 트랙 편집이 사라집니다. 계속할까요?'))return;
         if(player4){player4.stop();player4=null;}
+        let sc=taggedScore4(S.sc,$('o4lyr').value);
+        const prompt=$('scoreMode').checked?$('sessionText4').value.trim():'';
+        if(prompt){
+          const key=JSON.stringify([prompt,$('o4lyr').value,$('sessionGuide4').checked]);
+          if(S.planKey!==key){
+            const plan=sessionPlan4(sc,prompt,$('o4style').value);
+            const info=$('sessionInfo4');
+            info.textContent='구간별 악기와 연주 강약을 정하고 있습니다…';
+            $('r4').inert=true;
+            let ai;
+            try{ai=await directSession4(plan,sc);}finally{$('r4').inert=false;}
+            if(state.t4!==S||!$('scoreMode').checked)return;
+            const band=new Set(plan.sections.flatMap(r=>r.ids));
+            $('o4style').value=plan.style;styleChanged();
+            document.querySelectorAll('#o4inst [data-inst]').forEach(c=>c.checked=band.has(c.dataset.inst));
+            $('o4drum').checked=band.has('drums');
+            $('o4adlib').checked=plan.fills;$('o4introSolo').checked=plan.solo&&band.has('eguitar');
+            $('o4solo').value='none';$('o4mel').checked=$('sessionGuide4').checked;syncMelody4();
+            const names={intro:'전주',verse:'1절','Verse 2':'2절',chorus:'후렴','Final Chorus':'마지막 후렴',outro:'엔딩',interlude:'간주',bridge:'브리지','Pre-Chorus':'프리코러스'};
+            info.textContent=(ai?'브라우저 AI':'키워드 편곡')+' · '+Synth.STYLES[plan.style].label+(plan.inferred?' · 구간 추정':' · 구간 태그')+'\n'+plan.sections.map(r=>(r.bar+1)+'마디 '+names[r.label]+' · '+(r.ids.map(k=>Synth.INSTR[k]?.label||'드럼').join(', ')||'쉼')).join('\n');
+            S.planKey=key;S.session=plan;
+          }
+          sc={...sc,sections:S.session.sections};
+        }else if($('scoreMode').checked){S.planKey=null;S.session=null;$('sessionInfo4').textContent='';}
         const nextOpts=opts4();
+        if(prompt){nextOpts.session=S.session;nextOpts.sessionPrompt=prompt;}
         const saved=S.reference&&!$('mixMode')?.checked?{duration:S.reference.duration,tracks:S.reference.tracks,routes:{...S.reference.routes},
           enabled:$('refUse').checked,followChords:$('refChord').checked}:null;
         if(saved?.enabled){
@@ -3281,7 +3397,7 @@ $('refStatus').textContent='악기 스템을 선택하고 분석하세요. 악�
           const pct=sourceTempo4(S.sc,S.mix.voice);
           if(pct&&Math.round(pct)===nextOpts.tempoPct)nextOpts.tempoPct=pct;
         }
-        const next=Synth.arrange(taggedScore4(S.sc,$('o4lyr').value),nextOpts,saved?.enabled?saved:null);
+        const next=Synth.arrange(sc,nextOpts,saved?.enabled?saved:null);
         if($('mixMode')?.checked)applyMix4(next,S.mix,S.sc,nextOpts,$('mixFollow')?.checked!==false);
         attachPerformance4(next,S.reference,nextOpts,saved,$('refSound')?.checked);
         S.opts=nextOpts;S.A=next;S.savedReference=saved;S.acc=null;S.guide=null;S.final=null;S.edited=false;
