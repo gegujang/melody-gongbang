@@ -180,7 +180,7 @@ const StudioTracks = (() => {
       const wav=Mix.stemWavBlob(buf,A.countIn);
       assert(wav.size===44+n*4,'WAV 파일 길이가 일치하지 않아요.');
       const midi=name.replace('audio/','midi/').replace('_Dry.wav','.mid');
-      files.push({name,data:wav},{name:midi,data:Score.toArrangementMIDI(P.score,stem(A,id),P.options)});
+      files.push({name,data:wav},{name:midi,data:Score.toArrangementMIDI(P.score,stem(A,id),{...P.options,melodyGuide:false})});
       manifest.tracks.push({id,label:label(id),file:name,midi,startSample:0,lengthSamples:n});
     }
     const readme=['멜로디공방 · Cubase/DAW 전달용 ZIP','',P.title,
