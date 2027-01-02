@@ -448,7 +448,7 @@ body.mg-work #tabs{display:none}
     <div class="arr-choices" role="radiogroup" aria-label="편곡 방식">
 <label><input name="arrMode" type="radio" id="refUse"> <strong>원곡 유지</strong><small>멀티스템을 그대로 듣고 원하는 악기만 가상악기로 바꿉니다.</small></label>
 <input type="checkbox" id="mixMode" hidden>
-<label><input name="arrMode" type="radio" id="scoreMode" checked> <strong>새 스타일</strong><small>악보 코드와 선택한 스타일로 새 반주를 만듭니다. 악보만 있어도 됩니다.</small></label>
+<label><input name="arrMode" type="radio" id="scoreMode" checked> <strong>새 스타일</strong><small>악보와 프롬프트로 구간별 악기와 강약을 정합니다.</small></label>
     </div>
     <div id="mixPanel" hidden>
       <label>원곡 음원 <input type="file" id="mixFile" accept="audio/*"></label>
@@ -465,14 +465,24 @@ body.mg-work #tabs{display:none}
       </div>
       <div id="mixVoiceInfo" class="hint" role="status"></div>
     </div>
-    <div id="scorePresets" class="row">
+    <div id="sessionPanel4" class="ref-layout">
+<div class="ref-file">
+<label for="sessionText4"><strong>편곡 프롬프트</strong></label>
+<textarea id="sessionText4" rows="5" maxlength="1200" style="width:100%;box-sizing:border-box;margin:8px 0;padding:12px;font:inherit;border:1px solid #9fbdb4;border-radius:10px" placeholder="록 발라드. 전주는 피아노만, 1절은 통기타와 베이스, 후렴은 웅장한 스트링과 드럼, 간주는 일렉기타 솔로, 엔딩은 피아노만"></textarea>
+<div class="row"><button class="btn" type="button" id="sessionExample4">예시 넣기</button>
+<label><input type="checkbox" id="sessionGuide4" checked> 악보 선율도 연주</label></div>
+<p class="hint">악보의 키와 빠르기를 기본으로 사용합니다. 가사는 선택 사항입니다. 구간이 없으면 마디 수로 추정합니다.</p>
+<button type="button" class="big" id="sessionRun4">프롬프트로 반주 만들기</button>
+<p class="hint">기기에 준비된 브라우저 AI를 우선 사용합니다. 미지원 시 장르·악기·구간 키워드로 편곡합니다.</p>
+<output id="sessionInfo4" role="status" style="white-space:pre-line;display:block;line-height:1.6"></output></div></div>
+<div id="scorePresets" class="row">
       <span>빠른 악기 선택</span>
       <button type="button" class="btn" id="onlyGuitar">통기타만</button>
       <button type="button" class="btn" id="onlyPiano">피아노만</button>
       <button type="button" class="btn" id="styleBand">스타일 기본 편성</button>
     </div>
     <div id="arrNote" role="status" class="hint"></div>
-<details class="arr-fold" id="sourcePanel" open><summary>멀티스템 불러오기</summary>
+<details class="arr-fold" id="sourcePanel"><summary>멀티스템 불러오기</summary>
       <div class="ref-layout">
         <div class="ref-file">
 <p class="hint">같은 시작점과 길이로 저장한 악기별 파일을 한 번에 고르세요. 파일당 6분 · 100MB 이하. 합본은 제외하세요. <a href="#stems">음원 분리가 필요한 경우 →</a></p>
@@ -480,8 +490,8 @@ body.mg-work #tabs{display:none}
 <label>스템 파일 <input id="refAudio" type="file" multiple accept="audio/*,.wav,.flac,.mp3"></label><div id="stemMap4" style="width:100%"></div>
       </div>
         </div>
-        <div class="ref-words">
-      <label for="refLyrics" class="ref-title"><strong>가사 입력</strong><small>가이드 보컬 연동</small></label>
+        <div class="ref-words" id="words4">
+      <label for="refLyrics" class="ref-title"><strong>가사 입력</strong><small>구간 태그 · 선택 사항</small></label>
       <div id="refTags" class="row" role="group" aria-label="가사 구간 삽입">
         <button class="btn" type="button">[Intro]</button>
         <button class="btn" type="button">[Verse 1]</button>
@@ -650,12 +660,12 @@ body.mg-work #tabs{display:none}
 <script src="score.js?v=bandtone1"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
-<script src="synth.js?v=realstem3"></script>
+<script src="synth.js?v=session4"></script>
 <script src="sep.js?v=2027010120"></script>
 <script src="annie_editor.js?v=versecheck1"></script>
-<script src="studio_tracks.js?v=realstem3"></script>
+<script src="studio_tracks.js?v=session4"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=multistem1"></script>
+<script src="app.js?v=session4"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=multistem1"></script><!-- home-end -->
 </body></html>
