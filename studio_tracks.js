@@ -123,7 +123,7 @@ const StudioTracks = (() => {
       chords:s.chords.map(c=>({q4:c.q4,root:c.root,q:c.q})),
       measureStarts:s.measureStarts?clone(s.measureStarts):undefined,sections:s.sections?clone(s.sections):undefined,_xml:s._xml,
       unroll:s.unroll?{order:clone(s.unroll.order),folded:!!s.unroll.folded,printedBars:s.unroll.printedBars}:undefined};
-    const arrangement={bpm:a.bpm,spq:a.spq,countIn:a.countIn,dur:a.dur,ev:a.ev.map(e=>({inst:e.inst,t:e.t,d:e.d,p:e.p,v:e.v,...(e.lead===true?{lead:true}:{})})),drum:a.drum.map(e=>({t:e.t,k:e.k,v:e.v??1})),clicks:a.clicks.map(e=>({t:e.t,k:e.k}))};
+    const arrangement={bpm:a.bpm,spq:a.spq,countIn:a.countIn,dur:a.dur,ev:a.ev.map(e=>({inst:e.inst,t:e.t,d:e.d,p:e.p,v:e.v,...(e.lead===true?{lead:true}:{}),...(e.guide===true?{guide:true}:{})})),drum:a.drum.map(e=>({t:e.t,k:e.k,v:e.v??1})),clicks:a.clicks.map(e=>({t:e.t,k:e.k}))};
     return {format:raw.format,version:1,title:raw.title,lyrics:raw.lyrics,score,arrangement,options,mixer,...(raw.reference==null?{}:{reference:projectReference(raw.reference)})};
   }
   function serialize(data){const text=JSON.stringify(project({format:'melody-gongbang-project',version:1,...data}));assert(new TextEncoder().encode(text).length<=20000000,'프로젝트 파일이 20MB를 넘어요.');return text;}
