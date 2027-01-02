@@ -2,8 +2,8 @@
 'use strict';
 const StudioTracks = (() => {
   const ids = ['piano','epiano','guitar','eguitar','strings','bass','wind','flute','accordion','percussion','drums'];
-  const drums = ['kick','snare','hat','rim'];
-  const labels = {kick:'킥',snare:'스네어',hat:'하이햇',rim:'림'};
+  const drums = ['kick','snare','hat','rim','tom','crash'];
+  const labels = {kick:'킥',snare:'스네어',hat:'하이햇',rim:'림',tom:'로우 탐',crash:'크래시 심벌'};
   const label = id => id === 'drums' ? '드럼' : Synth.INSTR[id]?.label || id;
   const assert = (test,msg) => { if (!test) throw new Error(msg || '프로젝트 데이터가 올바르지 않아요.'); };
   const finite = (x,min,max) => typeof x === 'number' && Number.isFinite(x) && x >= min && x <= max;
