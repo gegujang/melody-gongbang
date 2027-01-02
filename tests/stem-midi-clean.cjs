@@ -33,4 +33,15 @@ for(const instrument of ['guitar','piano','strings']){
   const repeated=[hit(60,0,.19,102),hit(64,0,.19,100),hit(60,.21,.303,67),hit(64,.21,.303,69)];
   assert.equal(cleanMidi(repeated,instrument,90).length,4);
 }
+// A brief cluster of upper partials inside a sustained note can mimic a chord.
+for(const instrument of ['piano','guitar']){
+  const root=hit(48,0,1,108);
+  const cluster=[hit(67,.3,.393,70),hit(72,.3,.393,68)];
+  assert.equal(cleanMidi([root,...cluster],instrument,90).length,1);
+  assert.equal(cleanMidi([root,...cluster,hit(64,.3,.6,90)],instrument,90).length,4);
+  assert.equal(cleanMidi([root,hit(67,.3,.393,90),cluster[1]],instrument,90).length,3);
+  assert.equal(cleanMidi([root,hit(67,.3,.393,70),hit(71,.3,.393,68)],instrument,90).length,3);
+  assert.equal(cleanMidi([root,hit(67,.05,.25,95),...cluster],instrument,90).length,4);
+  assert.equal(cleanMidi([root,...cluster],instrument,180).length,3);
+}
 console.log('cleanup PASS');
