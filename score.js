@@ -598,7 +598,8 @@ const Score = (() => {
 
     const gm = { piano: 0, epiano: 4, guitar: 24, eguitar: 27, strings: 48, bass: 33, wind: 66, flute: 73, accordion: 21, percussion: null };
     const names = { piano: 'Piano', epiano: 'Electric Piano', guitar: 'Acoustic Guitar', eguitar: 'Electric Guitar', strings: 'Strings', bass: 'Bass', wind: 'Saxophone', flute: 'Flute', accordion: 'Accordion', percussion: 'Percussion' };
-    const instruments = [...new Set(arrangement.ev.map(e => e.inst))].filter(k => Object.prototype.hasOwnProperty.call(gm, k));
+    const parts=opts.melodyGuide===false?arrangement.ev:arrangement.ev.filter(e=>!e.guide);
+    const instruments = [...new Set(parts.map(e => e.inst))].filter(k => Object.prototype.hasOwnProperty.call(gm, k));
     let channel = 1; // Channel 0 belongs to the original melody.
     for (const inst of instruments) {
       if (channel === 9) channel++;
@@ -609,7 +610,7 @@ const Score = (() => {
         { t: 0, o: -10, bytes: nameMeta(names[inst] || String(inst)) },
         ...(hand?[]:[{ t: 0, bytes: [0xC0 | ch, gm[inst]] }])
       ];
-      for (const e of arrangement.ev) {
+      for (const e of parts) {
         if (e.inst !== inst || !Number.isFinite(+e.t)) continue;
         const a = toTick(+e.t);
         const b = Math.max(a + 1, toTick(+e.t + Math.max(0.03, +(e.d || 0.2))));
