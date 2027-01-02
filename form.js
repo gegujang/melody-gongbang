@@ -263,7 +263,9 @@ const Form = (() => {
     const has = new Array(nBars).fill(false);
     if (o.voice) { const c = new Array(nBars).fill(0); for (const n of song.notes) { const b = Math.floor(n.u0 / barLen); if (!n.inst && b >= 0 && b < nBars) c[b]++; } c.forEach((x, b) => { if (x >= 2) has[b] = true; }); if (!sung.length) sung = song.notes.filter(n => !n.inst); }
     if (!sung.length) return marks;
-    for (const n of sung) { const b = Math.floor(n.u0 / barLen); if (b >= 0 && b < nBars) has[b] = true; }
+    for (const n of (o.voice ? song.notes.filter(n=>!n.inst) : sung))
+      for (let j=Math.max(0,Math.floor(n.u0/barLen)); j<nBars && j*barLen<n.u1; j++) has[j]=true;
+    const melody=(a,b)=>song.notes.some(n=>n.inst && n.u0>=a*barLen && n.u0<b*barLen);
     const out = marks.slice(), add = (bar, kind) => {
       const label = kind === 'intro' ? 'Intro' : kind === 'outro' ? 'Outro' : 'Interlude';
       out.push({ si: -1, bar, label, kind, num: null, instrumental: true, auto: true });
@@ -272,7 +274,7 @@ const Form = (() => {
     const first = has.indexOf(true), last = has.lastIndexOf(true);
     // 전주: 첫 노래 마디 앞에 노래 없는 마디가 2마디 이상 (첫 노래가 앞 마디 끝 못갖춘마디면 그 마디는 빼고 셈)
     const firstU = Math.min(...sung.map(n => n.u0)), entry = (firstU % barLen) >= barLen / 2 ? first + 1 : first;
-    if (entry >= 2 && !instAt(0, 0) && !marks.some(m => m.bar === 0)) add(0, 'intro');
+    if ((entry >= 2 || (first>=1 && melody(0,first))) && !instAt(0, 0) && !marks.some(m => m.bar === 0)) add(0, 'intro');
     // 간주: 노래 마디 사이에 노래 없는 마디가 4마디 이상 (o.minGap)
     const minGap = o.minGap || 4;
     let b = first;
@@ -280,7 +282,7 @@ const Form = (() => {
       if (has[b]) { b++; continue; }
       let e = b; while (e <= last && !has[e]) e++;
       const len = e - b;   // [b, e) 노래 없는 마디
-      if (len >= minGap && !instAt(b, e - 1)) {
+      if ((len >= minGap || (!o.minGap && len>=2 && melody(b,e))) && !instAt(b, e - 1)) {
         // 다음 노래의 못갖춘 시작이 e-1 마디 끝에 있으면 그 마디는 노래 쪽
         add(b, 'interlude');
       }
@@ -333,7 +335,7 @@ const Form = (() => {
   /** 반복 접기 계획. marks: sectionBars 결과(태그가 있을 때) 또는 null(선율 닮음으로 찾기). → {plans:[...], log:[한국어 줄]} */
   function findRepeats(song, marks, opt = {}) {
     const thr = opt.thr ?? 0.8, fitThr = opt.fitThr ?? 0.9, dsMin = opt.dsMin ?? 8, barLen = (song.meter || 4) * 4;
-    const nBars = Math.ceil(Math.max(barLen, ...song.notes.map(n => n.u1)) / barLen);
+    const nBars = Math.max(song.nBars || 0, Math.ceil(Math.max(barLen, ...song.notes.map(n => n.u1)) / barLen));
     const hasLyr = b0 => barNotesRange(b0[0], b0[1]).some(n => n.lyric);
     const barNotesRange = (a, b) => song.notes.filter(n => n.u0 >= a * barLen && n.u0 < b * barLen);
     const log = [], cands = [];
@@ -433,7 +435,7 @@ const Form = (() => {
   /** 접기: song(펼친) + plans → {song(접힌), marks:{bar:{...}}, map:[{bar,pass}] (펼친 마디 → 접힌 마디), keep} */
   function fold(song, plans, secMarks) {
     const barLen = (song.meter || 4) * 4;
-    const nBars = Math.ceil(Math.max(barLen, ...song.notes.map(n => n.u1), ...(song.chords || []).map(c => c.u + 1)) / barLen);
+    const nBars = Math.max(song.nBars || 0, Math.ceil(Math.max(barLen, ...song.notes.map(n => n.u1), ...(song.chords || []).map(c => c.u + 1)) / barLen));
     const keep = Array(nBars).fill(true), srcOf = Array(nBars).fill(null), ly2 = new Map();
     for (const p of plans) {
       if (p.kind === 'repeat') { for (let k = 0; k < p.L - p.e; k++) { keep[p.b + k] = false; srcOf[p.b + k] = { bar: p.a + k, pass: 2 }; } }
