@@ -28,11 +28,28 @@ details[open]>summary::after{content:"접기";background:#dc2626 url("data:image
 summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 </style>
 <style id="mg-unified-nav-style">
-#mg-unified-nav{position:sticky;top:0;z-index:80;display:flex!important;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 14px;background:#202936;color:#fff;border-bottom:1px solid #465364}
-#mg-unified-nav a{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border:1px solid #586779;border-radius:7px;color:#f1f5f9;text-decoration:none;font-size:14px;font-weight:700}
-#mg-unified-nav a:hover,#mg-unified-nav a[aria-current="page"]{background:#365e94;border-color:#8cb8ed}
-#mg-unified-nav a:focus-visible{outline:3px solid #a9d4ff;outline-offset:2px}
-#mg-unified-nav small{color:#cbd5e1}
+#mg-unified-nav{position:sticky;top:0;z-index:80;display:flex!important;align-items:center;justify-content:center;gap:6px;padding:9px;background:#102d31;color:white;font-family:inherit}
+#mg-unified-nav a,#mg-unified-nav summary,#mg-modes a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:0 15px;border-radius:9px;color:#edf8f5;text-decoration:none;font-size:15px;font-weight:700;cursor:pointer}
+#mg-unified-nav b{color:#89d8c6;font-size:12px;font-variant-numeric:tabular-nums}
+#mg-unified-nav a:hover,#mg-unified-nav summary:hover,#mg-unified-nav a[aria-current]{background:#20504f}
+#mg-unified-nav a[aria-current]{box-shadow:inset 0 -3px #77dfbf}
+#mg-unified-nav details{position:relative}
+#mg-unified-nav details div{position:absolute;right:0;top:100%;background:#163a3c;border-radius:12px;padding:6px;width:175px;box-shadow:0 8px 30px #0003;max-height:65vh;overflow:auto}
+#mg-unified-nav details a{justify-content:flex-start}
+#mg-unified-nav :focus-visible,#mg-modes a:focus-visible{outline:3px solid #eca75f;outline-offset:1px}
+#mg-modes{display:flex;gap:4px;padding:5px;background:#e6f1ed;border-radius:12px;margin:0 0 16px}
+#mg-modes a{flex:1;color:#24534a;text-align:center}
+#mg-modes a[aria-current]{background:white;box-shadow:0 1px 5px #19393124;color:#10584b}
+#mg-delivery{padding:clamp(12px,3vw,32px);border:1px solid #bad5cc;border-radius:15px;background:#f4faf7;line-height:1.7}
+#mg-delivery a,.mg-jump{color:#116353;font-weight:700}
+body.mg-work #tabs{display:none}
+#t4:not([data-view="stems"])>#stem-midi-web,#t4:not([data-view="cubase"])>#mg-delivery,
+#t4[data-view="stems"]>:not(#mg-modes):not(#stem-midi-web),#t4[data-view="cubase"]>:not(#mg-delivery){display:none!important}
+@media(max-width:800px){
+ #mg-unified-nav{display:grid!important;grid-template-columns:repeat(3,1fr);gap:3px;padding:5px}
+ #mg-unified-nav a,#mg-unified-nav summary,#mg-modes a{font-size:13px;padding:0 3px;gap:3px;line-height:1.25;min-height:39px;text-align:center;word-break:keep-all}
+ #mg-unified-nav b{display:none}
+}
 </style>
 <style>
 #mg-track-workspace{margin:16px 0;padding:14px;border:1px solid #a7b9b5;border-radius:12px;background:#f0f6f4;min-width:0}
@@ -44,10 +61,17 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 </head><body>
 <!-- home-start -->
 <div id="mg-unified-nav" role="navigation" aria-label="통합 작업 메뉴">
-<a href="https://melodygongbang.com/">대표 홈</a><a href="#home">작업실 홈</a><a href="#compose">AI 작곡</a><a href="#voice">목소리 대체</a><a href="#score">악보 · 음원 분리</a><a href="#arrange">자동 편곡 · MIDI</a><a href="#mix">믹싱 · 마스터링</a><a href="#player">반주기</a><a href="#library">웹 보관함</a><a href="#songs">내 음악</a><a href="#help">도움말</a><small>AI 작곡·목소리 대체: PC 연결 필요</small>
+<a href="#home">멜로디공방</a>
+<a href="#compose"><b>01</b> 작곡</a>
+<a href="#score"><b>02</b> 악보 편집</a>
+<a href="#arrange"><b>03</b> 자동 편곡·MIDI</a>
+<a href="#cubase"><b>04</b> Cubase</a>
+<details id="mg-more"><summary>더보기 ▾</summary><div>
+<a href="#stems">음원 분리·MIDI</a><a href="#voice">목소리 대체</a><a href="#mix">간편 믹스</a><a href="#player">반주기</a><a href="#library">웹 보관함</a><a href="#songs">내 음악</a><a href="#help">도움말</a><a href="https://melodygongbang.com/">대표 홈</a>
+</div></details>
 </div>
 <script>
-(()=>{const nav=document.getElementById('mg-unified-nav');function sync(){const hash=location.hash||'#home';for(const a of nav.querySelectorAll('a')){if(a.getAttribute('href')===hash)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}}window.addEventListener('hashchange',sync);document.addEventListener('click',()=>requestAnimationFrame(sync));sync();})();
+(()=>{const nav=document.getElementById('mg-unified-nav');function sync(){const hash=location.hash||'#home';for(const a of nav.querySelectorAll('a')){if(a.getAttribute('href')===hash||(hash==='#stems'&&a.getAttribute('href')==='#arrange'))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}}window.addEventListener('hashchange',sync);document.addEventListener('click',()=>requestAnimationFrame(sync));sync();})();
 </script>
 <!-- home-end -->
 <!-- home-start -->
@@ -104,8 +128,8 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
     <div class="mg-hero" id="mg-welcome">
       <div>
         <p class="mg-kicker">MELODY GONGBANG</p>
-        <h1>노래 만들기, 악보 만들기</h1>
-        <p>노래 파일을 고르면 멜로디와 코드를 찾을 수 있어요.</p>
+        <h1>작곡부터 Cubase까지</h1>
+        <p>새 곡을 쓰거나 원곡을 불러와 악보를 다듬고, 악기별 반주를 만드세요.</p>
         <button id="mg-open" type="button" disabled>노래 파일로 악보 만들기 <span aria-hidden="true">↗</span></button>
         <a class="mg-compose-start" href="#compose">AI 작곡 시작 · PC 필요 →</a>
 
@@ -144,7 +168,9 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
     <div class="mg-grid">
       <a href="#compose"><svg viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg><strong>AI 작곡</strong><span>가사와 분위기로 새 곡 만들기</span><small class="mg-need">내 PC 프로그램 필요</small></a>
       <a href="#score"><svg viewBox="0 0 24 24"><path d="M4 3h16v18H4zM7 8h10M7 12h10M7 16h5"/></svg><strong>악보 만들기</strong><em class="mg-rec">처음이면 이것부터</em><span>노래에서 멜로디와 코드 찾기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
-      <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡</strong><span>악보나 MIDI로 악기 반주 만들기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="#arrange"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16m6-16v16M6 4v8m6-8v8m6-8v8"/></svg><strong>자동 편곡·MIDI</strong><span>악보와 원곡으로 반주 만들기</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
+      <a href="#stems"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-9v14m5-17v20m5-17v14m4-9v4"/></svg><strong>음원 분리·MIDI</strong><span>악기별 WAV와 MIDI 저장</span><small>자동 편곡 도구</small></a>
+      <a href="#cubase"><svg viewBox="0 0 24 24"><path d="M12 2v13m-6-6 6 6 6-6M3 16v5h18v-5"/></svg><strong>Cubase 내보내기</strong><span>편곡한 악기별 MIDI와 Dry WAV</span><small>ZIP으로 저장</small></a>
       <a href="#voice"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg><strong>목소리 대체</strong><span>본인 또는 허락받은 목소리로 바꾸기</span><small class="mg-need">내 PC + Applio 필요</small></a>
       <a href="./preview/?v=2026122201"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v3m0 5v10"/><circle cx="5" cy="9.5" r="2.5"/><circle cx="12" cy="15.5" r="2.5"/><circle cx="19" cy="8.5" r="2.5"/></svg><strong>믹싱·마스터링</strong><span>파형 편집 · 트랙 이동 · 음량 조절</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
       <a href="#player"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg><strong>반주기</strong><span>키와 빠르기를 맞춰 노래 연습</span><small class="mg-now">이 화면에서 바로 돼요</small></a>
@@ -177,8 +203,8 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 <header><!-- home-return --><a id="mg-return" href="#home">← 홈</a><!-- /home-return --><h1>🎼 멜로디공방 <small style="font-size:.55em;opacity:.85">작업실</small></h1><span class="sub">노래 파일로 악보·반주·믹스를 만드는 작업실</span><a class="btn" href="./preview/?v=2026122201#install" style="text-decoration:none;font-size:.88rem;padding:7px 12px;background:#83f4d5;color:#12312d;border-color:#83f4d5">PC 설치</a><a class="btn" href="./original/" style="text-decoration:none;font-size:.85rem;padding:6px 10px" title="당초 모델(v1) 열기">📁 당초 모델(v1)</a><a class="btn" href="./ace-studio/" style="text-decoration:none;font-size:.85rem;padding:6px 10px">AI 작곡 · ACE-Step</a><a class="btn" href="./ace-studio/voice.html" style="text-decoration:none;font-size:.85rem;padding:6px 10px;color:#fff;background:#0f766e;border-color:#0f766e" title="개인 목소리 학습 및 보컬 대체 안내">개인 AI 보컬 · 목소리 대체</a><span class="env" id="envBadge">확인 중…</span></header>
 <nav id="tabs">
   <button data-tab="t1" class="on">① 노래 → 악보</button>
-  <button data-tab="t2">② 간편 믹스</button>
-  <button data-tab="t3">③ 반주기</button>
+  <button data-tab="t2">간편 믹스</button>
+  <button data-tab="t3">반주기</button>
   <button data-tab="t4">④ 악보 → 노래</button>
 </nav>
 <main>
@@ -197,7 +223,7 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 
 <!-- ① 악보 자동 제작 -->
 <section class="tab on" id="t1">
-  <h2>① 노래 파일 → 악보 자동 제작</h2>
+  <h2>악보 만들기 · 다듬기</h2>
   <p class="lead noprint">MP3·WAV 노래를 올리면 <b>AI가 목소리와 반주를 나눈 뒤</b> 템포·조성·멜로디·코드·가사를 찾아 악보를 그려요. capella·MuseScore 등에서 만든 <b>MusicXML 악보</b>가 있으면 같이(또는 그것만) 넣으세요 — 음표·리듬·조표는 그 악보를 그대로 써요. 모든 처리는 <b>이 컴퓨터 안에서</b> 해요.</p>
   <div class="noprint">
   <div class="t1grid"><div class="t1left">
@@ -231,7 +257,7 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
   <button class="btn noprint" id="b1skipSep" hidden>AI 분리 건너뛰기 (간이 방식으로 계속)</button>
   <div id="w1"></div>
   </div>
-  <details id="stem-midi-web" class="stembox noprint" style="margin:12px 0"></details>
+  <p class="noprint"><a class="mg-jump" href="#stems">음원에서 악기별 스템과 MIDI 만들기 →</a></p>
   <div id="r1" style="display:none">
     <div class="stats noprint" id="s1"></div>
     <div class="stembox noprint" id="stems1" style="display:none">
@@ -253,8 +279,8 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
       <button class="big" id="b1mid">MIDI 저장 (악보 기준)</button>
       <button class="big" id="b1rawmid" style="display:none" title="음원 시작 시각 기준, 정박 보정 전 검출 멜로디만 저장">원곡 시각 MIDI 저장</button>
       <button class="big" id="b1pdf">PDF로 저장 / 인쇄</button>
-      <button class="btn" id="b1to3">③ 반주기로 열기</button>
-      <button class="btn" id="b1to4">④ 노래 만들기로 보내기</button>
+      <button class="btn" id="b1to3">반주기로 열기</button>
+      <button class="btn" id="b1to4">자동 편곡으로 보내기</button>
       <span class="tempoRow" id="tempoRow"><span style="font-weight:700">템포가 두 배/절반이면:</span> <button class="btn" id="b1half">템포 ÷2</button> <button class="btn" id="b1dbl">템포 ×2</button></span>
     </div>
     <div class="fallback noprint" id="fb1"></div>
@@ -263,9 +289,9 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
   </div>
 </section>
 
-<!-- ② 간편 믹스 -->
+<!-- 간편 믹스 -->
 <section class="tab" id="t2">
-  <h2>② 간편 믹스</h2>
+  <h2>간편 믹스</h2>
   <!-- home-start --><p><a href="preview/?v=2026122201" target="_blank" rel="noopener noreferrer">멀티트랙 파형 편집 열기 ↗</a> · 재생 중 음량 조절과 트랙 이동은 새 창에서 음원을 열어 사용하세요.</p><!-- home-end -->
   <p class="lead">보컬과 반주(MR)를 섞고 음량을 맞춰요. 기본값: 보컬 +3 dB · 반주 −2 dB · −15 LUFS · 트루피크 −1 dBTP (클리핑 없음).</p>
   <div class="row">
@@ -301,7 +327,7 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 
 <!-- ③ 간이 반주기 -->
 <section class="tab" id="t3">
-  <h2>③ 반주기</h2>
+  <h2>반주기</h2>
   <p class="lead">노래(또는 MR)를 올리면 마디 번호·코드·가사를 찾아 노래방처럼 보여 줘요. 재생 중에 키(−6~+6)와 빠르기(70~130%)를 바꿀 수 있어요.</p>
   <label class="drop" id="d3"><input type="file" id="f3" accept="audio/*,.mp3,.wav,.musicxml,.xml,.mxl,.mid,.midi"><b>🎵 노래 / MR 파일 고르기</b><br>또는 <b>악보 파일</b>(MusicXML·MXL·MIDI) — 악보대로 반주를 만들어 틀어요 (되돌이표·D.S.는 펼쳐서 연주)<span class="fname" id="f3n"></span></label>
   <div class="row">
@@ -361,11 +387,28 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 
 <!-- ④ 악보로 노래 만들기 -->
 <section class="tab" id="t4">
-  <h2>④ 악보로 노래 만들기</h2>
+  <div id="mg-modes" role="navigation" aria-label="편곡 작업 선택">
+    <a href="#arrange">악보·원곡 편곡</a>
+    <a href="#stems">음원 분리·MIDI</a>
+  </div>
+  <details id="stem-midi-web" class="stembox noprint" style="margin:12px 0"></details>
+  <div id="mg-delivery">
+    <h2>Cubase로 내보내기</h2>
+    <p id="mg-delivery-state" role="status"></p>
+    <div class="row">
+      <button class="big" type="button" data-export="b4cubaseZip" disabled>전체 ZIP · MIDI + Dry WAV</button>
+      <button class="btn" type="button" data-export="b4midi" disabled>악기별 MIDI</button>
+      <button class="btn" type="button" data-export="b4stems" disabled>악기별 WAV 준비</button>
+    </div>
+    <p><a href="#arrange">편곡 열기</a>　<a href="#stems">원음에서 분리한 스템·MIDI 저장</a></p>
+    <h3>Cubase에서 마무리하기</h3>
+    <ol><li>전체 ZIP을 풀고 MIDI를 먼저 열어 템포와 악기 트랙을 확인하세요.</li><li>Dry WAV 파일을 각각의 트랙에 놓고 시작점을 첫 마디에 맞추세요.</li><li>같은 악기의 MIDI와 WAV가 겹치면 한쪽을 음소거하고 음색과 믹스를 조절하세요.</li></ol>
+  </div>
+  <h2>악보와 원곡으로 반주 만들기</h2>
   <p class="lead">악보(MusicXML·MXL·MIDI)를 넣으면 가상악기로 반주를 만들고, 가이드 보컬을 붙이거나 내 목소리를 녹음해 믹스·마스터링까지 해요.</p>
   <div class="row">
     <label class="drop field" id="d4"><input type="file" id="f4" accept=".musicxml,.xml,.mxl,.mid,.midi,.kar"><b>🎼 악보 파일 고르기</b><br>MusicXML · MXL · MIDI<span class="fname" id="f4n"></span></label>
-    <button class="btn" id="b4from1" disabled>① 에서 만든 악보 가져오기</button>
+    <button class="btn" id="b4from1" disabled>편집한 악보 가져오기</button>
     <label class="drop field" id="studioProjectLoad"><input type="file" id="f4project" accept=".json,application/json"><b>프로젝트 불러오기</b><br>편곡·트랙 편집·믹서 설정 복원</label>
     <button class="btn" id="b4projectSave" disabled>프로젝트 저장 (.json)</button>
   </div>
@@ -567,7 +610,7 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 <script src="annie_editor.js"></script>
 <script src="studio_tracks.js?v=20270102kit1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102routes1"></script>
+<script src="app.js?v=20270102flow1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
-<!-- home-start --><script src="home.js?v=2026122201"></script><!-- home-end -->
+<!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
 </body></html>
