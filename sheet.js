@@ -190,8 +190,27 @@ const Sheet = (() => {
   const W_MEL = 0.35, W_SHORT = 1.6, W_TRUNC = 0.5, W_SKIP_INTRO = 0.02, W_LINE_SKIP = 4.0, LEAP = 7;
   const W_MIDSTART = 2.0, W_MIDEND = 1.6, W_WEAK = 0.3, W_INNER = 0.6, W_SKIP_MID = 0.9, W_SKIP_EDGE = 0.05, W_SKIP_START = 0.6, TRUNC_JOIN = 4;
   /** 줄의 음절을 음표에 붙임 (음표 길이·높이는 그대로). 음표가 남으면 늘임(멜리스마), 모자라면 마지막 음표에 남은 음절을 붙임. syl: [{u,si,first,li}] */
-  function melismaFit(notes, syl, trunc = false) {
+  function melismaFit(notes, syl, trunc = false, split = true) {
     notes = notes.map(cp);
+    if (split && syl.length > notes.length) {
+      // Allocate extra attacks to the longest remaining subdivisions.
+      const parts = notes.map(() => 1);
+      for (let left = syl.length - notes.length; left > 0; left--) {
+        let best = -1, width = 0;
+        notes.forEach((x,i) => {
+          const len = x.u1-x.u0;
+          if (x.inst || x.tiePrev || x.tieNext || len < (parts[i]+1)*RES) return;
+          if (len/parts[i] > width) { best=i; width=len/parts[i]; }
+        });
+        if (best < 0) break;
+        parts[best]++;
+      }
+      notes = notes.flatMap((x,i) => {
+        const count=parts[i], at=j=>x.u0+Math.round((x.u1-x.u0)*j/count);
+        return count===1 ? [x] : Array.from({length:count}, (_,j) =>
+          ({...x,u0:at(j),u1:at(j+1),preserveAttack:true}));
+      });
+    }
     const k = notes.length, n = syl.length;
     if (!k || !n) return [notes, 0];
     if (n >= k) {
@@ -455,6 +474,12 @@ const Sheet = (() => {
   const DS_MIN_SHARE = 0.6, DS_MIN_BARS = 6, UNI_MIN = 0.65, UNI_SEC_MIN = 0.6, UNI_SYL = 3, ADJ_TUNE = 0.55, ADJ_RHY = 0.85;
   const barNotes = (ev, a, l, lyrOnly) => ev.filter(e => a <= e.u0 && e.u0 < a + l && !e.inst && (e.ly || !lyrOnly));
   function barSim(ev, b1, b2) {
+    const a=barNotes(ev,...b1), b=barNotes(ev,...b2);
+    if (b1[1]===b2[1] && a.length!==b.length && a.filter(x=>x.ly).length!==b.filter(x=>x.ly).length) {
+      const edges=(ns,start)=>ns.flatMap(x=>[x.u0-start,x.u1-start]);
+      const times=[...edges(a,b1[0]),...edges(b,b2[0])].filter(t=>t<b1[1]);
+      if(times.every(t=>sounding(a,b1[0]+t)===sounding(b,b2[0]+t))) return 1;
+    }
     const s1 = new Map(), s2 = new Map();
     for (const e of barNotes(ev, b1[0], b1[1])) s1.set((e.u0 - b1[0]) + ':' + e.pm, [e.u0 - b1[0], e.pm]);
     for (const e of barNotes(ev, b2[0], b2[1])) s2.set((e.u0 - b2[0]) + ':' + e.pm, [e.u0 - b2[0], e.pm]);
@@ -477,6 +502,9 @@ const Sheet = (() => {
       const u = y.u0 - d, x = n1.find(e => e.u0 <= u && u < e.u1);
       if (!x) return { ok: false, pairs: [], why: '2번째 가사 자리에 1번째 음표가 없음' };
       pairs.push({ x, at: x.u0 === u ? null : u, syl: y.ly });
+    }
+    if (s2.length) for (const x of s1) {
+      if (x.u0 > s2[0].u0-d && !pairs.some(p=>p.x===x && p.at===null)) pairs.push({x,at:null,syl:MEL2});
     }
     return { ok: true, pairs, why: `붙임줄로 맞춤 (1번째 ${s1.length}개 / 2번째 ${s2.length}개)` };
   }
@@ -711,7 +739,7 @@ const Sheet = (() => {
               const ns = lineNotes(ev, s1, k).filter(x => x.u0 < end1 && x.u0 >= start1);
               if (!l2.length) return;
               const syl = l2.map(u => ({ u, si: s2, first: false, li: k }));
-              const [fit] = melismaFit(ns.map(x => { const y = { ...x }; delete y.ly; delete y.ly2; return y; }), syl);
+              const [fit] = melismaFit(ns.map(x => { const y = { ...x }; delete y.ly; delete y.ly2; return y; }), syl, false, false);
               const pairs = [];
               ns.forEach((x, z) => { const y = fit[z]; if (y && y.ly) { pairs.push({ x, at: null, syl: y.ly.u }); if (unitsOf(y.ly.u).length > 1) nmulti++; } else if (x.ly) { pairs.push({ x, at: null, syl: MEL2 }); nmel++; } });
               maps.push({ ok: true, pairs, why: '' });
@@ -767,7 +795,7 @@ const Sheet = (() => {
     if (syl.length === tgLy.length) return [tgLy.map((x, i) => ({ x, at: null, syl: syl[i] })), 0, syl.filter(s => unitsOf(s).length > 1).length];
     const units = syl.flatMap(s => unitsOf(s).length ? unitsOf(s) : [s]);
     if (units.length === tgLy.length) return [tgLy.map((x, i) => ({ x, at: null, syl: units[i] })), 0, 0];
-    const [fit] = melismaFit(tgAll.map(x => { const y = { ...x }; delete y.ly; delete y.ly2; return y; }), syl.map(u => ({ u })));
+    const [fit] = melismaFit(tgAll.map(x => { const y = { ...x }; delete y.ly; delete y.ly2; return y; }), syl.map(u => ({ u })), false, false);
     const pairs = []; let nmel = 0, nmulti = 0;
     tgAll.forEach((x, z) => { const y = fit[z]; if (y && y.ly) { pairs.push({ x, at: null, syl: y.ly.u }); if (unitsOf(y.ly.u).length > 1) nmulti++; } else if (x.ly) { pairs.push({ x, at: null, syl: MEL2 }); nmel++; } });
     return [pairs, nmel, nmulti];
@@ -994,12 +1022,32 @@ const Sheet = (() => {
   }
 
   // =============================================================== 화면 악보(song)로 바꾸기
+  function expandVerseNotes(e) {
+    if (e.inst || e.tiePrev || e.tieNext) return [e];
+    const words={1:e.ly,2:e.ly2,...e.lyn};
+    const rows=Object.entries(words).filter(([,s])=>s).map(([t,s])=>[t,/^[가-힣]+$/.test(s)?Array.from(s):[s]]);
+    const count=Math.max(1,...rows.map(([,w])=>w.length));
+    if(count===1 || count>e.u1-e.u0) return [e];
+    const at=i=>e.u0+Math.round((e.u1-e.u0)*i/count);
+    return Array.from({length:count},(_,i)=>{
+      const n={...e,u0:at(i),u1:at(i+1),preserveAttack:true,lyn:{}};
+      for(const [t,w] of rows){
+        if(t==='1') n.ly=w[i]||'';
+        else if(t==='2') n.ly2=w[i]||MEL2;
+        else n.lyn[t]=w[i]||MEL2;
+      }
+      if(i && !n.ly) n.tiePrev=true;
+      if(i<count-1 && i+1>=(e.ly||'').length) n.tieNext=true;
+      return n;
+    });
+  }
   function toSong(ev, barsU, chords, meta, marks) {
-    const notes = ev.map(e => {
+    const notes = ev.flatMap(expandVerseNotes).map(e => {
       const n = { u0: e.u0, u1: e.u1, pitch: e.pm, lyric: e.ly || '' };
       if (e.ly2) n.lyric2 = e.ly2;
       if (e.lyn) for (const [t, sy] of Object.entries(e.lyn)) if (+t >= 3) (n.lyricN = n.lyricN || {})[t] = sy;
       if (e.inst) n.inst = true;
+      if (e.preserveAttack) n.preserveAttack=true;
       if (e.tieNext) n.tieNext = true;
       if (e.tiePrev) n.tiePrev = true;
       if (e.unified) n.unified = true;
@@ -1116,7 +1164,7 @@ const Sheet = (() => {
         const [v2, n] = applyLyrics3(voc.slice(e0).map(cp), ln);
         voc = voc.slice(0, e0).map(cp).concat(v2); nly = n;
         for (const e of voc) if (e.ly && typeof e.ly === 'object') { const L = e.ly; e.ly = L.u; e.sec = L.si; e.lin = L.si + ':' + L.li; }
-        log(`④ 가사 ${nly}음절 배치 (구간 태그 없음 → 전체를 한 번에 배치, 음표 길이 그대로)`);
+        log(`④ 가사 ${nly}음절 배치 (구간 태그 없음 → 전체를 한 번에 배치, 구절 길이 유지)`);
       }
       lyrSource = 'typed';
     } else log('④ 가사: 없음 (악보에도 가사 칸에도 가사가 없어요)');
@@ -1252,8 +1300,13 @@ const Sheet = (() => {
         if (!own.length) { ok = false; why = `${lab(s1, 1)} ${li + 1}번째 줄 음표가 2번째 자리에 없음`; break; }
         const k0 = own[0][1], k1 = own[own.length - 1][1];
         const span = copies.slice(k0, k1 + 1);
-        const [fit] = melismaFit(span.map(c => ({ u0: c.u0, u1: c.u1, pm: c.pitch })), want);
-        fit.forEach((f, z) => { if (f.ly) { span[z].lyric = f.ly.u; span[z].sylIdx = f.ly.ui; nsyl++; } });
+        const [fit] = melismaFit(span.map(c => ({ ...c, pm:c.pitch })), want);
+        if (fit.some(f=>f.ly && unitsOf(f.ly.u).length>1)) { ok=false; why='16분음표보다 짧아져 기존 절 유지'; break; }
+        for (const f of fit) {
+          delete f.pm;
+          if (f.ly) { f.lyric=f.ly.u; f.sylIdx=f.ly.ui; nsyl++; delete f.ly; }
+        }
+        copies.splice(k0,span.length,...fit);
       }
       if (!ok) { lines.push(head + ` · ${why} → 그대로 둠`); return; }
       for (const c of copies) delete c.src;
@@ -1273,7 +1326,7 @@ const Sheet = (() => {
     const nBars = Math.max(song.nBars || 0, Math.ceil(lastU / barLen)), barsU = []; for (let i = 0; i < nBars; i++) barsU.push([i * barLen, barLen]);
     const secs = secsFromLP(LP);
     const ev = song.notes.map(n => {
-      const e = { u0: n.u0, u1: n.u1, pm: n.pitch, src: n };
+      const e = { u0: n.u0, u1: n.u1, pm: n.pitch, inst:!!n.inst, src: n };
       if (n.lyric) e.ly = n.lyric;
       const u = n.sylIdx != null ? LP.units[n.sylIdx] : null;
       if (u && n.lyric) { e.sec = u.sec; e.lin = u.sec + ':' + u.line; }
@@ -1340,6 +1393,7 @@ const Sheet = (() => {
       res.order = order;
       res.map = order.length === barsU.length ? order.map(([b, pass]) => ({ bar: b, pass })) : barsU.map((_, i) => F.keep[i] ? { bar: F.newi[i], pass: 1 } : { bar: null, pass: 2 });
       res.orderOk = order.length === barsU.length;
+      if (!res.orderOk) { evFull=ev; unifiedBars=[]; res.folded=null; res.map=barsU.map((_,bar)=>({bar,pass:1})); res.nBarsOut=barsU.length; }
       if (!res.orderOk) log(`  ⚠ 펼친 연주 순서 ${order.length}마디 ≠ 원래 ${barsU.length}마디`);
       res.keep = F.keep;
     } else if (style !== 'none' && sb.length) log(`⑥ 되돌이표: 기준(${pct(thr)})을 넘고 가사 배치까지 맞는 반복 구간이 없어 처음부터 끝까지 펼쳐 씀`);
