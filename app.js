@@ -1819,7 +1819,7 @@ epiano:['전자피아노','epiano'],eguitar:['일렉기타','eguitar'],wind:['�
       const source=document.createElement('select');
       source.id='refSource_'+k;
       source.setAttribute('aria-label',label+' 재생 방식');
-      source.add(new Option('수노 원음 우선','audio'));
+      source.add(new Option('스템 원음 우선','audio'));
       source.add(new Option('가상악기','virtual'));
       source.hidden=!ref.audio?.[k];
       source.value=source.hidden?'virtual':'audio';
@@ -1903,7 +1903,7 @@ if(choices.length>1){
     const n=active.filter(id=>A.stemAudio?.[id]).length;
     for(const [k,id] of Object.entries(state.t4?.reference?.routes||{})){
       const menu=$('refSource_'+k);
-      if(menu)menu.options[0].textContent=A&&active.includes(id)&&!A.stemAudio?.[id]&&menu.value==='audio'?'현재 가상악기 (원음 조건 확인)':'수노 원음 우선';
+      if(menu)menu.options[0].textContent=A&&active.includes(id)&&!A.stemAudio?.[id]&&menu.value==='audio'?'현재 가상악기 (원음 조건 확인)':'스템 원음 우선';
     }
     $('refPlayInfo').textContent=!A?'':(n?'원곡 악기 '+n+'개 사용':'가상악기 연주')+
       (A.previewVocal?(S.opts?.transpose||Math.abs(S.sc.lengthQ*A.spq-A.previewVocal.duration)>.12?' · 원곡 보컬과 키 또는 길이가 달라 싱크가 어긋날 수 있습니다.':' · 원곡 보컬 사용 가능'):' · 원곡 보컬 듣기를 체크해 원곡 또는 보컬 파일을 연결하세요.');
@@ -2828,7 +2828,7 @@ if(!state.t4?.reference)styleChanged();
         if(player4?.bank===bank)player4.switchPart(id,false,true);
         else if(player4?.btn?.id==='b4MixPlay'){player4.stop();player4=null;}
         publishParts(S,bank);vocalControls4(A);
-        info.textContent=refChoices4[k][0]+' · '+(files?'수노 원음':'가상악기')+' 적용';
+        info.textContent=refChoices4[k][0]+' · '+(files?'스템 원음':'가상악기')+' 적용';
       }catch(e){rollback();info.textContent='악기 교체 실패 · '+e.message;}
       finally{bank.pending.delete('source:'+id);control.disabled=false;enableExports(state.t4);}
     };
