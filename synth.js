@@ -613,7 +613,11 @@ const Synth = (() => {
     // 멜로디 악기 연주
     if (opts.melodyGuide) {
       const mInst = opts.melodyInst && INSTR[opts.melodyInst] ? opts.melodyInst : 'flute';
-      for (const n of sc.notes) emit(mInst, n.q0, n.q1 - n.q0, n.pitch + tr, 84, false,len,true);
+      for (const n of sc.notes) {
+        const before=ev.length;
+        emit(mInst,n.q0,n.q1-n.q0,n.pitch+tr,84,false,len,true);
+        if(ev.length>before)ev[before].guide=true;
+      }
     }
     // 악보 반주 솔로 악기 (멜로디를 한 옥타브 위/하모니 솔로 또는 전주/간주 솔로로 강조)
     if (opts.soloInst && opts.soloInst !== 'none' && INSTR[opts.soloInst]) {
