@@ -543,7 +543,7 @@ const StemMidi=(()=>{
   function runSix(buf,signal,notify,safe){
     if(buf.sampleRate!==44100||!buf.length||buf.duration>360)throw Error('웹 6스템은 6분 이하 음원을 지원합니다.');
     check(signal);
-    const w=new Worker('stem-six-worker.js?v=20270102diag1',{type:'module'});
+    const w=new Worker('stem-six-worker.js?v=20270102pcm1',{type:'module'});
     return new Promise((resolve,reject)=>{
       const close=()=>{signal.removeEventListener('abort',abort);w.terminate();};
       const fail=e=>{close();reject(e);},abort=()=>fail(Error('중단됨'));
@@ -558,11 +558,14 @@ const StemMidi=(()=>{
           fail(Object.assign(Error(msg),{retry:m.retry===true}));return;
         }
         if(m.type==='done')try{
+          if(m.rows?.length===6&&m.rows.every((r,i)=>r.label===SIX_LABELS[i]&&r.blob instanceof Blob&&r.blob.type==='audio/wav'&&r.blob.size===44+4*buf.length)){
+            close();resolve(m.rows.map(r=>({...r,kind:kind(r.label)})));return;
+          }
           if(m.rows?.length!==6||m.rows.some((r,i)=>r.label!==SIX_LABELS[i]||!(r.L instanceof Float32Array)||!(r.R instanceof Float32Array)||r.L.length!==buf.length||r.R.length!==buf.length))throw Error('6스템 결과 구조 오류');
           const stems=m.rows.map(r=>({label:r.label,kind:kind(r.label),blob:Mix.wavBlob([r.L,r.R],44100)}));close();resolve(stems);
         }catch(e){fail(e);}
       };
-      try{const L=new Float32Array(buf.getChannelData(0)),R=new Float32Array(buf.getChannelData(buf.numberOfChannels>1?1:0));w.postMessage({type:'separate',L,R,safe},[L.buffer,R.buffer]);}catch(e){fail(e);}
+      try{const L=new Float32Array(buf.getChannelData(0)),R=new Float32Array(buf.getChannelData(buf.numberOfChannels>1?1:0));w.postMessage({type:'separate',L,R,safe,wav:true},[L.buffer,R.buffer]);}catch(e){fail(e);}
     });
   }
   function mount(host,pc=false){
