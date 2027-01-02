@@ -471,7 +471,7 @@ body.mg-work #tabs{display:none}
 <textarea id="sessionText4" rows="5" maxlength="1200" style="width:100%;box-sizing:border-box;margin:8px 0;padding:12px;font:inherit;border:1px solid #9fbdb4;border-radius:10px" placeholder="록 발라드. 전주는 피아노만, 1절은 통기타와 베이스, 후렴은 웅장한 스트링과 드럼, 간주는 일렉기타 솔로, 엔딩은 피아노만"></textarea>
 <div class="row"><button class="btn" type="button" id="sessionExample4">예시 넣기</button>
 <label><input type="checkbox" id="sessionGuide4" checked> 악보 선율도 연주</label></div>
-<p class="hint">악보의 키와 빠르기를 기본으로 사용합니다. 가사는 선택 사항입니다. 구간이 없으면 마디 수로 추정합니다. 드럼과 베이스 전환은 ‘절제된’, ‘강한 필인’, ‘필인 없이’로 조절하세요. ‘1절은 통기타 핑거스타일, 후렴은 스트로크’처럼 구간마다 주법을 바꿀 수 있습니다. 일렉기타 솔로에는 ‘벤딩’, ‘깊은 비브라토’, ‘벤딩 없이’를 지정할 수 있습니다.</p>
+<p class="hint">악보의 키와 빠르기를 기본으로 사용합니다. 가사는 선택 사항입니다. 구간이 없으면 마디 수로 추정합니다. 드럼과 베이스 전환은 ‘절제된’, ‘강한 필인’, ‘필인 없이’로 조절하세요. ‘1절은 통기타 핑거스타일, 후렴은 스트로크’처럼 구간마다 주법을 바꿀 수 있습니다. 피아노는 ‘1절은 피아노 아르페지오, 후렴은 피아노 코드’와 ‘페달 없이’를 지원합니다. 일렉기타 솔로에는 ‘벤딩’, ‘깊은 비브라토’, ‘벤딩 없이’를 지정할 수 있습니다.</p>
 <button type="button" class="big" id="sessionRun4">프롬프트로 반주 만들기</button>
 <p class="hint">기기에 준비된 브라우저 AI를 우선 사용합니다. 미지원 시 장르·악기·구간 키워드로 편곡합니다.</p>
 <output id="sessionInfo4" role="status" style="white-space:pre-line;display:block;line-height:1.6"></output></div></div>
@@ -554,7 +554,7 @@ body.mg-work #tabs{display:none}
       <div class="field" style="flex:0 1 220px"><span>전체 음량 <b id="v4mvol">100</b>%</span><input type="range" id="o4mvol" min="20" max="200" step="5" value="100"></div>
     </div>
     <div class="prog" id="p4"><div class="bar"><i></i></div><div class="txt"></div></div>
-    <details class="arr-fold"><summary>MIDI · WAV · Cubase 저장</summary>
+    <details class="arr-fold"><summary>MIDI · WAV · Cubase 저장</summary><p class="hint">MIDI 저장 시 같은 음의 중복과 겹침을 정리합니다. 스트로크의 줄별 시간차와 피아노 페달(CC64)은 유지합니다.</p>
     <div class="row">
       <button class="big" id="b4midi" disabled>악기별 MIDI 저장</button>
       <button class="big" id="b4stems" disabled>악기별 WAV 출력</button>
@@ -657,15 +657,15 @@ body.mg-work #tabs{display:none}
 <script src="dsp.js?v=20270102low1"></script>
 <script src="form.js?v=20270102verse2"></script>
 <script src="sheet.js?v=20270102verse2"></script>
-<script src="score.js?v=guitar6"></script>
+<script src="score.js?v=piano8"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
-<script src="synth.js?v=acoustic7"></script>
+<script src="synth.js?v=piano8"></script>
 <script src="sep.js?v=2027010120"></script>
 <script src="annie_editor.js?v=versecheck1"></script>
-<script src="studio_tracks.js?v=guitar6"></script>
+<script src="studio_tracks.js?v=piano8"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=acoustic7"></script>
+<script src="app.js?v=piano8"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=multistem1"></script><!-- home-end -->
 </body></html>
