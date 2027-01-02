@@ -530,26 +530,39 @@ const StemMidi=(()=>{
     if(hash!==SIX_SHA)throw Error('6스템 모델 무결성 확인 실패');
     const cache=await caches.open('melody-gongbang-models-v1');await cache.put(SIX_URL,new Response(bytes));return true;
   }
-  function sixSeparate(buf,signal,notify){
+  async function sixSeparate(buf,signal,notify){
+    try{return await runSix(buf,signal,notify,false);}
+    catch(e){
+      check(signal);
+      if(!e.retry)throw e;
+      // An aborted WASM runtime cannot be reused. Start in a fresh worker.
+      notify('6스템 호환 모드로 한 번 더 시도합니다',.35);
+      return runSix(buf,signal,notify,true);
+    }
+  }
+  function runSix(buf,signal,notify,safe){
     if(buf.sampleRate!==44100||!buf.length||buf.duration>360)throw Error('웹 6스템은 6분 이하 음원을 지원합니다.');
     check(signal);
-    const w=new Worker('stem-six-worker.js?v=2027010121',{type:'module'});
+    const w=new Worker('stem-six-worker.js?v=20270102safe1',{type:'module'});
     return new Promise((resolve,reject)=>{
       const close=()=>{signal.removeEventListener('abort',abort);w.terminate();};
       const fail=e=>{close();reject(e);},abort=()=>fail(Error('중단됨'));
       signal.addEventListener('abort',abort,{once:true});
-      w.onerror=e=>fail(Error('6스템 처리 오류 (브라우저 메모리 또는 모델 연결을 확인하세요)'));
+      w.onerror=()=>fail(Object.assign(Error('6스템 처리 오류 (브라우저 메모리 또는 모델 연결을 확인하세요)'),{retry:!safe}));
       w.onmessageerror=()=>fail(Error('6스템 작업자 데이터 오류'));
       w.onmessage=e=>{
         const m=e.data;
         if(m.type==='progress'){notify(m.text,m.fraction);return;}
-        if(m.type==='error'){fail(Error(m.message));return;}
+        if(m.type==='error'){
+          const msg=m.stage&&m.stage!=='모델 읽기'?'6스템 '+m.stage+' 실패'+(safe?' (호환 모드)':'')+' · '+m.message:m.message;
+          fail(Object.assign(Error(msg),{retry:m.retry===true}));return;
+        }
         if(m.type==='done')try{
           if(m.rows?.length!==6||m.rows.some((r,i)=>r.label!==SIX_LABELS[i]||!(r.L instanceof Float32Array)||!(r.R instanceof Float32Array)||r.L.length!==buf.length||r.R.length!==buf.length))throw Error('6스템 결과 구조 오류');
           const stems=m.rows.map(r=>({label:r.label,kind:kind(r.label),blob:Mix.wavBlob([r.L,r.R],44100)}));close();resolve(stems);
         }catch(e){fail(e);}
       };
-      try{const L=new Float32Array(buf.getChannelData(0)),R=new Float32Array(buf.getChannelData(buf.numberOfChannels>1?1:0));w.postMessage({type:'separate',L,R},[L.buffer,R.buffer]);}catch(e){fail(e);}
+      try{const L=new Float32Array(buf.getChannelData(0)),R=new Float32Array(buf.getChannelData(buf.numberOfChannels>1?1:0));w.postMessage({type:'separate',L,R,safe},[L.buffer,R.buffer]);}catch(e){fail(e);}
     });
   }
   function mount(host,pc=false){
