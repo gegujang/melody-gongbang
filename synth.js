@@ -491,7 +491,7 @@ const Synth = (() => {
         drum.length=0;
         for(const n of tracks.drums){
           if(n.on<0||n.on>=duration)continue;
-          const k=({36:'kick',38:'snare',45:'rim'})[n.pitch]||'hat';
+          const k=({36:'kick',38:'snare',45:'tom',49:'crash'})[n.pitch]||'hat';
           drum.push({t:time(n.on*scale),k,v:Math.min(1.25,n.velocity/100)});
         }
       }
@@ -523,6 +523,15 @@ const Synth = (() => {
     return end-start>fade*2?{start,end,fade}:null;
   }
   function drumHit(ctx, out, t, k, vel = 1) {
+    if (k === 'tom' || k === 'crash') {
+      // Share the transient and decay with the offline stem renderer.
+      const sr = ctx.sampleRate, buffer = ctx.createBuffer(1, Math.ceil(sr * (k === 'tom' ? .5 : 1.2)), sr);
+      const mono = buffer.getChannelData(0);
+      drumFast(mono, new Float32Array(mono.length), sr, 0, k, vel, 1);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer; source.connect(out); source.start(t);
+      return;
+    }
     const g = ctx.createGain(); g.connect(out);
     if (k === 'kick') { const o = ctx.createOscillator(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12); g.gain.setValueAtTime(0.9 * vel, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(g); o.start(t); o.stop(t + 0.4); return; }
     if (k === 'click' || k === 'clickHi') { const o = ctx.createOscillator(); o.frequency.value = k === 'clickHi' ? 1760 : 1320; g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06); o.connect(g); o.start(t); o.stop(t + 0.08); return; }
@@ -575,13 +584,23 @@ const Synth = (() => {
     const put = (i, v) => { const j = i0 + i; if (j >= 0 && j < L.length) { L[j] += v * gain; R[j] += v * gain; } };
     if (k === 'kick') { let ph = 0; const n = Math.round(0.4 * sr); for (let i = 0; i < n; i++) { const tt = i / sr, f = tt < 0.12 ? 120 * Math.pow(42 / 120, tt / 0.12) : 42; ph += 2 * Math.PI * f / sr; put(i, Math.sin(ph) * expEnv(0.9 * vel, 0.001, tt, 0.35)); } return; }
     if (k === 'click' || k === 'clickHi') { const f = k === 'clickHi' ? 1760 : 1320, n = Math.round(0.08 * sr); for (let i = 0; i < n; i++) { const tt = i / sr; put(i, Math.sin(2 * Math.PI * f * tt) * expEnv(0.5, 0.001, tt, 0.06)); } return; }
+    if (k === 'tom') {
+      let phase = 0;
+      for (let i = 0; i < Math.round(.5 * sr); i++) {
+        const sec = i / sr;
+        phase += 2 * Math.PI * (110 + 56 * Math.exp(-sec * 44)) / sr;
+        put(i, (Math.sin(phase) + .22 * Math.sin(phase * 1.59)) * expEnv(.58 * vel, .001, sec, .43));
+      }
+      return;
+    }
     let co, g0, T;
-    if (k === 'hat') { co = biquad('highpass', 7000, 1, sr); g0 = 0.18 * vel; T = 0.05; }
+    if (k === 'crash') { co = biquad('highpass', Math.min(4600, sr * .4), .8, sr); g0 = .24 * vel; T = 1.05; }
+    else if (k === 'hat') { co = biquad('highpass', 7000, 1, sr); g0 = 0.18 * vel; T = 0.05; }
     else if (k === 'rim') { co = biquad('bandpass', 1800, 3, sr); g0 = 0.4 * vel; T = 0.08; }
     else { co = biquad('bandpass', 1500, 0.7, sr); g0 = 0.5 * vel; T = 0.18; }
-    const n = Math.round(Math.min(0.3, T * 1.6) * sr); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    const n = Math.round(Math.min(k === 'crash' ? 1.2 : 0.3, T * 1.6) * sr); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
     for (let i = 0; i < n; i++) { const x = Math.random() * 2 - 1, y = co[0] * x + co[1] * x1 + co[2] * x2 - co[3] * y1 - co[4] * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; put(i, y * expEnv(g0, 0.001, i / sr, T)); }
-    if (k !== 'hat' && k !== 'rim') { const m = Math.round(0.12 * sr); for (let i = 0; i < m; i++) { const tt = i / sr; put(i, Math.sin(2 * Math.PI * 190 * tt) * expEnv(0.3 * vel, 0.001, tt, 0.1)); } }
+    if (k === 'snare') { const m = Math.round(0.12 * sr); for (let i = 0; i < m; i++) { const tt = i / sr; put(i, Math.sin(2 * Math.PI * 190 * tt) * expEnv(0.3 * vel, 0.001, tt, 0.1)); } }
   }
   async function renderAccompFast(A, opts, onp) {
     const SR = 44100, N = Math.ceil(A.dur * SR);
