@@ -37,6 +37,11 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 #mg-unified-nav details div{position:absolute;right:0;top:100%;background:#163a3c;border-radius:12px;padding:6px;width:175px;box-shadow:0 8px 30px #0003;max-height:65vh;overflow:auto}
 #mg-unified-nav details a{justify-content:flex-start}
 #mg-unified-nav :focus-visible,#mg-modes a:focus-visible{outline:3px solid #eca75f;outline-offset:1px}
+#t4 .arr-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:10px;margin:14px 0}
+#t4 .arr-choices label{display:block;cursor:pointer;border:1px solid #cadbd5;border-radius:12px;padding:14px;background:white}
+#t4 .arr-choices label:has(:checked){background:#eaf7f2;border-color:#19795e;color:#134e40}
+#t4 .arr-choices small{display:block;line-height:1.55;color:#425e57;margin:5px 0 0 24px}
+#t4 [hidden]{display:none!important}
 #t4 .ref-layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,31%,360px);grid-template-rows:auto 1fr;gap:12px 22px}
 #t4 .ref-layout>*{min-width:0;overflow-wrap:anywhere}
 #t4 .ref-file label,#t4 #refAudio{max-width:100%;box-sizing:border-box}
@@ -72,11 +77,7 @@ body.mg-work #tabs{display:none}
 }
 </style>
 <style>
-#mg-track-workspace{margin:16px 0;padding:14px;border:1px solid #a7b9b5;border-radius:12px;background:#f0f6f4;min-width:0}
-#mg-track-workspace #studioTimeline{margin:0 0 12px;overflow-x:auto}
-#mg-track-workspace #studioTrackEditor{margin:0;min-width:0}
-#mg-track-workspace [hidden]{display:none!important}
-@media print{#mg-track-workspace{display:none!important}#mg-unified-nav{display:none!important}}
+@media print{#mg-unified-nav{display:none!important}}
 </style>
 </head><body>
 <!-- home-start -->
@@ -262,6 +263,7 @@ body.mg-work #tabs{display:none}
   </div>
   <div class="row">
     <div class="field"><span>가사 받아쓰기 (Whisper)</span><select id="o1lyr"></select></div>
+    <label><input type="checkbox" id="o1instrumental" checked> 전주·간주 선율 추정 (AI 분리 · 조성 보정 모드)</label>
     <div class="field"><span>멜로디 음정 보정</span><select id="o1pitchMode"><option value="scale">기존 방식 (조성에 맞춰 보정)</option><option value="preserve">원곡 보존 (짧은 음·쉼표 유지, 반복 접기 안 함)</option></select></div>
     <div class="field"><span>제목</span><input type="text" id="o1title" placeholder="곡 제목"></div>
   </div>
@@ -300,10 +302,11 @@ body.mg-work #tabs{display:none}
       <button class="big" id="b1rawmid" style="display:none" title="음원 시작 시각 기준, 정박 보정 전 검출 멜로디만 저장">원곡 시각 MIDI 저장</button>
       <button class="big" id="b1pdf">PDF로 저장 / 인쇄</button>
       <button class="btn" id="b1to3">반주기로 열기</button>
-      <button class="btn" id="b1to4">자동 편곡으로 보내기</button>
+      <button class="big" id="b1to4">편집한 악보로 편곡하기</button>
       <span class="tempoRow" id="tempoRow"><span style="font-weight:700">템포가 두 배/절반이면:</span> <button class="btn" id="b1half">템포 ÷2</button> <button class="btn" id="b1dbl">템포 ×2</button></span>
     </div>
     <div class="fallback noprint" id="fb1"></div>
+    <div id="scoreCheck1" class="note noprint" role="status"></div>
     <div id="annieStudio" class="noprint"></div>
     <div class="printarea"><div id="scoreBox"></div></div>
   </div>
@@ -424,8 +427,8 @@ body.mg-work #tabs{display:none}
     <h3>Cubase에서 마무리하기</h3>
     <ol><li>전체 ZIP을 풀고 MIDI를 먼저 열어 템포와 악기 트랙을 확인하세요.</li><li>Dry WAV 파일을 각각의 트랙에 놓고 시작점을 첫 마디에 맞추세요.</li><li>같은 악기의 MIDI와 WAV가 겹치면 한쪽을 음소거하고 음색과 믹스를 조절하세요.</li></ol>
   </div>
-  <h2>악보와 원곡으로 반주 만들기</h2>
-  <p class="lead">악보(MusicXML·MXL·MIDI)를 넣으면 가상악기로 반주를 만들고, 가이드 보컬을 붙이거나 내 목소리를 녹음해 믹스·마스터링까지 해요.</p>
+  <h2>악보로 편곡하기</h2>
+  <p class="lead"><a class="mg-jump" href="#score">악보 편집</a>에서 다듬은 악보를 가져오거나 MusicXML·MXL·MIDI 파일을 여세요. 원곡 음원은 선택 사항입니다.</p>
   <div class="row">
     <label class="drop field" id="d4"><input type="file" id="f4" accept=".musicxml,.xml,.mxl,.mid,.midi,.kar"><b>🎼 악보 파일 고르기</b><br>MusicXML · MXL · MIDI<span class="fname" id="f4n"></span></label>
     <button class="btn" id="b4from1" disabled>편집한 악보 가져오기</button>
@@ -442,7 +445,18 @@ body.mg-work #tabs{display:none}
     </details>
   <div id="s4" class="stats"></div>
   <div id="r4" style="display:none">
-    <details class="arr-fold"><summary>원곡 음원 · 가사 입력 · 악기 분석</summary>
+    <div class="arr-choices" role="radiogroup" aria-label="편곡 방식">
+      <label><input name="arrMode" type="radio" id="scoreMode" checked> <strong>악보로 새 편곡</strong><small>악보의 코드와 박자를 기준으로 스타일·빠르기·악기를 직접 선택합니다.</small></label>
+      <label><input name="arrMode" type="radio" id="refUse"> <strong>원곡 연주 유지</strong><small>원곡에서 분리한 악기 소리와 연주 타이밍을 우선합니다.</small></label>
+    </div>
+    <div id="scorePresets" class="row">
+      <span>빠른 악기 선택</span>
+      <button type="button" class="btn" id="onlyGuitar">통기타만</button>
+      <button type="button" class="btn" id="onlyPiano">피아노만</button>
+      <button type="button" class="btn" id="styleBand">스타일 기본 편성</button>
+    </div>
+    <div id="arrNote" role="status" class="hint"></div>
+    <details class="arr-fold" id="sourcePanel" hidden><summary>원곡 음원 · 가사 입력 · 악기 분석</summary>
       <div class="ref-layout">
         <div class="ref-file">
       <p class="hint">악보와 전주·반복·엔딩 순서가 같은 음원을 넣어 주세요. 원키와 원곡 빠르기에서는 분리한 악기 소리를 우선 사용합니다. 6분 이내 · 첫 분석 시 모델 약 136MB · 기기에서 처리</p>
@@ -470,7 +484,7 @@ body.mg-work #tabs{display:none}
       <div class="row">
         <button type="button" id="refRun">원곡 악기와 연주 분석</button>
         <button type="button" id="refStop" disabled>중단</button>
-        <label><input id="refUse" type="checkbox" disabled> 원곡 연주 적용</label>
+
         <label><input type="checkbox" id="refSound" checked> 원곡 악기 소리 우선</label>
         <label><input id="refChord" type="checkbox"> 추정한 음을 악보 코드에 맞추기</label>
       </div>
@@ -529,62 +543,6 @@ body.mg-work #tabs{display:none}
       <p class="hint">항상 늦으면 위치를, 뒤로 갈수록 늦으면 속도를 오른쪽으로 옮기세요. 재생 중 바로 적용되며 음원과 MIDI는 바뀌지 않습니다.</p>
     </details>
     <div class="kscore-wrap" id="t4scoreWrap" style="display:none;margin-top:6px"><div class="kscore-inner" id="t4scoreInner"><div id="t4scoreBox"></div><div class="k3mhl" id="t4mhl"></div><div class="k3playhead" id="t4playhead"></div></div></div>
-    <details class="arr-fold"><summary>멀티트랙 · 음표 편집</summary>
-    <div id="mg-track-workspace" aria-label="통합 멀티트랙 작업 공간">
-      <h3>멀티트랙 작업 공간</h3>
-      <p class="hint">반주 만들기 후 파형 생성, 트랙 편집, 믹서 조정을 이어서 진행하세요.</p>
-      <section class="studio-timeline" id="studioTimeline" hidden aria-label="멀티트랙 타임라인">
-        <div class="row timeline-tools"><h4>멀티트랙 타임라인</h4>
-          <button type="button" class="btn" id="tlRender">악기별 파형 생성</button>
-          <button type="button" class="btn" id="tlPlay">▶ 믹스 재생</button>
-          <span id="tlTime">0:00 / 0:00</span>
-        </div>
-        <label class="timeline-seek">곡 재생 위치 <input type="range" id="tlSeek" min="0" max="1" value="0" step="0.01"></label>
-        <div id="tlRuler" class="timeline-ruler"></div>
-        <div id="tlRows"></div>
-        <div id="tlStatus" class="hint" role="status"></div>
-      </section>
-    <section class="stembox studio-editor" id="studioTrackEditor" hidden aria-labelledby="teTitle">
-      <div class="row studio-editor-heading"><h3 id="teTitle">악기별 트랙 편집</h3>
-        <button type="button" class="btn" id="teUndo" disabled>실행 취소</button>
-        <button type="button" class="btn" id="teRedo" disabled>다시 실행</button>
-      </div>
-      <div class="row">
-        <label class="field"><span>편집할 악기 (새 악기 추가 가능)</span><select id="teTrack"></select></label>
-        <span class="hint">원본 멜로디와 가사는 변경하지 않습니다. 위치와 길이의 단위는 4분음표이며 곡 시작은 0입니다.</span>
-      </div>
-      <div id="teRollPanel" class="studio-roll-panel" hidden>
-        <div class="row studio-roll-tools">
-          <button type="button" class="btn" id="teRollPrev">◀ 이전 8박</button>
-          <span id="teRollPosition"></span>
-          <button type="button" class="btn" id="teRollNext">다음 8박 ▶</button>
-          <label>이동 간격 <select id="teRollSnap"><option value=".25">16분음표</option><option value=".5">8분음표</option><option value="1">4분음표</option><option value="0">자유</option></select></label>
-        </div>
-        <div class="hint">피아노롤: 음표를 드래그해 이동하고 오른쪽 끝을 드래그해 길이를 조정하세요. 클릭하면 아래 정밀 편집칸에서 수정할 수 있습니다.</div>
-        <div class="studio-roll-scroll" id="teRollScroll" tabindex="0" aria-label="피아노롤 음높이와 시간 스크롤">
-          <div class="studio-roll-board" id="teRollBoard"></div>
-        </div>
-      </div>
-      <div class="studio-events" id="teList" aria-label="선택 악기의 음표 목록"></div>
-      <div class="row studio-pages"><button type="button" class="btn" id="tePrev">이전</button><span id="tePage"></span><button type="button" class="btn" id="teNext">다음</button></div>
-      <div class="studio-edit-fields">
-        <label><span>시작 위치</span><input type="number" id="teQ" min="0" step="any" value="0"></label>
-        <label id="teDurLabel"><span>음 길이</span><input type="number" id="teD" min="0.002" step="any" value=".25"></label>
-        <label id="tePitchLabel"><span>MIDI 음높이 (0–127)</span><input type="number" id="teP" min="0" max="127" step="1" value="60"></label>
-        <label id="teDrumLabel" hidden><span>드럼 소리</span><select id="teDrum"></select></label>
-        <label><span>연주 세기 (1–127)</span><input type="number" id="teV" min="1" max="127" step="1" value="90"></label>
-      </div>
-      <div class="row">
-        <button type="button" class="big" id="teUpdate" disabled>선택 음표 수정</button>
-        <button type="button" class="btn" id="teAdd">음표 추가</button>
-        <button type="button" class="btn" id="teDelete" disabled>선택 삭제</button>
-        <button type="button" class="big" id="teRender">편집 반주 다시 만들기</button>
-      </div>
-      <div class="hint" id="teStatus" role="status" aria-live="polite"></div>
-    </section>
-
-    </div>
-    </details>
     <details class="arr-fold"><summary>트랙 믹서 · 이펙트 · 마스터링</summary>
     <!-- 🎛️ 악기별 트랙 믹서 · 이펙트 · 마스터링 · WAV/MP3 출력 -->
     <div id="t4MixerPanel" class="stembox" style="margin-top:12px">
@@ -666,8 +624,8 @@ body.mg-work #tabs{display:none}
 </main>
 <footer>멜로디공방 · 2.4단계 · 모든 계산은 이 기기 안에서 해요 (서버·유료 서비스 없음). <a href="#" id="firstUseAgain">처음 사용 안내 다시 보기</a><br>사용한 공개 기술: UVR-MDX-NET-Voc_FT (Ultimate Vocal Remover · Anjok07·aufr33, MIT) · MDX-Net (Kuielab & Woosung Choi, MIT) · ONNX Runtime Web · Whisper (OpenAI, MIT) · transformers.js · OpenSheetMusicDisplay · SoundTouchJS · lamejs · FluidR3 GM 사운드폰트 — 처음 쓸 때 공개 CDN·GitHub에서 내려받아요.</footer>
 <script src="dsp.js?v=20270102low1"></script>
-<script src="form.js"></script>
-<script src="sheet.js"></script>
+<script src="form.js?v=20270102verse2"></script>
+<script src="sheet.js?v=20270102verse2"></script>
 <script src="score.js?v=20270102kit1"></script>
 <script src="mix.js"></script>
 <script src="lyrics.js"></script>
@@ -676,7 +634,7 @@ body.mg-work #tabs{display:none}
 <script src="annie_editor.js"></script>
 <script src="studio_tracks.js?v=20270102live1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102sync2"></script>
+<script src="app.js?v=20270102modes1"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
 </body></html>
