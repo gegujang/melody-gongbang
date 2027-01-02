@@ -30,3 +30,15 @@ assert.equal(chosen.lengthQ,8);
 assert.equal(chosen.midiTracks[0].melody,true);
 for(const trackIndex of [0,2,4,99])assert.throws(()=>Score.parseMIDI(bytes,{trackIndex}),/선율 트랙/);
 console.log('Track selection PASS');
+
+assert.equal(song.midiTracks[1].instrument,'Drums');
+assert.equal(song.midiTracks[2].instrument,'Vocals');
+const numeric=part('02',24,64,'guitar');
+const file=Score.toStemMIDI([numeric,voice,kit],104,4);
+assert(Buffer.from(file).includes(Buffer.from([255,4,6,...Buffer.from('Guitar')])));
+const imported=Score.parseMIDI(file,{listTracks:true});
+assert.equal(imported.midiTracks[0].name,'Guitar - 02');
+assert.equal(imported.melodyChoices[0].display,'Guitar - 02');
+assert.equal(imported.melodyChoices[1].display,'Vocals · 저음 테스트');
+assert.equal(imported.midiTracks[2].name,'Kick');
+console.log('Instrument metadata PASS');
