@@ -243,7 +243,7 @@ const Synth = (() => {
   function chordTones(c) { return Score.chordIntervals(c.q).map(x => (c.root + x) % 12); }
   function voice(c, lo) { return chordTones(c).map(pc => lo + ((pc - lo) % 12 + 12) % 12).sort((a, b) => a - b); }
 
-  function arrange(sc, opts = {}) {
+  function arrange(sc, opts = {}, reference = null) {
     const style = Object.hasOwn(STYLES, opts.style) ? opts.style : 'ballad';
     const st = STYLES[style], meter = Number(sc.meter ?? 4), beatQ = 4 / Number(sc.beatType ?? 4);
     const bpm = Number(sc.bpm) * Number(opts.tempoPct ?? 100) / 100, spq = 60 / bpm;
@@ -451,6 +451,49 @@ const Synth = (() => {
         else if (dk === 'trot') { hit(qq, beat % 2 === 0 ? 'kick' : 'snare'); hit(qq + 0.5, 'hat'); }
         else if (dk === 'waltz') { hit(qq, beat === 0 ? 'kick' : 'hat'); }
         else if (dk !== 'none') { if (beat === 0) hit(qq, 'kick', 0.65); if (beat === 2) hit(qq, 'rim', 0.55); hit(qq, 'hat', 0.38); }
+      }
+    }
+    // Replace only detected accompaniment parts, before adding score leads.
+    if(reference){
+      const {tracks,duration}=reference, scale=len/duration;
+      const source={piano:'piano',guitar:'guitar',bass:'bass',strings:'other'};
+      const parts=Object.keys(source).filter(k=>on(k)&&tracks[source[k]]?.length);
+      let write=0;
+      for(const e of ev)if(!parts.includes(e.inst))ev[write++]=e;
+      ev.length=write;
+      for(const inst of parts){
+        const last=new Map();
+        for(const n of tracks[source[inst]]){
+          const q=n.on*scale, stop=Math.min(len,n.off*scale);
+          if(!(q>=0&&q<stop))continue;
+          let p=n.pitch+tr;
+          const c=chordAt(q);
+          if(c&&reference.followChords){
+            const tones=voice(c,p-6);
+            p=tones.reduce((a,b)=>Math.abs(b-p)<Math.abs(a-p)?b:a,p+12);
+          }
+          if(p<0||p>127)continue;
+          const prev=last.get(p);
+          if(prev&&prev.t+prev.d>time(q)){
+            if(time(q)-prev.t<.035){
+              prev.d=Math.max(prev.d,time(stop)-prev.t);
+              prev.v=Math.max(prev.v,n.velocity);
+              continue;
+            }
+            prev.d=time(q)-prev.t;
+          }
+          const before=ev.length;
+          emit(inst,q,stop-q,p,n.velocity,false);
+          if(ev.length>before)last.set(p,ev[before]);
+        }
+      }
+      if(opts.drums!==false&&tracks.drums?.length){
+        drum.length=0;
+        for(const n of tracks.drums){
+          if(n.on<0||n.on>=duration)continue;
+          const k=({36:'kick',38:'snare',45:'rim'})[n.pitch]||'hat';
+          drum.push({t:time(n.on*scale),k,v:Math.min(1.25,n.velocity/100)});
+        }
       }
     }
     // 멜로디 악기 연주
