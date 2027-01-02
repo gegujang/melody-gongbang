@@ -1447,7 +1447,7 @@ const App = (() => {
     dialog.innerHTML='<form method="dialog"><label><b>악보에 쓸 주선율 선택</b><select style="display:block;width:100%;margin:14px 0"></select></label><p>화음은 동시에 시작하는 음 중 가장 높은 음으로 표시합니다.</p><div class="row"><button value="ok">악보 열기</button><button value="cancel">취소</button></div></form>';
     const select=dialog.querySelector('select');
     for(const t of choices){
-      const label=(t.name||'트랙 '+(t.index+1))+' · 채널 '+t.channel+' · '+t.count+'음'+(t.selected?' (자동 선택)':'');
+      const label=(t.display||t.name||'트랙 '+(t.index+1))+' · 채널 '+t.channel+' · '+t.count+'음'+(t.selected?' (자동 선택)':'');
       select.add(new Option(label,String(t.index),t.selected,t.selected));
     }
     document.body.append(dialog);
