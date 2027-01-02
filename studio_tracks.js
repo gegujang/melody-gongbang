@@ -393,6 +393,14 @@ const StemMidi=(()=>{
     }
     return out;
   }
+  function midiChanges(raw,cleaned,notes){
+    let adjusted=0;
+    for(let i=0;i<notes.length;i++){
+      const a=cleaned[i],b=notes[i];
+      if(Math.abs(a.on-b.on)>1e-7||Math.abs(a.off-b.off)>1e-7)adjusted++;
+    }
+    return {rawCount:raw.length,count:notes.length,adjusted};
+  }
   function tidyTiming(notes,kind,bpm,duration){
     if(kind==='drums'||kind==='vocals'||!Number.isFinite(duration)||!(bpm>0))return notes;
     const step=15/bpm,limit=Math.min(.012,step*.08);
@@ -910,7 +918,7 @@ const StemMidi=(()=>{
         if(bpm!=null&&(!Number.isFinite(bpm)||bpm<20||bpm>300))throw Error('BPM은 20~300 사이로 입력하세요.');
         if(bpm==null&&sourceBuf)bpm=estimateBpm(mono(sourceBuf));
         const midiStems=stems.filter(s=>s.kind!=='vocals'||q('vocal-midi').checked);
-        const tracks=[],details=[];
+        const tracks=[],details=[],originals=[],cleanMode=q('midi-style').value==='clean';
         for(let i=0;i<midiStems.length;i++){
           check(signal);const s=midiStems[i];status((i+1)+'/'+midiStems.length+' · '+s.label+' MIDI 분석 중');
           const buf=await DSP.decodeFile(s.blob),x=mono(buf);
@@ -922,9 +930,10 @@ const StemMidi=(()=>{
           const notes=q('midi-style').value==='raw'?raw:tidyTiming(cleaned,s.kind,bpm,buf.duration);
           // Multiple imported files with similar drum names cannot share one percussion channel.
           if(s.kind==='drums'&&tracks.some(t=>t.kind==='drums'))throw Error('드럼 스템은 하나만 선택하세요.');
-          tracks.push({label:s.label,kind:s.kind,program:info[s.kind][1],notes});details.push({label:s.label,kind:s.kind,count:notes.length,rawCount:raw.length});
+          tracks.push({label:s.label,kind:s.kind,program:info[s.kind][1],notes});details.push({label:s.label,kind:s.kind,...midiChanges(raw,cleaned,notes)});
+          originals.push(raw);
         }
-        check(signal);if(!tracks.some(t=>t.notes.length))throw Error('검출된 음표가 없습니다.');
+        check(signal);if(!originals.some(notes=>notes.length))throw Error('검출된 음표가 없습니다.');
         const entries=tracks.map((t,i)=>({name:'stem_'+String(i+1).padStart(2,'0')+'_'+t.kind+'.mid',data:Score.toStemMIDI([t],bpm,duration)}));
         const combined=Score.toStemMIDI(tracks,bpm,duration);entries.push({name:'All_Tracks.mid',data:combined},{name:'stem_info.json',data:JSON.stringify({bpm,duration,tracks:details,estimated:true,midiStyle:q('midi-style').value},null,2)});
         const expanded=splitKitTracks(tracks);
@@ -939,7 +948,20 @@ const StemMidi=(()=>{
         }),'Stems_Audio_MIDI.zip');
         link(panel,zip,'Stem_MIDI.zip','전체 MIDI ZIP 저장');link(panel,new Blob([combined],{type:'audio/midi'}),'All_Tracks.mid','멀티트랙 MIDI 저장');
         if(splitMidi)link(panel,new Blob([splitMidi],{type:'audio/midi'}),splitName,'Cubase용 전체 악기 + 드럼 5파트 MIDI 저장');
-        tracks.forEach((t,i)=>{const row=document.createElement('div');row.className='row';const name=document.createElement('b');name.textContent=t.label+' · '+names[t.kind]+' · '+t.notes.length+'음';row.append(name);link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,'MIDI');link(row,midiStems[i].blob,midiStems[i].manual?(midiStems[i].blob.name||'stem_audio'):'stem_'+(i+1)+'_'+t.kind+'.wav','음원');panel.append(row);});
+        tracks.forEach((t,i)=>{
+          const row=document.createElement('div');row.className='row';
+          const name=document.createElement('b'),d=details[i];
+          name.textContent=t.label+' · '+names[t.kind]+' · '+(cleanMode?
+            '정리 전 '+d.rawCount+'음 → 정리 후 '+d.count+'음 · 박자 보정 '+d.adjusted+'음':d.count+'음');
+          row.append(name);
+          link(row,new Blob([entries[i].data],{type:'audio/midi'}),entries[i].name,cleanMode?'정리된 MIDI':'MIDI');
+          if(cleanMode&&(d.rawCount!==d.count||d.adjusted)){
+            const original=Score.toStemMIDI([{...t,notes:originals[i]}],bpm,duration);
+            link(row,new Blob([original],{type:'audio/midi'}),'raw_'+entries[i].name,'정리 전 MIDI');
+          }
+          link(row,midiStems[i].blob,midiStems[i].manual?(midiStems[i].blob.name||'stem_audio'):'stem_'+(i+1)+'_'+t.kind+'.wav','음원');
+          panel.append(row);
+        });
         if(!q('vocal-midi').checked)for(const [i,s]of stems.entries())if(s.kind==='vocals'){const row=document.createElement('div');row.className='row';const b=document.createElement('b');b.textContent=s.label+' · 음원만';row.append(b);link(row,s.blob,s.manual?s.blob.name:'stem_'+(i+1)+'_vocals.wav','음원');panel.append(row);}
         step('result');q('progress').value=1;status('변환 완료 · '+tracks.filter(t=>!t.notes.length).length+'개 무음/미검출 트랙 · 결과를 확인하세요.');
       }catch(e){status(signal.aborted?'중단됨 · 원본 유지':'실패: '+e.message);}
@@ -947,5 +969,5 @@ const StemMidi=(()=>{
     }
   }
   if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{mount(document.getElementById('stem-midi-web'));mount(document.getElementById('stem-midi-pc'),true);});
-  return {kind,multiModels,tidyTiming,cleanMidi,pitchNotes,estimateBpm,mono};
+  return {kind,multiModels,midiChanges,tidyTiming,cleanMidi,pitchNotes,estimateBpm,mono};
 })();
