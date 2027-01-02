@@ -531,9 +531,14 @@ body.mg-work #tabs{display:none}
     <div class="row">
       <button class="big" id="b4acc">반주 만들기</button>
       <button class="btn" id="b4accplay" disabled>▶ 편곡 듣기</button>
-      <label class="chk"><input type="checkbox" id="refVocal" checked disabled> 원곡 보컬 듣기</label>
+      <label class="chk"><input type="checkbox" id="refVocal"> 원곡 보컬 듣기</label>
       <label class="field"><span>원곡 보컬 음량 · 미리듣기 전용</span><input type="range" id="refVocalVol" min="0" max="180" value="100" disabled></label>
       <span class="hint" id="refPlayInfo" role="status"></span>
+      <div id="voicePick4" hidden style="flex-basis:100%">
+        <label>사용 권한이 있는 파일 <select id="voiceKind4"><option value="full">원곡에서 AI 보컬 추출</option><option value="solo">분리된 보컬 파일 그대로 듣기</option></select></label>
+        <input type="file" id="voiceFile4" accept="audio/*" aria-label="원곡 또는 보컬 파일">
+        <button type="button" id="voiceCancel4" hidden>추출 중단</button>
+      </div>
       <div class="field" style="flex:0 1 220px"><span>전체 음량 <b id="v4mvol">100</b>%</span><input type="range" id="o4mvol" min="20" max="200" step="5" value="100"></div>
     </div>
     <div class="prog" id="p4"><div class="bar"><i></i></div><div class="txt"></div></div>
@@ -648,7 +653,7 @@ body.mg-work #tabs{display:none}
 <script src="annie_editor.js?v=versecheck1"></script>
 <script src="studio_tracks.js?v=20270102live1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=mixvoice2"></script>
+<script src="app.js?v=voicepick3"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=20270102flow1"></script><!-- home-end -->
 </body></html>
