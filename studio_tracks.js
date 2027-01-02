@@ -70,7 +70,7 @@ const StudioTracks = (() => {
     return peaks;
   }
   function projectReference(r){
-    const allowed={piano:['piano','epiano'],guitar:['guitar','eguitar'],other:['strings','wind','accordion'],bass:['bass'],drums:['drums']};
+    const allowed={eguitar:['eguitar'],epiano:['epiano'],wind:['wind'],percussion:['percussion'],piano:['piano','epiano'],guitar:['guitar','eguitar'],other:['strings','wind','accordion'],bass:['bass'],drums:['drums']};
     const tracks={},routes={};
     assert(r&&finite(r.duration,.001,360)&&r.tracks&&r.routes&&typeof r.enabled==='boolean'&&typeof r.followChords==='boolean');
     let count=0;
@@ -103,7 +103,7 @@ const StudioTracks = (() => {
     assert(Array.isArray(a.ev)&&a.ev.length<=200000&&a.ev.every(e=>ids.includes(e.inst)&&e.inst!=='drums'&&finite(e.t,a.countIn,end)&&finite(e.d,0.0000001,1800)&&e.t+e.d<=end+1e-6&&integer(e.p,0,127)&&integer(e.v,1,127)));
     assert(Array.isArray(a.drum)&&a.drum.length<=200000&&a.drum.every(e=>drums.includes(e.k)&&finite(e.t,a.countIn,end)&&finite(e.v??1,0,1.27)));
     assert(Array.isArray(a.clicks)&&a.clicks.length<=1024&&a.clicks.every(e=>['click','clickHi'].includes(e.k)&&finite(e.t,0,a.countIn)&&e.t<a.countIn));
-    assert(o&&Object.hasOwn(Synth.STYLES,o.style)&&integer(o.transpose,-6,6)&&finite(o.tempoPct,1,10000)&&['auto','builtin'].includes(o.synthMode)&&['none',...ids.filter(i=>i!=='drums')].includes(o.soloInst)&&ids.includes(o.melodyInst)&&o.melodyInst!=='drums');
+    assert(o&&Object.hasOwn(Synth.STYLES,o.style)&&integer(o.transpose,-6,6)&&finite(o.tempoPct,1,10000)&&['auto','builtin','local'].includes(o.synthMode)&&['none',...ids.filter(i=>i!=='drums')].includes(o.soloInst)&&ids.includes(o.melodyInst)&&o.melodyInst!=='drums');
     assert(Math.abs(a.bpm-s.bpm*o.tempoPct/100)<1e-6);
     assert(integer(o.countInBars,0,4)&&Math.abs(a.countIn-o.countInBars*s.meter*(4/s.beatType)*a.spq)<1e-6);
     const options={style:o.style,transpose:o.transpose,tempoPct:o.tempoPct,synthMode:o.synthMode,soloInst:o.soloInst,melodyInst:o.melodyInst,countInBars:o.countInBars,drums:!!o.drums,melodyGuide:!!o.melodyGuide,adlib:!!o.adlib,instrumentalSolo:!!o.instrumentalSolo,inst:{},vol:{}};
@@ -1045,5 +1045,38 @@ const StemMidi=(()=>{
     check(signal);
     return {tracks,duration,bpm,audio,vocals};
   }
-  return {referenceParts,kind,multiModels,midiChanges,tidyTiming,cleanMidi,pitchNotes,estimateBpm,mono};
+  async function importParts(rows,sc,signal,notify){
+  const tracks={},skipped=[];
+  let duration=0,vocals=null;
+  for(const {file,id} of rows){
+    check(signal);
+    if(!id)continue;
+    if(file.size>maxBytes)throw Error(file.name+' · 파일당 100MB 이하로 선택하세요.');
+    notify(file.name,0);
+    const buf=await DSP.decodeFile(file,id==='vocals'?44100:22050);
+    check(signal);
+    if(!(buf.duration>0&&buf.duration<=360))throw Error(file.name+' · 6분 이하만 지원합니다.');
+    if(duration&&Math.abs(duration-buf.duration)>.3)throw Error(file.name+' · 같은 시작점과 길이로 내보낸 스템을 선택하세요.');
+    duration=Math.max(duration,buf.duration);
+    if(id==='vocals'){
+      if(vocals)throw Error('미리듣기 보컬은 한 파일만 선택하세요.');
+      vocals=buf;continue;
+    }
+    const type=({eguitar:'guitar',epiano:'piano',other:'strings',percussion:'drums'})[id]||id;
+    const x=mono(buf);
+    const raw=await pitchNotes(x,type,signal,f=>notify(file.name,f));
+    if(type==='bass')bassDynamics(raw,x,Math.sqrt(x.reduce((a,b)=>a+b*b,0)/x.length));
+    const notes=cleanMidi(raw,type,sc.lengthQ*60/duration);
+    for(const n of notes){
+      const off=Math.min(duration,n.off);
+      if(off>n.on&&n.on>=0)(tracks[id]??=[]).push({...n,off,pitch:id==='percussion'?({36:60,38:62,45:64}[n.pitch]||70):n.pitch});
+    }
+    if(!notes.length)skipped.push(file.name);
+  }
+  check(signal);
+  if(!Object.keys(tracks).length)throw Error('연주를 찾지 못했습니다. 악기 스템과 배정을 확인하세요.');
+  for(const notes of Object.values(tracks))notes.sort((a,b)=>a.on-b.on);
+  return {tracks,duration,vocals,audio:{},skipped};
+}
+return {importParts,referenceParts,kind,multiModels,midiChanges,tidyTiming,cleanMidi,pitchNotes,estimateBpm,mono};
 })();
