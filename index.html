@@ -382,9 +382,9 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
       <p class="hint">악보와 전주·반복·엔딩 순서가 같은 음원을 넣어 주세요. 전체 길이에 맞춰 연주를 배치합니다. 6분 이내 · 첫 분석 시 모델 약 136MB · 기기에서 처리</p>
       <div class="row">
         <label>원곡 음원 <input id="refAudio" type="file" accept="audio/*"></label>
-        <label>가사 파일 <input id="refText" type="file" accept=".txt,.lrc"></label>
       </div>
-      <textarea id="refLyrics" rows="3" style="width:100%;box-sizing:border-box" placeholder="가이드 보컬용 가사 · 직접 입력하거나 악보 가사를 수정하세요. LRC 시간 표시는 제외됩니다."></textarea>
+      <label for="refLyrics" style="display:block;margin:12px 0 6px"><strong>가사 입력</strong> · 가이드 보컬과 자동 연동</label>
+      <textarea id="refLyrics" rows="8" style="width:100%;box-sizing:border-box;resize:vertical;line-height:1.6;padding:10px" placeholder="여기에 가사를 직접 쓰거나 붙여넣으세요. 악보에서 가져온 가사도 수정할 수 있어요."></textarea>
       <label class="chk"><input type="checkbox" id="refRights"> 음원과 분리 모델 사용 권한을 확인했습니다.</label>
       <div class="row">
         <button type="button" id="refRun">원곡 악기와 연주 분석</button>
@@ -562,7 +562,7 @@ summary:focus-visible{outline:3px solid #ef4444;outline-offset:2px}
 <script src="annie_editor.js"></script>
 <script src="studio_tracks.js?v=20270102kit1"></script>
 <script src="studio_recovery.js"></script>
-<script src="app.js?v=20270102ref1"></script>
+<script src="app.js?v=20270102lyrics2"></script>
 <!-- home-start --><script src="library-link.js?v=2027010107"></script><!-- home-end -->
 <!-- home-start --><script src="home.js?v=2026122201"></script><!-- home-end -->
 </body></html>
