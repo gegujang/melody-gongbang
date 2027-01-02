@@ -1751,11 +1751,20 @@ const App = (() => {
     const S1 = state.t1; if (!S1) return;
     const sc = Score.parseMusicXML(S1.xml); setScore4(sc, S1.title); $('f4n').textContent = '편집한 악보 · ' + S1.title;
   }
+  function syncMelody4(){
+    const menu=$('o4melinst'), on=$('o4mel').checked;
+    if(menu.value && menu.value!=='none')menu.dataset.last=menu.value;
+    menu.value=on?(menu.dataset.last||'flute'):'none';
+    $('o4melv').disabled=!on;
+  }
   function styleChanged() {
+    const guideOn=$('o4mel')?.checked && $('o4melinst').value!=='none';
     const st = Synth.STYLES[$('o4style').value];
     $('o4inst').innerHTML = '<div class="inst-grid">' + Object.entries(Synth.INSTR).filter(([k]) => k !== 'flute').map(([k, v]) => `<label class="inst-item"><input type="checkbox" data-inst="${k}" ${st.inst.includes(k) ? 'checked' : ''}><span>${v.label}</span><input type="range" min="0" max="150" step="5" value="100" data-vol="${k}" title="볼륨"></label>`).join('') +
       `<label class="inst-item"><input type="checkbox" id="o4drum" ${st.drums !== 'none' ? 'checked' : ''}><span>드럼</span><input type="range" min="0" max="150" step="5" value="100" id="o4drumv" title="드럼 볼륨"></label>` +
       `<label class="inst-item"><input type="checkbox" id="o4mel"><span>멜로디 연주</span><input type="range" min="0" max="150" step="5" value="100" id="o4melv" title="멜로디 볼륨"></label></div>`;
+    $('o4mel').checked=!!guideOn;
+    syncMelody4();
   }
   let refJob4=null;
   const refChoices4={
@@ -1901,7 +1910,7 @@ const App = (() => {
         $('o4adlib').checked=$('o4introSolo').checked=false;
         const pct=sourceTempo4(S.sc,ref);
         $('refChord').checked=false;
-        $('o4mel').checked=false;$('o4solo').value='none';
+        $('o4mel').checked=false;syncMelody4();$('o4solo').value='none';
         $('o4k').value=0;$('o4k').oninput();
         if($('refVocal'))$('refVocal').checked=true;
         setTempoRange4(pct??100);$('o4t').oninput();
@@ -1924,11 +1933,13 @@ const App = (() => {
     const inst = {}, vol = {};
     document.querySelectorAll('#o4inst [data-inst]').forEach(c => inst[c.dataset.inst] = c.checked);
     document.querySelectorAll('#o4inst [data-vol]').forEach(r => vol[r.dataset.vol] = +r.value / 100);
-    const mInst = $('o4melinst')?.value || 'flute';
+    const menu=$('o4melinst'), guide=$('o4mel').checked && menu.value!=='none';
+    // Project files require a valid instrument ID even when the guide is off.
+    const mInst=guide?menu.value:(menu.dataset.last||'flute');
     vol.drums = +($('o4drumv')?.value ?? 100) / 100;
-    vol[mInst] = Math.max(vol[mInst] ?? 0, +($('o4melv')?.value ?? 100) / 100);
+    if(guide) vol[mInst] = Math.max(vol[mInst] ?? 0, +($('o4melv')?.value ?? 100) / 100);
     vol.flute = +($('o4melv')?.value ?? 100) / 100;
-    return { style: $('o4style').value, inst, vol, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: $('o4mel').checked, melodyInst: mInst, soloInst: $('o4solo')?.value || 'none', adlib: $('o4adlib') ? $('o4adlib').checked : true, instrumentalSolo: $('o4introSolo').checked, countInBars: 1, synthMode: $('o4synth')?.value || 'auto' };
+    return { style: $('o4style').value, inst, vol, drums: $('o4drum').checked, transpose: +$('o4k').value, tempoPct: +$('o4t').value, melodyGuide: guide, melodyInst: mInst, soloInst: $('o4solo')?.value || 'none', adlib: $('o4adlib') ? $('o4adlib').checked : true, instrumentalSolo: $('o4introSolo').checked, countInBars: 1, synthMode: $('o4synth')?.value || 'auto' };
   }
   // Shift the visual cursor only. Both clocks start at the first musical beat.
   function refCursorTime4(time,countIn,leadMs,ratePct){
@@ -2366,7 +2377,7 @@ const App = (() => {
       if(!$('refUse')?.checked||!state.t4?.reference)styleChanged();
       syncRef4(true);invalidate();
     };
-    $('o4inst').onchange=()=>{syncRef4();invalidate();};
+    $('o4inst').onchange=()=>{syncMelody4();syncRef4();invalidate();};
     if($('refUse')){
       if(!$('scoreMode'))$('refUse').onchange=()=>{syncRef4(true);invalidate();};
       $('refChord').onchange=invalidate;
@@ -2375,13 +2386,17 @@ const App = (() => {
         $('refVocal').onchange=$('refVocalVol').oninput=()=>player4?.setVocal?.();
       }
     }
-    for(const id of ['o4melinst','o4solo','o4adlib','o4introSolo','o4synth'])$(id).onchange=invalidate;
+    $('o4melinst').onchange=()=>{
+      $('o4mel').checked=$('o4melinst').value!=='none';
+      syncMelody4();invalidate();
+    };
+    for(const id of ['o4solo','o4adlib','o4introSolo','o4synth'])$(id).onchange=invalidate;
     function restoreOpts(o) {
       sel.value=o.style;styleChanged();
       $('o4k').value=o.transpose;$('v4k').textContent=o.transpose===0?'원키':(o.transpose>0?'+':'')+o.transpose;
       setTempoRange4(o.tempoPct);$('v4t').textContent=Math.round(o.tempoPct);$('v4bpm').textContent=Math.round(state.t4.sc.bpm*o.tempoPct/100);
       $('o4melinst').value=o.melodyInst;$('o4solo').value=o.soloInst;$('o4synth').value=o.synthMode;
-      $('o4adlib').checked=o.adlib;$('o4introSolo').checked=o.instrumentalSolo;$('o4drum').checked=o.drums;$('o4mel').checked=o.melodyGuide;
+      $('o4adlib').checked=o.adlib;$('o4introSolo').checked=o.instrumentalSolo;$('o4drum').checked=o.drums;$('o4mel').checked=o.melodyGuide;syncMelody4();
       document.querySelectorAll('#o4inst [data-inst]').forEach(c=>c.checked=!!o.inst[c.dataset.inst]);
       document.querySelectorAll('#o4inst [data-vol]').forEach(r=>r.value=(o.vol[r.dataset.vol]??1)*100);
       $('o4drumv').value=(o.vol.drums??1)*100;$('o4melv').value=(o.vol[o.melodyInst]??1)*100;
@@ -2434,7 +2449,7 @@ const App = (() => {
         document.querySelectorAll('#o4inst [data-inst]').forEach(c=>c.checked=c.dataset.inst===id);
         $('o4drum').checked=false;
       }
-      $('o4adlib').checked=$('o4introSolo').checked=$('o4mel').checked=false;
+      $('o4adlib').checked=$('o4introSolo').checked=$('o4mel').checked=false;syncMelody4();
       $('o4solo').value='none';
       $('arrNote').textContent=(id?Synth.INSTR[id].label+' 한 악기만 선택했습니다.':'스타일 기본 악기를 선택했습니다.')+' 반주 만들기를 누르면 적용됩니다.';
       invalidate();
