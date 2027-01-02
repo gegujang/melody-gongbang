@@ -5,7 +5,7 @@ const Synth = (() => {
   const INSTR = {
     piano:      { file: 'acoustic_grand_piano',  label: '그랜드 피아노',   mb: 2.6 },
     epiano:     { file: 'electric_piano_1',      label: '전자피아노',      mb: 1.6 },
-    guitar:     { file: 'acoustic_guitar_nylon', label: '어쿠스틱 기타',   mb: 1.4 },
+    guitar:     { file: 'acoustic_guitar_steel', label: '어쿠스틱 기타',   mb: 1.4 },
     eguitar:    { file: 'electric_guitar_clean', label: '일렉기타',        mb: 1.5 },
     strings:    { file: 'string_ensemble_1',     label: '웜 스트링(현악)', mb: 2.0 },
     bass:       { file: 'electric_bass_finger',  label: '일렉 베이스',          mb: 0.9 },
@@ -47,6 +47,20 @@ const Synth = (() => {
   }
 
   // 스튜디오급 최강 내장 리얼 가상악기 샘플 생성기 (피아노·일렉기타·윈드·퍼커션·스트링·베이스)
+  const isGuitar=k=>k==='guitar'||k==='eguitar';
+  // A displaced string has a triangular initial shape. Pick position changes
+  // the harmonic balance, and zero mean keeps the feedback loop free of DC.
+  function exciteString(buf,color,rand,electric){
+    const pick=(electric ? .135:.19)+.029*(color%4);
+    let mean=0,last=0;
+    for(let j=0;j<buf.length;j++){
+      const x=j/buf.length;
+      last=.52*last+.48*(rand()*2-1);
+      buf[j]=.84*(x<pick?x/pick:(1-x)/(1-pick))+(color>=4 ? .32:.19)*last;
+      mean+=buf[j];
+    }
+    for(let j=0;j<buf.length;j++)buf[j]-=mean/buf.length;
+  }
   function synthBuiltinSample(key, midi, sr = 44100, color=0) {
     const ck = `${key}_${midi}_${sr}_${color}`;
     const cached = builtinCache.get(ck);
@@ -91,7 +105,7 @@ const Synth = (() => {
       // 클린/크런치 일렉기타: 픽 어택 + 앰프 캐비닛 배음 + 미세 코러스
       const period = Math.max(2, Math.round(sr / f0));
       const buf = new Float32Array(period);
-      for (let p = 0; p < period; p++) buf[p] = (rand() * 2 - 1) * 0.55 + 0.45 * Math.sin(2 * Math.PI * p / period);
+      exciteString(buf,color,rand,key==='eguitar');
       let idx = 0, prev = 0, lp = 0, cabinet=0;
       const damp = Math.exp(-1/(Math.max(30,f0)*2.1));
       for (let i = 0; i < N; i++) {
@@ -110,7 +124,7 @@ const Synth = (() => {
     } else if (key === 'guitar') {
       const period = Math.max(2, Math.round(sr / f0));
       const buf = new Float32Array(period);
-      for (let p = 0; p < period; p++) buf[p] = (rand() * 2 - 1) * 0.65 + 0.35 * Math.sin(2 * Math.PI * p / period);
+      exciteString(buf,color,rand,key==='eguitar');
       let idx = 0, prev = 0, lp = 0;
       const damp = Math.exp(-1/(Math.max(30,f0)*1.35));
       for (let i = 0; i < N; i++) {
@@ -119,9 +133,11 @@ const Synth = (() => {
         buf[idx] = nxt; prev = cur;
         idx = (idx + 1) % period;
         lp = lp * 0.78 + cur * 0.22;
-        const bodyRes = Math.sin(2 * Math.PI * 110 * (i / sr)) * Math.exp(-(i / sr) / 0.065) * 0.045;
+        const t=i/sr;
+        const bodyRes=(.042*Math.sin(2*Math.PI*101*t)+.035*Math.sin(2*Math.PI*197*t))*Math.exp(-t/.048)
+          +.09*(rand()*2-1)*Math.exp(-t/.007);
         const env = Math.exp(-(i / sr) / 1.8);
-        const s = (cur * 0.75 + lp * 0.35 + bodyRes) * env * 0.95;
+        const s = (cur * .77 + lp * .42 + bodyRes) * env * Math.min(1,i/(sr*.001));
         L[i] = s; R[i] = s * 0.95 + (i > 9 ? L[i - 9] * 0.06 : 0);
       }
     } else if (key === 'strings') {
@@ -234,7 +250,7 @@ const Synth = (() => {
       // averaging filter. Compensate pitch through the playback rate.
       const f=440*2**((midi-69)/12);
       const rate=['guitar','eguitar'].includes(inst.key)?f*(Math.max(2,Math.round(sr/f))+.5)/sr:1;
-      const color=inst.key==='percussion'&&event ? (Math.round(event.t*997)%4)+(event.v>=72?4:0) : 0;
+      const color=(inst.key==='percussion'||isGuitar(inst.key))&&event ? (Math.round(event.t*997)%4)+(event.v>=72?4:0) : 0;
       return { buf: synthBuiltinSample(inst.key,midi,sr,color), rate };
     }
     const keys = Object.keys(inst.raw).map(Number);
@@ -324,13 +340,24 @@ const Synth = (() => {
       while(lo<hi){const mid=(lo+hi)>>1;if(occupied[mid][1]<=a+1e-7)lo=mid+1;else hi=mid;}
       return lo===occupied.length || occupied[lo][0]>=b-1e-7;
     };
-    const emit = (inst, q0, dq, p, vel, hum = true, limit = len) => {
+    const emit = (inst, q0, dq, p, vel, hum = true, limit = len, lead=false) => {
       if (!INSTR[inst] || !Number.isFinite(q0) || !Number.isFinite(dq) || q0 < 0 || q0 >= limit || dq <= 0 || !Number.isInteger(p) || p < 0 || p > 127) return;
       const dt = hum ? Math.sin(q0 * 13.7 + p) * 0.005 : 0;
       const dv = hum ? Math.round(Math.cos(q0 * 7.3 + p) * 4) : 0;
       const t = Math.max(countIn, time(q0) + dt), d = Math.min(dq * spq, time(limit) - t);
-      if (d > 0) ev.push({ inst, t, d, p, v: Math.max(1, Math.min(127, Math.round(vel + dv))) });
+      if (d > 0) ev.push({ inst, t, d, p, ...(lead&&isGuitar(inst)?{lead:true}:{}), v: Math.max(1, Math.min(127, Math.round(vel + dv))) });
     };
+    const writtenLead=new Set();
+    if(opts.instrumentalSolo){
+      for(const n of sc.notes){
+        if(!['intro','interlude'].includes(sectionAt(n.q0)))continue;
+        let lo=0,hi=starts.length;
+        while(lo<hi){const m=(lo+hi)>>1;if(starts[m]<=n.q0)lo=m+1;else hi=m;}
+        for(let b=Math.max(0,lo-1);b<starts.length&&starts[b]<n.q1;b++)writtenLead.add(b);
+        if(isGuitar(opts.soloInst)||(opts.melodyGuide&&isGuitar(opts.melodyInst)))continue;
+        emit('eguitar',n.q0,n.q1-n.q0,n.pitch+tr,90,true,len,true);
+      }
+    }
     for (let b = 0; b < starts.length; b++) {
       const q = starts[b], end = starts[b + 1] ?? len, section = sectionAt(q), gain = intensity[section];
       const barBeats = (end - q) / beatQ;
@@ -360,7 +387,7 @@ const Synth = (() => {
         const prev = chordAt(qq - beatQ);
         const changed = isBarStart || (prev && (prev.root !== c.root || prev.q !== c.q));
         // Existing patterns are expressed in beats; convert offsets and note lengths to quarter notes.
-        const add = (inst, pos, d, p, vel, hum = true) => emit(inst, qq + (pos - qq) * beatQ, d * beatQ, p, vel * gain, hum, end);
+        const add = (inst, pos, d, p, vel, hum = true, lead=false) => emit(inst, qq + (pos - qq) * beatQ, d * beatQ, p, vel * gain, hum, end, lead);
         const T = pos => time(qq + (pos - qq) * beatQ);
         const hit = (pos, k, v = 1) => { const t = T(pos); if (t < time(end) - 1e-7) drum.push({ t, k, v: Math.min(1.25, v * gain) }); };
         if(st.cells){
@@ -501,11 +528,11 @@ const Synth = (() => {
             if (on('wind') && isBarStart) add('wind', qq, 1.9, v[v.length - 1] + 12, 52);
         }
         // An optional melodic electric guitar lead is limited to tagged instrumental sections.
-        if (opts.instrumentalSolo && (section === 'intro' || section === 'interlude')) {
+        if (opts.instrumentalSolo && !writtenLead.has(b) && (section === 'intro' || section === 'interlude')) {
           const tones = voice(c, 67), phrase = [0, 1, 2, 1];
           const index = phrase[beat % phrase.length] % tones.length;
-          add('eguitar', qq, beat % 4 === 3 ? 0.9 : 0.43, tones[index], 94, false);
-          if (beat % 4 !== 3) add('eguitar', qq + 0.5, 0.42, tones[(index + 1) % tones.length], 84, false);
+          add('eguitar', qq, beat % 4 === 3 ? 0.9 : 0.43, tones[index], 94, false,true);
+          if (beat % 4 !== 3) add('eguitar', qq + 0.5, 0.42, tones[(index + 1) % tones.length], 84, false,true);
         }
         // 퍼커션 (봉고 + 셰이커)
         if (on('percussion')) {
@@ -526,7 +553,7 @@ const Synth = (() => {
             if(at>=end)continue;
             const tones=voice(chordAt(at),60);
             const next=chords.find(x=>x.q4>at+1e-7);
-            add(adInst,qq+offset,Math.min(d,next?(next.q4-at)/beatQ:d),tones[i%tones.length],vel,false);
+            add(adInst,qq+offset,Math.min(d,next?(next.q4-at)/beatQ:d),tones[i%tones.length],vel,false,true);
           }
         }
         let dk = st.cells || opts.drums === false ? 'none' : st.drums;
@@ -586,13 +613,21 @@ const Synth = (() => {
     // 멜로디 악기 연주
     if (opts.melodyGuide) {
       const mInst = opts.melodyInst && INSTR[opts.melodyInst] ? opts.melodyInst : 'flute';
-      for (const n of sc.notes) emit(mInst, n.q0, n.q1 - n.q0, n.pitch + tr, 84, false);
+      for (const n of sc.notes) emit(mInst, n.q0, n.q1 - n.q0, n.pitch + tr, 84, false,len,true);
     }
     // 악보 반주 솔로 악기 (멜로디를 한 옥타브 위/하모니 솔로 또는 전주/간주 솔로로 강조)
     if (opts.soloInst && opts.soloInst !== 'none' && INSTR[opts.soloInst]) {
       for (let idx = 0; idx < sc.notes.length; idx++) {
         const n = sc.notes[idx];
-        if (idx % 2 === 0 || (n.q1 - n.q0) >= 1) {
+        if(isGuitar(opts.soloInst)){
+          if(opts.melodyGuide && opts.melodyInst===opts.soloInst)continue;
+          const prev=sc.notes[idx-1],next=sc.notes[idx+1];
+          const entry=!prev||n.q0-prev.q1>.22, held=n.q1-n.q0>=.9;
+          const connected=!entry&&Math.abs(prev.pitch-n.pitch)<=3&&n.pitch!==prev.pitch;
+          const strength=entry?95:connected?76:held?89:83;
+          const lift=next&&next.q0-n.q1>.15 ? .026:0;
+          emit(opts.soloInst,n.q0,Math.max((n.q1-n.q0)*.85,n.q1-n.q0-lift),n.pitch+tr,strength,true,len,true);
+        }else if (idx % 2 === 0 || (n.q1 - n.q0) >= 1) {
           emit(opts.soloInst, n.q0, n.q1 - n.q0, n.pitch + tr, 88, true);
         }
       }
@@ -616,6 +651,52 @@ const Synth = (() => {
     drumFast(mono,new Float32Array(mono.length),sr,0,k,vel,1,t);
     const src=ctx.createBufferSource();src.buffer=b;src.connect(out);src.start(t);
   }
+  function guitarTouches(events){
+    const touches=new Map(),last={};
+    for(const e of events.filter(n=>isGuitar(n.inst)).sort((a,b)=>a.t-b.t)){
+      const prev=last[e.inst],gap=prev?e.t-prev.t-prev.d:Infinity;
+      const distance=prev?prev.p-e.p:0;
+      const linked=!!e.lead&&gap>=-.03&&gap<.065&&Math.abs(distance)<=4&&distance!==0;
+      const electric=e.inst==='eguitar', strength=noteVelocity(e.v)/127;
+      const cycle=Math.sin(e.p*1.53+e.t*16.17);
+      touches.set(e,{
+        attack:linked ? .014:e.lead ? .002:.001,
+        cutoff:(electric?2200:3200)+(linked?1400:7800)*strength*strength+340*cycle,
+        slide:linked?distance*(electric?13:6):strength*4,
+        depth:e.lead&&e.d>.34?(electric?14:5)*(1+.22*cycle):0,
+        speed:5.1+.42*cycle,
+        gain:linked ? .93:1+.035*cycle
+      });
+      if(e.lead)last[e.inst]=e;
+    }
+    return touches;
+  }
+  // Render each attack independently; the shared decoded sample stays untouched.
+  async function performanceSample(inst,e,ctx,touch){
+    const original=await sample(inst,e.p,ctx,e);
+    if(!touch)return original;
+    const {buf,rate}=original,sr=ctx.sampleRate,channels=buf.numberOfChannels;
+    const len=Math.ceil(Math.min(e.d+.32,buf.length/(rate*sr))*sr);
+    if(len<3)return original;
+    const out=new AudioBuffer({length:len,sampleRate:sr,numberOfChannels:channels});
+    const alpha=1-Math.exp(-2*Math.PI*touch.cutoff/sr);
+    for(let c=0;c<channels;c++){
+      const src=buf.getChannelData(c),dst=out.getChannelData(c);
+      let pos=0,smooth=0,step=rate;
+      for(let i=0;i<len&&pos<buf.length-1;i++){
+        if((i&31)===0){
+          const t=i/sr,age=Math.max(0,t-.19);
+          const vib=touch.depth*Math.min(1,age/.17)*Math.sin(2*Math.PI*touch.speed*age+.15*Math.sin(13*age));
+          step=rate*2**((touch.slide*Math.exp(-t/.015)+vib)/1200);
+        }
+        const j=Math.floor(pos),v=src[j]+(src[j+1]-src[j])*(pos-j);
+        smooth+=alpha*(v-smooth);
+        dst[i]=smooth*touch.gain*Math.min(1,i/(sr*touch.attack),(len-i)/96,(buf.length-pos)/(96*rate));
+        pos+=step;
+      }
+    }
+    return {buf:out,rate:1};
+  }
   async function renderAccomp(A, opts, onp) {
     const SR = 44100, ctx = new OfflineAudioContext(2, Math.ceil(A.dur * SR), SR);
     const insts = [...new Set(A.ev.map(e => e.inst))];
@@ -628,9 +709,10 @@ const Synth = (() => {
     const GAIN = { piano: 1.05, epiano: 0.95, guitar: 0.9, eguitar: 0.95, strings: 0.65, bass: 1.25, wind: 0.9, flute: 0.9, accordion: 0.7, percussion: 0.85 };
     const busses = {};
     for (const k of insts) { const g = ctx.createGain(); g.gain.value = (GAIN[k] || 0.9) * (opts.vol?.[k] ?? 1); const p = ctx.createStereoPanner(); p.pan.value = PAN[k] ?? 0; g.connect(p); p.connect(master); p.connect(rv); busses[k] = g; }
+    const touches=guitarTouches(A.ev);
     let i = 0;
     for (const e of A.ev) {
-      const { buf, rate } = await sample(cache[e.inst], e.p, ctx, e);
+      const { buf, rate } = await performanceSample(cache[e.inst],e,ctx,touches.get(e));
       const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
       const loop=sustainLoop(e.inst,cache[e.inst],buf,rate,e.d);
       if(loop){s.loop=true;s.loopStart=loop.start/buf.sampleRate;s.loopEnd=loop.end/buf.sampleRate;}
@@ -766,9 +848,10 @@ const Synth = (() => {
     const PAN = { piano: -0.15, epiano: -0.2, guitar: 0.32, eguitar: -0.35, strings: 0.0, bass: 0, wind: 0.18, flute: 0.1, accordion: -0.3, percussion: 0.28 };
     const GAIN = { piano: 1.05, epiano: 0.95, guitar: 0.9, eguitar: 0.95, strings: 0.65, bass: 1.25, wind: 0.9, flute: 0.9, accordion: 0.7, percussion: 0.85 };
     const L = new Float32Array(N), R = new Float32Array(N);
+    const touches=guitarTouches(A.ev);
     let i = 0;
     for (const e of A.ev) {
-      const { buf, rate } = await sample(cache[e.inst], e.p, dctx, e);
+      const { buf, rate } = await performanceSample(cache[e.inst],e,dctx,touches.get(e));
       const ch0 = buf.getChannelData(0), ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
       const bus = (GAIN[e.inst] || 0.9) * (opts.vol?.[e.inst] ?? 1), th = ((opts.dry ? 0 : (PAN[e.inst] ?? 0)) + 1) * Math.PI / 4;
       const vel = (noteVelocity(e.v) / 127) ** 1.4, rel = e.inst === 'strings' || e.inst === 'accordion' || e.inst === 'wind' ? 0.5 : 0.25;
