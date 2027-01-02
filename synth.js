@@ -21,13 +21,30 @@ const Synth = (() => {
   const NOTE_RE = /"([A-G]b?\d)":\s*"data:audio\/mp3;base64,([^"]+)"/g;
   const NAME_PC = { C: 0, Db: 1, D: 2, Eb: 3, E: 4, F: 5, Gb: 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
 
+  let localBank={};
+  async function installSamples(files){
+    const next={};let bytes=0;
+    for(const file of files){
+      const match=/^([a-z]+)_(\d{1,3})\.(wav|mp3|flac)$/i.exec(file.name);
+      const id=match?.[1].toLowerCase(),p=Number(match?.[2]);
+      if(!Object.hasOwn(INSTR,id)||p>127||next[id]?.buf[p]||file.size>16000000)throw Error(file.name+' · 악기명_음번호 형식, 중복, 크기(16MB)를 확인하세요.');
+      const buf=await DSP.decodeFile(file);
+      bytes+=buf.length*buf.numberOfChannels*4;
+      if(buf.duration>30||bytes>134217728)throw Error('샘플당 30초, 디코딩 후 총 128MB까지 가능합니다.');
+      const bank=next[id]??={raw:{},buf:{},local:true,key:id};
+      bank.raw[p]=true;bank.buf[p]=buf;
+    }
+    localBank=next;
+    return Object.keys(next).map(k=>INSTR[k].label).join(' · ');
+  }
   async function loadInstrument(key, onp, mode = 'auto') {
     if (!INSTR[key]) return { builtin: true, key: 'piano' };
-    if (mode === 'builtin' || key === 'percussion') {
+    if(mode==='local'&&localBank[key])return cache[key]=localBank[key];
+    if (mode === 'local' || mode === 'builtin' || key === 'percussion') {
       cache[key] = { builtin: true, key };
       return cache[key];
     }
-    if (cache[key] && !cache[key].builtin) return cache[key];
+    if (cache[key] && !cache[key].local && !cache[key].builtin) return cache[key];
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 15000);
@@ -1044,7 +1061,7 @@ const Synth = (() => {
     await ctx.close();
     return { recBuf: out, latency: lat, autoLat, captured: n / 44100 };
   }
-  return { INSTR, STYLES, arrange, checkPlayback, sustainLoop, renderAccomp, renderAccompFast, clickBuffer, renderGuideVoice, record, micSupport, loadInstrument };
+  return { installSamples, INSTR, STYLES, arrange, checkPlayback, sustainLoop, renderAccomp, renderAccompFast, clickBuffer, renderGuideVoice, record, micSupport, loadInstrument };
 })();
 
 
