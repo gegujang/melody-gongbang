@@ -456,7 +456,7 @@ const App = (() => {
   let sepOwner = null;
   async function separateFor(tab, buf, onp) {
     if (sepOwner !== null) throw new Error('다른 작업실에서 AI 음원 분리 중이에요.');
-    const button = $('b' + tab + 'skipSep');
+    const button = tab==='Voice4'?$('voiceCancel4'):$('b' + tab + 'skipSep');
     sepOwner = tab;
     button.hidden = false; button.disabled = false;
     button.onclick = () => { if (sepOwner === tab) { button.disabled = true; Sep.cancel(); } };
@@ -1652,6 +1652,8 @@ const App = (() => {
           if(sepOwner==='4')Sep.cancel();
           $('mixVoice').disabled=true;$('mixFit').hidden=true;$('mixVoiceInfo').textContent='';
         }
+        if(sepOwner==='Voice4')Sep.cancel();
+        if($('voicePick4')){$('voicePick4').hidden=true;$('voiceFile4').value='';}
         originalPlayer4(null);
         if($('mixPanel')){$('mixPanel').hidden=true;$('mixFile').value='';$('mixStatus').textContent='';$('mixRun').disabled=false;}
         $('sourcePanel').hidden=true;$('sourcePanel').open=false;
@@ -1755,7 +1757,8 @@ const App = (() => {
   function lyrChanged() { lyrUpdate(); requestAutosave4(); const S = state.t4; if (S && S.guide) { S.guide = null; $('b4guideplay').disabled = true; $('p4').querySelector('.txt').textContent = '가사가 바뀌었어요 — "가이드 보컬 만들기"를 다시 눌러 주세요.'; } }
   function loadScoreFrom1() {
     const S1 = state.t1; if (!S1) return;
-    const sc = Score.parseMusicXML(S1.xml); setScore4(sc, S1.title); $('f4n').textContent = '편집한 악보 · ' + S1.title;
+    const sc = Score.parseMusicXML(S1.xml); setScore4(sc, S1.title);
+    if(S1.stems?.vocal)state.t4.scoreVocal=S1.stems.vocal; $('f4n').textContent = '편집한 악보 · ' + S1.title;
   }
   function syncMelody4(){
     const menu=$('o4melinst'), on=$('o4mel').checked;
@@ -1866,10 +1869,13 @@ const App = (() => {
     audio.load();
   }
   function vocalControls4(A){
-    if($('refSync'))$('refSync').hidden=!A?.previewVocal;
     if(!$('refVocal'))return;
     const p=$('mixMode')?.checked && state.t4?.mix;
-    $('refVocal').disabled=!A?.previewVocal && (!p||!!p.busy);
+    const S=state.t4;
+    if(A && !A.previewVocal && !p && S?.manualVoice)A.previewVocal=S.manualVoice;
+    if($('refSync'))$('refSync').hidden=!A?.previewVocal;
+    $('refVocal').disabled=!!(p?.busy||S?.voiceBusy);
+    if(!A?.previewVocal&&!p)$('refVocal').checked=false;
     $('refVocalVol').disabled=!A?.previewVocal&&!p?.voice;
     if(p&&!A?.previewVocal){
       $('refVocal').checked=!!(p.busy||p.wantVoice);
@@ -1878,7 +1884,7 @@ const App = (() => {
     }
     const n=Object.keys(A?.stemAudio||{}).length;
     $('refPlayInfo').textContent=!A?'':(n?'원곡 악기 '+n+'개 사용':'가상악기 연주')+
-      (A.previewVocal?' · 원곡 보컬 사용 가능':' · 원곡 보컬은 음원 분석 후 원키·원곡 빠르기에서 들을 수 있습니다.');
+      (A.previewVocal?(S.opts?.transpose||Math.abs(S.sc.lengthQ*A.spq-A.previewVocal.duration)>.12?' · 원곡 보컬과 키 또는 길이가 달라 싱크가 어긋날 수 있습니다.':' · 원곡 보컬 사용 가능'):' · 원곡 보컬 듣기를 체크해 원곡 또는 보컬 파일을 연결하세요.');
   }
   function resetReference4(){
     if($('refParts')){$('refParts').hidden=true;$('refRows').replaceChildren();}
@@ -2000,7 +2006,7 @@ const App = (() => {
       startAt=refAudioTime4(startAt,A.countIn,+$('refLead').value,+$('refRate').value);
     }
     const offset=Math.max(0,Math.min(buf.duration-.05,startAt));
-    const voice=monitor?ctx.createGain():null;
+    let voice=monitor?ctx.createGain():null;
     const setVocal=()=>{
       if(soloGain)soloGain.gain.setTargetAtTime(+$('refVocalVol').value/100,ctx.currentTime,.015);
       if(voice)voice.gain.setTargetAtTime($('refVocal').checked?+$('refVocalVol').value/100:0,ctx.currentTime,.015);
@@ -2027,7 +2033,15 @@ const App = (() => {
     const stop = () => { cancelAnimationFrame(frame); try { s.stop(); } catch { } ctx.close(); btn.textContent = label; state.t4?.scoreCtl?.clear(); };
     const setGain = v => { try { g.gain.setTargetAtTime(v, ctx.currentTime, 0.02); } catch { g.gain.value = v; } };
     s.onended = () => { cancelAnimationFrame(frame); if(ctx.state!=='closed')ctx.close().catch(()=>{}); if (player4?.stop === stop) { player4 = null; btn.textContent = label; state.t4?.scoreCtl?.clear(); } };
-    player4 = { stop, btn, setGain, setVocal, buf, label };
+    const joinVoice=()=>{
+      if(voice||!A?.previewVocal||A!==state.t4?.A||!['b4accplay','b4MixPlay'].includes(btn.id)||ctx.state==='closed')return;
+      const now=Math.max(ctx.currentTime,t0),pos=offset+now-t0-A.countIn;
+      if(pos>=A.previewVocal.duration)return;
+      const vs=ctx.createBufferSource();vs.buffer=A.previewVocal;
+      voice=ctx.createGain();voice.gain.value=$('refVocal').checked?+$('refVocalVol').value/100:0;
+      vs.connect(voice);voice.connect(g);vs.start(now+Math.max(0,-pos),Math.max(0,pos));
+    };
+    player4 = { stop, btn, setGain, setVocal, buf, label, joinVoice };
   }
   // ---------- ④ 악기별 트랙 믹서 · 이펙트(EQ·리버브·딜레이) · 마스터링 · WAV/MP3 엔진
   const t4Mixer = (() => {
@@ -2472,18 +2486,61 @@ const App = (() => {
       syncRef4(true);invalidate();
     };
     $('o4inst').onchange=()=>{syncMelody4();syncRef4();invalidate();};
+      function linkVoice(S,voice){
+      const A=S.A;
+      if(!A)return;
+      A.previewVocal=voice;
+      $('refVocal').checked=true;
+      if($('voicePick4'))$('voicePick4').hidden=true;
+      vocalControls4(A);
+      const mismatch=S.opts?.transpose || Math.abs(voice.duration-S.sc.lengthQ*A.spq)>.12;
+      $('refPlayInfo').textContent=mismatch?'원음 그대로 재생합니다. 편곡과 키 또는 길이가 달라 싱크가 어긋날 수 있습니다.':'원곡 보컬 연결 완료 · 편곡 듣기를 눌러 주세요.';
+      if(player4?.btn?.id==='b4accplay'||player4?.btn?.id==='b4MixPlay')player4.joinVoice?.();
+    }
+    function voiceBuffer(ch){
+      const v=new AudioBuffer({length:ch[0].length,numberOfChannels:ch.length,sampleRate:44100});
+      ch.forEach((x,i)=>v.copyToChannel(x,i));return v;
+    }
     if($('refUse')){
       if(!$('scoreMode'))$('refUse').onchange=()=>{syncRef4(true);invalidate();};
       $('refChord').onchange=invalidate;
       if($('refSound'))$('refSound').onchange=invalidate;
-      if($('refVocal')){
+    if($('voiceFile4'))$('voiceFile4').onchange=async()=>{
+      const S=state.t4,file=$('voiceFile4').files[0],solo=$('voiceKind4').value==='solo';
+      if(!file||!S?.A||S.voiceBusy)return;
+      const A=S.A,active=()=>S===state.t4&&S.A===A;
+      const info=$('refPlayInfo');
+      S.voiceBusy=true;vocalControls4(A);$('voiceFile4').disabled=true;
+      try{
+        info.textContent='음원 읽는 중…';
+        const buf=await DSP.decodeFile(file,44100);
+        if(!active())return;
+        const voice=solo?buf:voiceBuffer((await separateFor('Voice4',buf,(l,f)=>{
+          if(active())info.textContent=l+' '+Math.round((f||0)*100)+'%';
+        })).vocal);
+        if(active()){S.manualVoice=voice;linkVoice(S,voice);}
+      }catch(e){if(active()){info.textContent='보컬 연결 실패 · '+e.message;$('refVocal').checked=false;}}
+      finally{
+        S.voiceBusy=false;$('voiceFile4').value='';$('voiceFile4').disabled=false;
+        if(state.t4===S)$('refVocal').disabled=false;
+      }
+    };
+    if($('refVocal')){
         $('refVocalVol').oninput=()=>player4?.setVocal?.();
       $('refVocal').onchange=()=>{
         const S=state.t4,p=$('mixMode')?.checked&&S?.mix;
         if(p){
           p.wantVoice=$('refVocal').checked;
           if(p.wantVoice&&!p.voice){$('mixVoice').click();return;}
-          if(p.wantVoice&&!S.A?.previewVocal){$('mixFit').scrollIntoView({block:'center'});return;}
+          if(p.wantVoice&&!S.A){$('mixFit').scrollIntoView({block:'center'});return;}
+        }
+        if(!S?.A?.previewVocal && $('voicePick4')){
+          if(!$('refVocal').checked){$('voicePick4').hidden=true;vocalControls4(S?.A);return;}
+          if(!S?.A){$('refVocal').checked=false;$('refPlayInfo').textContent='먼저 반주를 만들어 주세요.';return;}
+          const ready=p?.voice||S.reference?.vocals||S.manualVoice||(S.scoreVocal&&voiceBuffer(S.scoreVocal));
+          if(ready){linkVoice(S,ready);return;}
+          $('voicePick4').hidden=false;$('refPlayInfo').textContent='아래에서 원곡 또는 분리된 보컬 파일을 선택하세요.';
+          return;
         }
         player4?.setVocal?.();
       };
@@ -2516,6 +2573,9 @@ const App = (() => {
       const aligned=linked && !S.opts.transpose && Math.abs(S.sc.lengthQ*A.spq-p.voice.duration)<.12;
       const status=$('mixVoiceInfo');
       $('mixFit').hidden=!!aligned;
+      if(linked&&!aligned&&p.wantVoice){
+        linkVoice(S,p.voice);status.textContent='원곡 보컬 연결됨 · 길이나 키가 다르면 아래 맞춤 버튼을 사용하세요.';return;
+      }
       if(aligned){
         A.previewVocal=p.voice;
         vocalControls4(A);
@@ -2547,6 +2607,7 @@ const App = (() => {
           vocal.forEach((ch,i)=>voice.copyToChannel(ch,i));
           p.voice=voice;p.wantVoice=true;$('refVocal').checked=true;
           $('mixVoice').textContent='보컬만 듣기';monitorMix(S);
+          if(S.A?.previewVocal===voice)player4?.joinVoice?.();
         }catch(e){if(active())status.textContent='보컬 추출 중단 · '+e.message+' · 보컬 없이 편곡할 수 있습니다.';}
         finally{
           p.busy=false;if(!p.voice)p.wantVoice=false;
