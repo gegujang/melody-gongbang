@@ -1648,6 +1648,7 @@ const App = (() => {
       $('refAudio').value='';
       if($('scoreMode')){
         $('scoreMode').checked=true;
+        if($('mixPanel')){$('mixPanel').hidden=true;$('mixFile').value='';$('mixStatus').textContent='';$('mixRun').disabled=false;}
         $('sourcePanel').hidden=true;$('sourcePanel').open=false;
         $('scorePresets').hidden=false;$('arrNote').textContent='';
       }
@@ -2326,6 +2327,69 @@ const App = (() => {
     return { reset, snapshot, restore, dryStem, renderMixMaster, initControls, state: stateMix, getTrack: id => stateMix.tracks.get(id) };
   })();
 
+  function mixProfile4(x,H,sc){
+    const rate=22050, grid=DSP.makeGrid(H.beats);
+    if(H.beats.length<4 || !(H.bpm>0))throw Error('박자를 찾기 어렵습니다. 더 긴 구간을 선택하세요.');
+    const bpm=[H.bpm,H.bpm/2,H.bpm*2].filter(b=>b>=45&&b<=220)
+      .sort((a,b)=>Math.abs(Math.log(a/sc.bpm))-Math.abs(Math.log(b/sc.bpm)))[0];
+    if(!bpm)throw Error('템포를 추정하지 못했습니다.');
+    const ratio=bpm/H.bpm, start=(H.phase||0)-(H.meter||4);
+    const origin=Math.abs(grid.time(start))<Math.abs(grid.time(H.phase||0))?start:H.phase||0;
+    const slots=[], span=4*sc.meter*4/(sc.beatType||4);
+    let lo=0,mid=0,prev=[0,0,0],sum=0;
+    for(let i=0;i<x.length;i+=220){
+      const e=[0,0,0];
+      for(let j=i;j<Math.min(i+220,x.length);j++){
+        lo+=.044*(x[j]-lo);mid+=.52*(x[j]-mid);
+        e[0]+=lo*lo;e[1]+=(mid-lo)**2;e[2]+=(x[j]-mid)**2;
+      }
+      const at=Math.round((grid.pos(i/rate)-origin)*ratio*4);
+      if(at<0)continue;
+      const s=slots[at] ||= [0,0,0,0];
+      for(let k=0;k<3;k++){
+        const v=Math.sqrt(e[k]/220);
+        s[k]=Math.max(s[k],v-prev[k]);prev[k]=v;
+        s[3]=Math.max(s[3],v);sum+=v;
+      }
+    }
+    if(!slots.length||sum<.0001*x.length/220)throw Error('소리가 너무 작습니다.');
+    const scale=[0,1,2,3].map(k=>{
+      const values=slots.filter(Boolean).map(s=>s[k]).sort((a,b)=>a-b);
+      return Math.max(.00001,values[Math.floor(values.length*.92)]);
+    });
+    const data=Array.from(slots,s=>(s||[0,0,0,0]).map((v,k)=>Math.min(1,v/scale[k])));
+    const density=data.filter(s=>s[2]>.55).length/data.length;
+    const bright=scale[2]/scale[3], low=scale[0]/scale[3];
+    const style=sc.meter===3?'waltz':bright>.12&&density>.19?'poprock':bpm<89?(low>.32&&bright>.08?'rockballad':'ballad'):bright>.055?'folkrock':'ballad';
+    return {style,bpm,data,span,drums:bright>.022||low>.26,bass:low>.07};
+  }
+  function applyMix4(A,p,sc,o){
+    const {data,span}=p, bars=Math.ceil(data.length/span), count=Math.ceil(sc.lengthQ*4/span);
+    const slot=q=>{
+      const j=Math.max(0,Math.round(q*4)),b=Math.floor(j/span);
+      const k=Math.abs(bars-count)<=1?b:Math.floor(b*bars/count);
+      return data[Math.min(data.length-1,k*span+j%span)]||[0,0,0,0];
+    };
+    const at=e=>slot((e.t-A.countIn)/A.spq);
+    for(const e of A.ev){
+      if(o.melodyGuide&&e.inst===o.melodyInst)continue;
+      const s=at(e), accent=s[e.inst==='bass'?0:e.inst==='percussion'?2:1];
+      e.v=Math.max(1,Math.min(127,Math.round(e.v*(.52+.43*s[3]+.28*accent))));
+    }
+    for(const e of A.drum){
+      const s=at(e);
+      e.v=Math.min(1.25,e.v*(.38+.47*s[3]+.45*s[e.k==='kick'?0:2]));
+    }
+    if(o.drums){
+      const ticks=new Set(A.drum.filter(d=>d.k==='kick').map(d=>Math.round((d.t-A.countIn)*4/A.spq)));
+      for(let i=2;i<sc.lengthQ*4;i+=2){
+        const s=slot(i/4);
+        if(s[0]<.92||s[3]<.45||ticks.has(i)||ticks.has(i-1)||ticks.has(i+1)||slot((i-1)/4)[0]>.65)continue;
+        A.drum.push({k:'kick',t:A.countIn+i*A.spq/4,v:.55+.23*s[3]});ticks.add(i);
+      }
+      A.drum.sort((a,b)=>a.t-b.t);
+    }
+  }
   function t4Init() {
     t4Mixer.initControls();
     const sel = $('o4style'); for (const [k, v] of Object.entries(Synth.STYLES)) { const o = document.createElement('option'); o.value = k; o.textContent = v.label; sel.appendChild(o); }
@@ -2401,20 +2465,58 @@ const App = (() => {
       document.querySelectorAll('#o4inst [data-vol]').forEach(r=>r.value=(o.vol[r.dataset.vol]??1)*100);
       $('o4drumv').value=(o.vol.drums??1)*100;$('o4melv').value=(o.vol[o.melodyInst]??1)*100;
     }
+    async function analyzeMix(){
+      const S=state.t4,file=$('mixFile').files[0],status=$('mixStatus');
+      if(rendering||!$('b4stop').disabled){status.textContent='재생 또는 편곡이 끝난 뒤 다시 분석하세요.';return;}
+      if(!S||!file){status.textContent='원곡 파일을 선택하세요.';return;}
+      const id=S.mixJob={};
+      const active=()=>state.t4===S&&S.mixJob===id&&$('mixMode').checked;
+      S.mix=null;$('mixRun').disabled=true;invalidate();
+      try{
+        status.textContent='원곡 읽는 중…';
+        const buf=await DSP.decodeFile(file);
+        if(!active())return;
+        if(buf.duration<4||buf.duration>600)throw Error('4초 이상 10분 이하 음원을 선택하세요.');
+        const x=await DSP.resampleMono(buf,22050);
+        if(!active())return;
+        const H=await DSP.analyzeHarmony(x,22050,(label,f)=>{
+          if(!active())throw Error('중단');
+          status.textContent=label+' '+Math.round(100*f)+'%';
+        });
+        if(!active())return;
+        const p=mixProfile4(x,H,S.sc);
+        sel.value=p.style;styleChanged();
+        $('o4drum').checked=p.drums;
+        document.querySelectorAll('#o4inst [data-inst]').forEach(c=>{if(c.dataset.inst==='bass')c.checked=p.bass;});
+        setTempoRange4(p.bpm*100/S.sc.bpm);$('o4t').oninput();
+        const names=Object.entries(opts4().inst).filter(([,yes])=>yes).map(([k])=>Synth.INSTR[k].label);
+        if(p.drums)names.push('드럼');
+        S.mix=p;
+        status.textContent=Synth.STYLES[p.style].label+' · 약 '+Math.round(p.bpm)+' BPM · 추천 '+names.join(', ')+' · 편곡을 생성해 주세요.';
+      }catch(e){if(active())status.textContent='분석 실패 · '+e.message;}
+      finally{if(active()){$('mixRun').disabled=false;S.mixJob=null;}}
+    }
+    if($('mixMode')){
+      $('mixMode').onchange=switchMode;
+      $('mixFile').onchange=$('mixRun').onclick=analyzeMix;
+    }
     function updateModeUI(){
+      const mix=$('mixMode')?.checked;
+      if($('mixPanel'))$('mixPanel').hidden=!mix;
+      if(state.t4)state.t4.mode=mix?'mixMode':$('refUse').checked?'refUse':'scoreMode';
       const original=$('refUse').checked;
       $('sourcePanel').hidden=!original;
       $('sourcePanel').open=original;
       $('scorePresets').hidden=original;
       $('refParts').hidden=!original||!state.t4?.reference;
-      $('arrNote').textContent=original?'원키와 원곡 빠르기에서 분리한 연주를 그대로 들을 수 있습니다.':'원곡 분석 없이 악보의 코드로 MIDI를 만듭니다. 코드가 없으면 멜로디에서 추정합니다.';
+      $('arrNote').textContent=mix?'원곡에서 추정한 강약과 킥 리듬을 반영합니다. 프로젝트에는 편곡 결과만 저장됩니다.':original?'원키와 원곡 빠르기에서 분리한 연주를 그대로 들을 수 있습니다.':'원곡 분석 없이 악보의 코드로 MIDI를 만듭니다. 코드가 없으면 멜로디에서 추정합니다.';
     }
     function switchMode(){
       const S=state.t4;
       if(!S)return;
       const original=$('refUse').checked;
       if(rendering||!$('b4stop').disabled){
-        $(original?'scoreMode':'refUse').checked=true;
+        $(S.mode||'scoreMode').checked=true;
         $('arrNote').textContent='현재 작업이 끝난 뒤 편곡 방식을 바꿔 주세요.';
         return;
       }
@@ -2424,8 +2526,11 @@ const App = (() => {
         $('refStatus').textContent='분석 중단됨';
       }
       const current=opts4();
-      S[original?'scoreSetup':'originalSetup']=current;
-      const previous=original?S.originalSetup:S.scoreSetup;
+      const mode=$('mixMode')?.checked?'mixMode':original?'refUse':'scoreMode';
+      const setups=S.modeSettings ||= {};
+      setups[S.mode||'scoreMode']=current;
+      if(S.mixJob&&!S.mix){S.mixJob=null;$('mixStatus').textContent='분석 중단됨';$('mixRun').disabled=false;}
+      const previous=setups[mode];
       if(previous)restoreOpts(previous);
       else if(original&&S.reference){
         const pct=sourceTempo4(S.sc,S.reference)??100;
@@ -2600,6 +2705,10 @@ const App = (() => {
       finally{rendering=false;$('b4acc').disabled=false;$('f4project').disabled=false;enableExports(state.t4);}
     }
     $('b4acc').onclick=async()=>{
+      if($('mixMode')?.checked&&!state.t4?.mix){
+        if(!$('mixFile').files.length)$('mixStatus').textContent='먼저 원곡 파일을 선택하세요.';
+        $('mixPanel').scrollIntoView({block:'center'});return;
+      }
       if($('scoreMode')&&$('refUse').checked&&!state.t4?.reference&&!refJob4){
         $('sourcePanel').open=true;
         $('refStatus').textContent='원곡을 선택하고 사용 권한 확인 후 분석해 주세요. 음원 없이 진행하려면 악보로 새 편곡을 선택하세요.';
@@ -2616,13 +2725,14 @@ const App = (() => {
         if(S.edited&&!window.confirm('자동 반주를 새로 만들면 현재 트랙 편집이 사라집니다. 계속할까요?'))return;
         if(player4){player4.stop();player4=null;}
         const nextOpts=opts4();
-        const saved=S.reference?{duration:S.reference.duration,tracks:S.reference.tracks,routes:{...S.reference.routes},
+        const saved=S.reference&&!$('mixMode')?.checked?{duration:S.reference.duration,tracks:S.reference.tracks,routes:{...S.reference.routes},
           enabled:$('refUse').checked,followChords:$('refChord').checked}:null;
         if(saved?.enabled){
           const exact=sourceTempo4(S.sc,saved);
           if(exact&&Math.round(exact)===nextOpts.tempoPct)nextOpts.tempoPct=exact;
         }
         const next=Synth.arrange(taggedScore4(S.sc,$('o4lyr').value),nextOpts,saved?.enabled?saved:null);
+        if($('mixMode')?.checked)applyMix4(next,S.mix,S.sc,nextOpts);
         attachPerformance4(next,S.reference,nextOpts,saved,$('refSound')?.checked);
         S.opts=nextOpts;S.A=next;S.savedReference=saved;S.acc=null;S.guide=null;S.final=null;S.edited=false;
         $('b4guideplay').disabled=true;$('r4b').style.display='none';$('b4stemFiles').innerHTML='';
